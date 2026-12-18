@@ -1,0 +1,929 @@
+package com.seshbud.ai
+
+import android.os.Bundle
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import java.io.File
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
+import android.speech.tts.TextToSpeech
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import java.util.Locale
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+private val Night = Color(0xFF101713)
+private val Panel = Color(0xFF19241E)
+private val Mint = Color(0xFF8BF0B0)
+private val Muted = Color(0xFF9EAEA4)
+private val http = OkHttpClient.Builder().callTimeout(150, TimeUnit.SECONDS).build()
+private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+/**
+ * Session-token storage backed directly by the Android Keystore
+ * (AES-256-GCM, key never leaves the keystore). Replaces the deprecated
+ * androidx.security EncryptedSharedPreferences alpha. Existing installs
+ * sign in once more after upgrading; the old encrypted prefs are abandoned.
+ */
+private object SecureTokenStore {
+    private const val KEY_ALIAS = "seshbud_token_key"
+    private const val PREFS = "seshbud_secure_v2"
+    private const val ENTRY = "token"
+
+    fun get(context: Context): String? = try {
+        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(ENTRY, null)
+        if (stored == null) null else {
+            val (ivB64, cipherB64) = stored.split(":", limit = 2)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(cipherB64, Base64.NO_WRAP)), Charsets.UTF_8)
+        }
+    } catch (_: Exception) { null }
+
+    fun put(context: Context, token: String?) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        if (token == null) {
+            prefs.remove(ENTRY).apply()
+            return
+        }
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key())
+            val iv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+            val encrypted = Base64.encodeToString(cipher.doFinal(token.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+            prefs.putString(ENTRY, "$iv:$encrypted").apply()
+        } catch (_: Exception) {
+            // Never fall back to plaintext storage.
+            prefs.remove(ENTRY).apply()
+        }
+    }
+
+    private fun key(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return generator.generateKey()
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val activity = this
+        setContent { SeshBudTheme { SeshBudApp(SecureTokenStore.get(activity), { token ->
+            SecureTokenStore.put(activity, token)
+        }, { SecureTokenStore.put(activity, null) }) } }
+    }
+}
+
+@Composable
+private fun SeshBudTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = darkColorScheme(background = Night, surface = Panel, primary = Mint,
+        onBackground = Color(0xFFEAF4ED), onSurface = Color(0xFFEAF4ED), secondary = Color(0xFFB9A0FF)), content = content)
+}
+
+private data class ChatLine(val text: String, val fromBud: Boolean)
+private data class GalleryImage(val name: String, val file: File, val remoteId: String? = null)
+private fun apiUrl(path: String) = SeshBudLogic.buildApiUrl(BuildConfig.SESHBUD_API_BASE_URL, path)
+
+private suspend fun api(path: String, body: JSONObject?, token: String? = null, method: String = "POST"): JSONObject =
+    withContext(Dispatchers.IO) {
+        val builder = Request.Builder().url(apiUrl(path))
+        if (token != null) builder.addHeader("Authorization", "Bearer $token")
+        if (method == "GET") builder.get()
+        else if (method == "DELETE") {
+            if (body == null) builder.delete() else builder.delete(body.toString().toRequestBody(jsonType))
+        } else if (method == "PATCH") builder.patch((body ?: JSONObject()).toString().toRequestBody(jsonType))
+        else builder.post((body ?: JSONObject()).toString().toRequestBody(jsonType))
+        http.newCall(builder.build()).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException(
+                try { JSONObject(text).optString("error", "Request failed (${response.code})") }
+                catch (_: Exception) { "Request failed (${response.code})" })
+            if (text.isBlank()) JSONObject() else JSONObject(text)
+        }
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clearToken: () -> Unit) {
+    var token by remember { mutableStateOf(initialToken) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var register by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf("") }
+    var attachedImageBase64 by remember { mutableStateOf<String?>(null) }
+    var attachedImageMime by remember { mutableStateOf("image/jpeg") }
+    var generatedImage by remember { mutableStateOf<Bitmap?>(null) }
+    var imagePrompt by remember { mutableStateOf("") }
+    var showImageStudio by remember { mutableStateOf(false) }
+    var showGallery by remember { mutableStateOf(false) }
+    var galleryImages by remember { mutableStateOf(listOf<GalleryImage>()) }
+    var selectedGalleryImage by remember { mutableStateOf<Bitmap?>(null) }
+    var imageEditPrompt by remember { mutableStateOf("") }
+    var persona by remember { mutableStateOf("classic") }
+    var showMemories by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var historySearch by remember { mutableStateOf("") }
+    var showProfile by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var displayName by remember { mutableStateOf("") }
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var deletePassword by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var speakReplies by remember { mutableStateOf(true) }
+    var voiceStyle by remember { mutableStateOf("Warm") }
+    var listening by remember { mutableStateOf(false) }
+    var continuousVoice by remember { mutableStateOf(false) }
+    var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    var voiceStatus by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    var ageConfirmed by remember {
+        mutableStateOf(context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+            .getBoolean("age_confirmed_21", false))
+    }
+    var ageDeclined by remember { mutableStateOf(false) }
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    DisposableEffect(context) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) engine?.language = Locale.US
+        }
+        tts = engine
+        onDispose { engine?.stop(); engine?.shutdown(); tts = null }
+    }
+    val speechPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            voiceStatus = "Microphone ready."
+            if (continuousVoice) startListening()
+        }
+        else voiceStatus = "Microphone permission was not granted."
+    }
+    fun startListening() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            speechPermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            voiceStatus = "Speech recognition is unavailable on this device."
+            return
+        }
+        try {
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            speechRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { listening = true; voiceStatus = "Listening…" }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { listening = false; voiceStatus = "Processing your words…" }
+                override fun onError(error: Int) {
+                    listening = false; recognizer.destroy(); speechRecognizer = null
+                    if (continuousVoice && error != SpeechRecognizer.ERROR_CLIENT) {
+                        voiceStatus = "Listening again…"
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ startListening() }, 700)
+                    } else voiceStatus = "Didn't catch that. Try again."
+                }
+                override fun onResults(results: Bundle?) {
+                    listening = false
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!spoken.isNullOrBlank()) draft = (draft + " " + spoken).trim()
+                    voiceStatus = if (spoken.isNullOrBlank()) "No speech detected." else if (continuousVoice) "Captured. Keep talking or tap Voice to stop." else "Voice captured. Hit Send when ready."
+                    recognizer.destroy(); speechRecognizer = null
+                    if (continuousVoice) {
+                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ startListening() }, 350)
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            })
+        } catch (_: Exception) { listening = false; voiceStatus = "Could not start voice input." }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+            speechRecognizer = null
+        }
+    }
+    var conversationId by remember { mutableStateOf<String?>(null) }
+    var conversations by remember { mutableStateOf(listOf<Pair<String,String>>()) }
+    var memoryDraft by remember { mutableStateOf("") }
+    var memories by remember { mutableStateOf(listOf<Pair<String,String>>()) }
+    var lines by remember { mutableStateOf(listOf(ChatLine("Yo. I'm SeshBud. Fresh brain, fresh start. What's good?", true))) }
+    val scope = rememberCoroutineScope()
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Couldn't read that image.")
+                val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                    ?: throw IllegalStateException("That image format couldn't be opened.")
+                val ratio = minOf(1.0, 1280.0 / maxOf(decoded.width, decoded.height))
+                val resized = if (ratio < 1.0) Bitmap.createScaledBitmap(
+                    decoded, (decoded.width * ratio).toInt(), (decoded.height * ratio).toInt(), true
+                ) else decoded
+                val output = java.io.ByteArrayOutputStream()
+                resized.compress(Bitmap.CompressFormat.JPEG, 82, output)
+                attachedImageBase64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                attachedImageMime = "image/jpeg"
+                if (resized !== decoded) resized.recycle()
+                if (decoded !== resized) decoded.recycle()
+                voiceStatus = "Image attached. Ask SeshBud about it."
+            } catch (e: Exception) { error = e.message ?: "Couldn't attach image" }
+        }
+    }
+
+    fun saveImageToGallery(bitmap: Bitmap): File {
+        val directory = File(context.filesDir, "seshbud_gallery").apply { mkdirs() }
+        val file = File(directory, "seshbud_${System.currentTimeMillis()}.jpg")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        galleryImages = directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg","jpeg","png") }
+            ?.sortedByDescending { it.lastModified() }?.map { GalleryImage(it.name, it) } ?: emptyList()
+        return file
+    }
+
+    fun bitmapToBase64(bitmap: Bitmap): String {
+        val output = java.io.ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)
+        return Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+    }
+
+    if (!ageConfirmed) {
+        Scaffold(containerColor = Night) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(24.dp), verticalArrangement = Arrangement.Center) {
+                Text("SeshBud AI", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
+                Text("ADULTS ONLY", color = Mint, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                Spacer(Modifier.height(28.dp))
+                Text("You must be 21 or older to use SeshBud AI.", color = Color.White,
+                    fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Text("By continuing you agree to the Terms of Use and Privacy Policy. " +
+                    "SeshBud is an AI companion, not a medical professional, and never encourages " +
+                    "impaired driving or illegal activity.",
+                    color = Muted, fontSize = 13.sp)
+                if (ageDeclined) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("Sorry — SeshBud AI is only for adults 21 and older.", color = Color(0xFFFF9C9C))
+                }
+                Spacer(Modifier.height(22.dp))
+                Button(onClick = {
+                    context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+                        .edit().putBoolean("age_confirmed_21", true).apply()
+                    ageConfirmed = true
+                }, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) {
+                    Text("I'm 21 or older")
+                }
+                TextButton(onClick = { ageDeclined = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("I'm under 21", color = Muted)
+                }
+            }
+        }
+        return
+    }
+
+    if (token == null) {
+        Scaffold(containerColor = Night) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(24.dp), verticalArrangement = Arrangement.Center) {
+                Text("SeshBud AI", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
+                Text("YOUR POCKET-SIZED AI SIDEKICK", color = Mint, fontSize = 10.sp, letterSpacing = 1.5.sp)
+                Spacer(Modifier.height(28.dp))
+                Text(if (register) "Create your account" else "Welcome back", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password (10+ characters)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C), modifier = Modifier.padding(top = 8.dp))
+                Spacer(Modifier.height(16.dp))
+                Button(enabled = !busy, onClick = {
+                    busy = true; error = ""
+                    scope.launch {
+                        try {
+                            val result = api(if (register) "/v1/auth/register" else "/v1/auth/login",
+                                JSONObject().put("email", email.trim()).put("password", password))
+                            token = result.getString("token"); saveToken(token!!)
+                        } catch (e: Exception) { error = e.message ?: "Couldn't connect to SeshBud" }
+                        busy = false
+                    }
+                }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) {
+                    Text(if (busy) "Connecting…" else if (register) "Create account" else "Sign in")
+                }
+                TextButton(onClick = { register = !register; error = "" }) {
+                    Text(if (register) "Already have an account? Sign in" else "New here? Create an account", color = Mint)
+                }
+                Text("Your account and saved memories are private to your account. Use a deployed HTTPS API.", color = Muted, fontSize = 11.sp)
+            }
+        }
+        return
+    }
+
+    if (showGallery) {
+        LaunchedEffect(showGallery) {
+            val directory = File(context.filesDir, "seshbud_gallery")
+            val local = directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg","jpeg","png") }
+                ?.sortedByDescending { it.lastModified() }?.map { GalleryImage(it.name, it) } ?: emptyList()
+            galleryImages = local
+            try {
+                val remote = api("/v1/gallery", null, token, "GET").optJSONArray("images") ?: JSONArray()
+                val cloud = (0 until remote.length()).map { index ->
+                    val item = remote.getJSONObject(index)
+                    GalleryImage("☁ " + item.optString("file_name"), File(context.cacheDir, "cloud_${item.getString("id")}.jpg"), item.getString("id"))
+                }
+                val cloudNames = cloud.map { it.name.removePrefix("☁ ") }.toSet()
+                galleryImages = local.filterNot { it.name in cloudNames } + cloud
+            } catch (_: Exception) { voiceStatus = "Cloud gallery unavailable. Showing device images." }
+        }
+        Scaffold(containerColor = Night, topBar = {
+            TopAppBar(title = { Text("Your Image Gallery", color = Color.White) },
+                navigationIcon = { TextButton(onClick = { showGallery = false }) { Text("Back", color = Mint) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
+        }) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("DEVICE + CLOUD GALLERY", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Button(onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val directory = File(context.filesDir, "seshbud_gallery")
+                            val local = directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg","jpeg","png") } ?: emptyList()
+                            val before = api("/v1/gallery", null, token, "GET").optJSONArray("images") ?: JSONArray()
+                            val existingNames = (0 until before.length()).map { before.getJSONObject(it).optString("file_name") }.toSet()
+                            var uploaded = 0
+                            for (file in local.filterNot { it.name in existingNames }) {
+                                val bytes = file.readBytes()
+                                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                                api("/v1/gallery", JSONObject().put("fileName", file.name)
+                                    .put("mimeType", "image/jpeg").put("imageBase64", encoded), token)
+                                uploaded++
+                            }
+                            voiceStatus = "$uploaded new device images synced to cloud."
+                            val refresh = api("/v1/gallery", null, token, "GET").optJSONArray("images") ?: JSONArray()
+                            val cloud = (0 until refresh.length()).map { idx ->
+                                val item = refresh.getJSONObject(idx)
+                                GalleryImage("☁ " + item.optString("file_name"), File(context.cacheDir, "cloud_${item.getString("id")}.jpg"), item.getString("id"))
+                            }
+                            val cloudNames = cloud.map { it.name.removePrefix("☁ ") }.toSet()
+                            val locals = local.filterNot { it.name in cloudNames }.map { GalleryImage(it.name, it) }
+                            galleryImages = locals + cloud
+                        } catch (e: Exception) { error = e.message ?: "Cloud sync failed" }
+                        busy = false
+                    }
+                }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) {
+                    Text(if (busy) "Syncing…" else "Sync device images to cloud")
+                }
+                if (galleryImages.isEmpty()) Text("Your gallery is empty. Create an image in Image Studio to get started.", color = Muted)
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(galleryImages) { item ->
+                        Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.name, color = Color.White, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                                TextButton(onClick = {
+                                    if (item.remoteId == null) {
+                                        selectedGalleryImage = BitmapFactory.decodeFile(item.file.absolutePath)
+                                        showGallery = false
+                                        showImageStudio = true
+                                    } else {
+                                        busy = true
+                                        scope.launch {
+                                            try {
+                                                val remote = api("/v1/gallery/${item.remoteId}", null, token, "GET")
+                                                val bytes = Base64.decode(remote.getString("imageBase64"), Base64.DEFAULT)
+                                                selectedGalleryImage = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                                showGallery = false; showImageStudio = true
+                                            } catch (e: Exception) { error = e.message ?: "Cloud image download failed" }
+                                            busy = false
+                                        }
+                                    }
+                                }) { Text("Open", color = Mint) }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            if (item.remoteId != null) api("/v1/gallery/${item.remoteId}", null, token, "DELETE")
+                                            else item.file.delete()
+                                            galleryImages = galleryImages.filterNot { it == item }
+                                        } catch (e: Exception) { error = e.message ?: "Image delete failed" }
+                                    }
+                                }) { Text("Delete", color = Color(0xFFFF9C9C)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    if (showImageStudio) {
+        Scaffold(containerColor = Night, topBar = {
+            TopAppBar(title = { Text("SeshBud Image Studio", color = Color.White) },
+                navigationIcon = { TextButton(onClick = { showImageStudio = false; selectedGalleryImage = null }) { Text("Back", color = Mint) } },
+                actions = { TextButton(onClick = { showGallery = true; showImageStudio = false }) { Text("Gallery", color = Mint) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
+        }) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("CREATE SOMETHING ORIGINAL", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(imagePrompt, { imagePrompt = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Describe the image you want") }, minLines = 2)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        busy = true; error = ""; generatedImage = null
+                        scope.launch {
+                            try {
+                                val result = api("/v1/images/generate", JSONObject().put("prompt", imagePrompt), token)
+                                val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
+                                generatedImage = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    ?: throw IllegalStateException("The generated image could not be decoded.")
+                                saveImageToGallery(generatedImage!!)
+                                selectedGalleryImage = null
+                            } catch (e: Exception) { error = e.message ?: "Image generation failed" }
+                            busy = false
+                        }
+                    }, enabled = !busy && imagePrompt.trim().length >= 3,
+                        colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) {
+                        Text(if (busy) "Creating…" else "Generate")
+                    }
+                    OutlinedButton(onClick = { showGallery = true; showImageStudio = false }) { Text("My gallery") }
+                }
+                val preview = selectedGalleryImage ?: generatedImage
+                preview?.let { bitmap ->
+                    Image(bitmap.asImageBitmap(), contentDescription = "Image preview",
+                        modifier = Modifier.fillMaxWidth().weight(1f))
+                    Text("EDIT THIS IMAGE", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(imageEditPrompt, { imageEditPrompt = it }, Modifier.fillMaxWidth(),
+                        label = { Text("What should change?") }, minLines = 2)
+                    Button(onClick = {
+                        busy = true; error = ""
+                        scope.launch {
+                            try {
+                                val result = api("/v1/images/edit", JSONObject()
+                                    .put("prompt", imageEditPrompt)
+                                    .put("imageData", bitmapToBase64(bitmap))
+                                    .put("imageMime", "image/jpeg"), token)
+                                val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
+                                val edited = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    ?: throw IllegalStateException("The edited image could not be decoded.")
+                                generatedImage = edited
+                                selectedGalleryImage = null
+                                saveImageToGallery(edited)
+                                imageEditPrompt = ""
+                            } catch (e: Exception) { error = e.message ?: "Image editing failed" }
+                            busy = false
+                        }
+                    }, enabled = !busy && imageEditPrompt.trim().length >= 3,
+                        colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = Mint)) {
+                        Text(if (busy) "Editing…" else "Edit image")
+                    }
+                }
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
+                Text("Images are saved privately in this app on this device. Image generation and editing require OPENAI_API_KEY on your backend.",
+                    color = Muted, fontSize = 11.sp)
+            }
+        }
+        return
+    }
+
+    if (showHistory) {
+        LaunchedEffect(token, historySearch) {
+            kotlinx.coroutines.delay(250)
+            try {
+                val result = api("/v1/conversations" + if (historySearch.isBlank()) "" else "?q=" + java.net.URLEncoder.encode(historySearch, "UTF-8"), null, token, "GET")
+                val arr = result.optJSONArray("conversations") ?: JSONArray()
+                conversations = (0 until arr.length()).map {
+                    val item = arr.getJSONObject(it)
+                    item.getString("id") to item.optString("title", "Conversation")
+                }
+            } catch (e: Exception) { error = e.message ?: "Couldn't load conversations" }
+        }
+        Scaffold(containerColor = Night, topBar = {
+            TopAppBar(title = { Text("Conversation History", color = Color.White) },
+                navigationIcon = { TextButton(onClick = { showHistory = false }) { Text("Back", color = Mint) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
+        }) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(18.dp)) {
+                OutlinedTextField(historySearch, { historySearch = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Search chats and messages") }, singleLine = true)
+                Button(onClick = {
+                    conversationId = null
+                    lines = listOf(ChatLine("Fresh page. What's on your mind?", true))
+                    showHistory = false
+                }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) { Text("New conversation") }
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(conversations) { item ->
+                        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.second, color = Color.White, modifier = Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            val r = api("/v1/conversations/${item.first}/messages", null, token, "GET")
+                                            val a = r.optJSONArray("messages") ?: JSONArray()
+                                            lines = (0 until a.length()).map { idx ->
+                                                val m = a.getJSONObject(idx)
+                                                ChatLine(m.optString("content"), m.optString("role") == "assistant")
+                                            }
+                                            conversationId = item.first
+                                            showHistory = false
+                                        } catch (e: Exception) { error = e.message ?: "Couldn't open conversation" }
+                                        busy = false
+                                    }
+                                }) { Text("Open", color = Mint) }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            api("/v1/conversations/${item.first}", null, token, "DELETE")
+                                            conversations = conversations.filterNot { it.first == item.first }
+                                            if (conversationId == item.first) conversationId = null
+                                        } catch (e: Exception) { error = e.message ?: "Delete failed" }
+                                    }
+                                }) { Text("Delete", color = Color(0xFFFF9C9C)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    if (showProfile) {
+        LaunchedEffect(token) {
+            try {
+                val result = api("/v1/me", null, token, "GET")
+                val user = result.optJSONObject("user")
+                displayName = user?.optString("display_name", "").orEmpty()
+                persona = user?.optString("preferred_persona", persona) ?: persona
+                speakReplies = user?.optBoolean("voice_replies", speakReplies) ?: speakReplies
+            } catch (e: Exception) { error = e.message ?: "Couldn't load profile" }
+        }
+        Scaffold(containerColor = Night, topBar = {
+            TopAppBar(title = { Text("Your Profile", color = Color.White) },
+                navigationIcon = { TextButton(onClick = { showProfile = false }) { Text("Back", color = Mint) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
+        }) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(20.dp)) {
+                Text("MAKE YOUR BUD YOURS", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(displayName, { displayName = it }, Modifier.fillMaxWidth(), label = { Text("Display name") }, singleLine = true)
+                Spacer(Modifier.height(10.dp))
+                Text("Default personality", color = Muted)
+                listOf("classic","comedian","chill","coach").forEach { choice ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = persona == choice, onClick = { persona = choice })
+                        Text(choice.replaceFirstChar { it.uppercase() }, color = Color.White)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Spoken replies", color = Color.White, modifier = Modifier.weight(1f))
+                    Switch(checked = speakReplies, onCheckedChange = { speakReplies = it })
+                }
+                Button(onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            api("/v1/me", JSONObject().put("displayName", displayName)
+                                .put("preferredPersona", persona).put("voiceReplies", speakReplies), token, "PATCH")
+                            voiceStatus = "Profile saved."
+                            showProfile = false
+                        } catch (e: Exception) { error = e.message ?: "Profile save failed" }
+                        busy = false
+                    }
+                }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) { Text("Save profile") }
+                Spacer(Modifier.height(22.dp))
+                Divider(color = Muted.copy(alpha = 0.25f))
+                Spacer(Modifier.height(14.dp))
+                Text("CHANGE PASSWORD", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(currentPassword, { currentPassword = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Current password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                OutlinedTextField(newPassword, { newPassword = it }, Modifier.fillMaxWidth(),
+                    label = { Text("New password, 10+ characters") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                Button(onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val result = api("/v1/me/password", JSONObject().put("currentPassword", currentPassword)
+                                .put("newPassword", newPassword), token, "PATCH")
+                            val freshToken = result.optString("token")
+                            if (freshToken.isNotBlank()) { saveToken(freshToken); token = freshToken }
+                            currentPassword = ""; newPassword = ""; error = "Password updated. Other sessions signed out."
+                        } catch (e: Exception) { error = e.message ?: "Password update failed" }
+                        busy = false
+                    }
+                }, enabled = !busy && currentPassword.isNotBlank() && newPassword.length >= 10,
+                    colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = Mint)) { Text("Update password") }
+                Spacer(Modifier.height(22.dp))
+                Divider(color = Muted.copy(alpha = 0.25f))
+                Spacer(Modifier.height(14.dp))
+                Text("PRIVACY & TERMS", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Your conversations and saved memories are private to your account. " +
+                    "Memory is opt-in, and you can delete memories or your whole account at any time.",
+                    color = Muted, fontSize = 12.sp)
+                OutlinedButton(onClick = { showPrivacy = true }, enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Mint)) {
+                    Text("Read privacy summary")
+                }
+                if (showPrivacy) {
+                    AlertDialog(
+                        onDismissRequest = { showPrivacy = false },
+                        title = { Text("Privacy & Terms") },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Text("SeshBud AI is for adults 21 and older.\n\n" +
+                                    "What we store: your email, a hashed password, profile preferences, " +
+                                    "conversations you have with SeshBud, memories you explicitly save, and " +
+                                    "images you choose to sync to the cloud gallery.\n\n" +
+                                    "What we never do: sell your data, ship AI provider keys in the app, or " +
+                                    "silently extract personal facts into memory.\n\n" +
+                                    "AI replies are generated by third-party models through our server and may " +
+                                    "be wrong. SeshBud is not a medical, legal, or financial professional. " +
+                                    "Never drive impaired.\n\n" +
+                                    "You can delete individual memories, all memories, cloud images, or your " +
+                                    "entire account from this profile screen. Account deletion removes your " +
+                                    "conversations and memories and queues cloud images for permanent deletion.")
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showPrivacy = false }) { Text("Close") }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(22.dp))
+                Divider(color = Color(0xFF704747))
+                Spacer(Modifier.height(12.dp))
+                Text("DELETE ACCOUNT", color = Color(0xFFFF9C9C), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Permanently deletes your account, conversations, and saved memories. This cannot be undone.",
+                    color = Muted, fontSize = 12.sp)
+                OutlinedButton(onClick = { confirmDelete = true }, enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF9C9C))) { Text("Delete my account") }
+                if (confirmDelete) {
+                    AlertDialog(
+                        onDismissRequest = { confirmDelete = false; deletePassword = "" },
+                        title = { Text("Permanently delete account?") },
+                        text = {
+                            Column {
+                                Text("This permanently erases your account, chat history, and saved memories.")
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedTextField(deletePassword, { deletePassword = it },
+                                    label = { Text("Enter your password to confirm") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        api("/v1/me", JSONObject().put("password", deletePassword), token, "DELETE")
+                                        clearToken(); token = null; confirmDelete = false
+                                    } catch (e: Exception) { error = e.message ?: "Account deletion failed" }
+                                    busy = false
+                                }
+                            }, enabled = !busy && deletePassword.isNotBlank()) { Text("Delete permanently", color = Color(0xFFFF7777)) }
+                        },
+                        dismissButton = { TextButton(onClick = { confirmDelete = false; deletePassword = "" }) { Text("Cancel") } }
+                    )
+                }
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
+            }
+        }
+        return
+    }
+
+    if (showMemories) {
+        LaunchedEffect(token) {
+            try {
+                val result = api("/v1/memories", null, token, "GET")
+                val arr = result.optJSONArray("memories") ?: JSONArray()
+                memories = (0 until arr.length()).map { val m = arr.getJSONObject(it); m.optString("id") to m.optString("content") }
+            } catch (e: Exception) { error = e.message ?: "Couldn't load memories" }
+        }
+        Scaffold(containerColor = Night, topBar = {
+            TopAppBar(title = { Text("Your Bud's Memory", color = Color.White) },
+                navigationIcon = { TextButton(onClick = { showMemories = false }) { Text("Back", color = Mint) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
+        }) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(18.dp)) {
+                Text("Only save details you want SeshBud to use. You can delete them anytime.", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(memoryDraft, { memoryDraft = it }, Modifier.fillMaxWidth(), label = { Text("Add a memory") })
+                Button(enabled = memoryDraft.isNotBlank() && !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            api("/v1/memories", JSONObject().put("content", memoryDraft).put("category", "other"), token)
+                            memoryDraft = ""
+                            val r = api("/v1/memories", null, token, "GET")
+                            val a = r.optJSONArray("memories") ?: JSONArray()
+                            memories = (0 until a.length()).map { val m = a.getJSONObject(it); m.optString("id") to m.optString("content") }
+                        } catch (e: Exception) { error = e.message ?: "Save failed" }
+                        busy = false
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) { Text("Save memory") }
+                TextButton(onClick = {
+                    busy = true
+                    scope.launch { try { api("/v1/memories", null, token, "DELETE"); memories = emptyList() }
+                        catch (e: Exception) { error = e.message ?: "Delete failed" }; busy = false }
+                }) { Text("Delete all memories", color = Color(0xFFFF9C9C)) }
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(memories) { memory -> Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(memory.second, Modifier.weight(1f), color = Color.White)
+                            TextButton(onClick = {
+                                scope.launch {
+                                    try {
+                                        api("/v1/memories/${memory.first}", null, token, "DELETE")
+                                        memories = memories.filterNot { it.first == memory.first }
+                                    } catch (e: Exception) { error = e.message ?: "Delete failed" }
+                                }
+                            }) { Text("Delete", color = Color(0xFFFF9C9C)) }
+                        }
+                    } }
+                }
+            }
+        }
+        return
+    }
+
+    Scaffold(containerColor = Night, bottomBar = {
+        Row(Modifier.fillMaxWidth().background(Panel).imePadding().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), placeholder = { Text("Talk to your Bud…", color = Muted) },
+                shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Mint, unfocusedBorderColor = Color(0xFF34443A)))
+            Spacer(Modifier.width(4.dp))
+            IconButton(onClick = {
+                if (continuousVoice || listening) {
+                    continuousVoice = false
+                    listening = false
+                    speechRecognizer?.cancel()
+                    speechRecognizer?.destroy()
+                    speechRecognizer = null
+                    voiceStatus = "Voice capture stopped."
+                } else {
+                    continuousVoice = true
+                    startListening()
+                }
+            }, enabled = !busy) {
+                Text(if (continuousVoice || listening) "■" else "🎙",
+                    color = if (continuousVoice || listening) Color(0xFFFF9C9C) else Mint)
+            }
+            Spacer(Modifier.width(2.dp))
+            IconButton(onClick = { imagePicker.launch("image/*") }, enabled = !busy) {
+                Text("＋", color = Mint, fontSize = 24.sp)
+            }
+            Button(enabled = (draft.isNotBlank() || attachedImageBase64 != null) && !busy, onClick = {
+                val msg = draft.trim().ifBlank { "Please describe this image." }
+                val imagePayload = attachedImageBase64
+                val imageMimePayload = attachedImageMime
+                draft = ""; attachedImageBase64 = null
+                lines = lines + ChatLine(if (imagePayload != null) "📷 $msg" else msg, false); busy = true; error = ""
+                scope.launch {
+                    try {
+                        val history = JSONArray()
+                        lines.takeLast(20).forEach { history.put(JSONObject().put("role", if (it.fromBud) "assistant" else "user").put("content", it.text)) }
+                        if (conversationId == null) {
+                            val created = api("/v1/conversations", JSONObject().put("title", msg.take(80)), token)
+                            conversationId = created.getJSONObject("conversation").getString("id")
+                        }
+                        val chatBody = JSONObject().put("persona", persona)
+                            .put("conversationId", conversationId).put("messages", history)
+                        if (imagePayload != null) {
+                            chatBody.put("imageData", imagePayload).put("imageMime", imageMimePayload)
+                        }
+                        val result = api("/v1/chat", chatBody, token)
+                        val replyText = result.optString("reply", "My brain returned an empty snack wrapper. Try again.")
+                        lines = lines + ChatLine(replyText, true)
+                        if (speakReplies) {
+                            val rate = when (voiceStyle) { "Bright" -> 1.04f; "Slow" -> 0.82f; else -> 0.94f }
+                            val pitch = when (voiceStyle) { "Bright" -> 1.12f; "Slow" -> 0.92f; else -> 0.98f }
+                            tts?.setSpeechRate(rate)
+                            tts?.setPitch(pitch)
+                            tts?.speak(replyText, TextToSpeech.QUEUE_FLUSH, null, "seshbud-reply")
+                        }
+                    } catch (e: Exception) { error = e.message ?: "Connection failed"; lines = lines + ChatLine("I couldn't reach my brain cloud. Check the API connection and try again.", true) }
+                    busy = false
+                }
+            }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night), shape = CircleShape) { Text("Send") }
+        }
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).background(Mint, CircleShape), contentAlignment = Alignment.Center) { Text("SB", color = Night, fontWeight = FontWeight.Black) }
+                Spacer(Modifier.width(10.dp))
+                Column { Text("SeshBud AI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold); Text("YOUR POCKET-SIZED AI SIDEKICK", color = Mint, fontSize = 9.sp, letterSpacing = 1.sp) }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { showImageStudio = true }) { Text("Create", color = Mint) }
+                TextButton(onClick = { showGallery = true }) { Text("Gallery", color = Mint) }
+                TextButton(onClick = { showProfile = true }) { Text("Profile", color = Mint) }
+                TextButton(onClick = { showHistory = true }) { Text("History", color = Mint) }
+                TextButton(onClick = { showMemories = true }) { Text("Memory", color = Mint) }
+                TextButton(onClick = { token = null; clearToken() }) { Text("Exit", color = Muted) }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("PERSONALITY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { expanded = true }) { Text(persona.replaceFirstChar { it.uppercase() }, color = Mint) }
+                    DropdownMenu(expanded, { expanded = false }) {
+                        listOf("classic","comedian","chill","coach").forEach { choice ->
+                            DropdownMenuItem(text = { Text(choice.replaceFirstChar { it.uppercase() }) }, onClick = { persona = choice; expanded = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Text(if (busy) "THINKING…" else "● CONNECTED", color = if (busy) Muted else Mint, fontSize = 9.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("VOICE REPLIES", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Switch(checked = speakReplies, onCheckedChange = {
+                    speakReplies = it
+                    if (!it) tts?.stop()
+                })
+                TextButton(onClick = { tts?.stop() }) { Text("Stop", color = Muted, fontSize = 10.sp) }
+                Text("Style", color = Muted, fontSize = 10.sp)
+                listOf("Warm", "Bright", "Slow").forEach { style ->
+                    TextButton(onClick = { voiceStyle = style }) {
+                        Text(style, color = if (voiceStyle == style) Mint else Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+            if (attachedImageBase64 != null) Text("📷 Image attached. Add a question or tap Send.", color = Mint, fontSize = 10.sp)
+            if (voiceStatus.isNotBlank()) Text(voiceStatus, color = Mint, fontSize = 10.sp)
+            if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C), fontSize = 11.sp)
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                items(lines) { line ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (line.fromBud) Arrangement.Start else Arrangement.End) {
+                        Surface(color = if (line.fromBud) Panel else Color(0xFF294635), shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 310.dp)) {
+                            Text(line.text, Modifier.padding(14.dp), color = Color(0xFFEAF4ED), fontSize = 14.sp, lineHeight = 20.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

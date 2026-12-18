@@ -1,0 +1,15 @@
+.gradle/
+build/
+**/build/
+local.properties
+.env
+node_modules/
+backend/dist/
+*.iml
+.idea/
+.DS_Store
+
+# Signing material must never be committed
+*.keystore
+*.jks
+key.properties

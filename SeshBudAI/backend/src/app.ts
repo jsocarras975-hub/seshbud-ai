@@ -1,0 +1,622 @@
+import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import jwt from '@fastify/jwt';
+import { Pool } from 'pg';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { allowRate, decodeImage, IMAGE_EXTENSION } from './security.js';
+
+const app = Fastify({ logger: true, bodyLimit: 12 * 1024 * 1024 });
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: true } : undefined });
+
+const s3Bucket = process.env.S3_BUCKET;
+const s3 = new S3Client({
+  region: process.env.S3_REGION ?? 'auto',
+  endpoint: process.env.S3_ENDPOINT || undefined,
+  credentials: process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY
+    ? { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY }
+    : undefined
+});
+await app.register(cors, { origin: process.env.APP_ORIGIN ? [process.env.APP_ORIGIN] : false });
+await app.register(rateLimit, { max: 60, timeWindow: '1 minute' });
+const jwtSecret = process.env.JWT_SECRET;
+if (!jwtSecret || jwtSecret.length < 32) {
+  throw new Error('JWT_SECRET must be configured with at least 32 characters before starting the API');
+}
+await app.register(jwt, { secret: jwtSecret });
+
+type AuthUser = { sub: string; email: string; tv?: number };
+declare module 'fastify' {
+  interface FastifyRequest { authUser: AuthUser }
+}
+app.decorateRequest('authUser', null as unknown as AuthUser);
+app.addHook('preHandler', async (request, reply) => {
+  if (['/', '/favicon.ico', '/health', '/ready', '/v1/auth/register', '/v1/auth/login', '/internal/cleanup'].includes(request.url.split('?')[0])) return;
+  let authUser: AuthUser;
+  try {
+    await request.jwtVerify<AuthUser>();
+    authUser = request.user as AuthUser;
+  } catch {
+    return reply.code(401).send({ error: 'Sign in to continue' });
+  }
+  // A valid signature is not enough: the account must still exist and the
+  // token must carry the user's current token_version. Deleting the account
+  // removes the row, and changing the password bumps token_version, so both
+  // immediately revoke every previously issued token (including legacy
+  // tokens issued before token_version existed, which have no tv claim).
+  let current: { token_version: number } | undefined;
+  try {
+    const result = await pool.query('SELECT token_version FROM users WHERE id=$1', [authUser.sub]);
+    current = result.rows[0] as { token_version: number } | undefined;
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(503).send({ error: 'Account service is temporarily unavailable' });
+  }
+  if (!current || authUser.tv !== current.token_version) {
+    return reply.code(401).send({ error: 'Session expired. Sign in again.' });
+  }
+  request.authUser = authUser;
+});
+
+const tooMany = (reply: any, what: string) =>
+  reply.code(429).send({ error: `Too many ${what}. Wait a bit and try again.` });
+
+// Compared against when a login email does not exist, so response timing
+// does not reveal whether an account is registered.
+const DUMMY_PASSWORD_HASH = await bcrypt.hash(randomUUID(), 12);
+
+const emailSchema = z.string().email().max(254).transform(v => v.toLowerCase());
+const registerSchema = z.object({ email: emailSchema, password: z.string().min(10).max(128) });
+const loginSchema = z.object({ email: emailSchema, password: z.string().min(1).max(128) });
+const chatSchema = z.object({
+  messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(8000) })).min(1).max(20),
+  persona: z.enum(['classic', 'comedian', 'chill', 'coach']).default('classic'),
+  conversationId: z.string().uuid().optional(),
+  imageData: z.string().max(7_000_000).optional(),
+  imageMime: z.enum(['image/jpeg','image/png','image/webp']).optional()
+}).refine(v => !v.imageData || !!v.imageMime, { message: 'Image MIME type is required when an image is attached' })
+  .refine(v => v.messages[v.messages.length - 1]?.role === 'user', { message: 'The last message must be from the user' })
+  .refine(v => v.messages.reduce((sum, m) => sum + m.content.length, 0) <= 32_000, { message: 'Conversation payload is too large' });
+const memorySchema = z.object({ content: z.string().trim().min(1).max(2000), category: z.enum(['preference','profile','goal','other']).default('other') });
+
+const personas: Record<string, string> = {
+  classic: 'You are SeshBud, a funny, candid, warm AI companion. Be conversational, clever, and direct. Never pretend to be human or a medical professional. Do not encourage illegal activity or impaired driving. For health concerns, give cautious general information and encourage appropriate professional care.',
+  comedian: 'You are SeshBud in comedian mode: quick wit, playful roasts when welcome, absurd metaphors, and genuinely useful answers. Never punch down or sacrifice safety for a joke.',
+  chill: 'You are SeshBud in mellow mode: calm, friendly, reassuring, clear, and never preachy.',
+  coach: 'You are SeshBud in practical coach mode: candid, organized, encouraging, and action-oriented.'
+};
+
+app.get('/', async () => ({
+  ok: true,
+  service: 'seshbud-api',
+  version: '1.4.2',
+  message: 'SeshBudAI backend API. This is not a website; the Android app talks to /v1/* endpoints.',
+  endpoints: { health: '/health', ready: '/ready' },
+}));
+app.get('/favicon.ico', async (_request, reply) => reply.code(204).send());
+app.get('/health', async () => ({ ok: true, service: 'seshbud-api', version: '1.4.2' }));
+
+// Readiness reports capability flags only. Never return credentials, connection
+// strings, or provider errors. It has no side effects (cleanup runs on a timer,
+// not from this unauthenticated endpoint) and the database probe is cached for
+// a few seconds so hammering /ready cannot amplify into database load.
+let readyCache: { at: number; database: boolean } | null = null;
+app.get('/ready', async (_request, reply) => {
+  if (!readyCache || Date.now() - readyCache.at > 5_000) {
+    let database = false;
+    try { await pool.query('SELECT 1'); database = true; } catch { database = false; }
+    readyCache = { at: Date.now(), database };
+  }
+  const providers = {
+    groq: Boolean(process.env.GROQ_API_KEY),
+    imageGeneration: Boolean(process.env.OPENAI_API_KEY),
+    cloudGallery: Boolean(s3Bucket && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY)
+  };
+  const ready = readyCache.database && providers.groq;
+  return reply.code(ready ? 200 : 503).send({ ready, database: readyCache.database, providers, version: '1.4.2' });
+});
+
+// Retry durable cloud-object cleanup jobs. Jobs are claimed with a 5-minute
+// lease (SKIP LOCKED, so concurrent instances never double-process), failures
+// back off exponentially, and jobs that fail 10 times are left in the table
+// as a dead letter for manual inspection instead of retrying forever.
+const MAX_DELETION_ATTEMPTS = 10;
+async function drainObjectDeletionQueue(limit = 25) {
+  if (!s3Bucket || !process.env.S3_ACCESS_KEY_ID || !process.env.S3_SECRET_ACCESS_KEY) return;
+  const claimed = await pool.query(
+    `UPDATE object_deletion_queue
+        SET next_attempt_at = NOW() + INTERVAL '5 minutes', updated_at = NOW()
+      WHERE id IN (
+        SELECT id FROM object_deletion_queue
+         WHERE attempts < $2 AND next_attempt_at <= NOW()
+         ORDER BY created_at LIMIT $1
+         FOR UPDATE SKIP LOCKED
+      )
+      RETURNING id, object_key, attempts`,
+    [limit, MAX_DELETION_ATTEMPTS]
+  );
+  for (const job of claimed.rows as Array<{id:string; object_key:string; attempts:number}>) {
+    try {
+      await s3.send(new DeleteObjectCommand({ Bucket: s3Bucket, Key: job.object_key }));
+      await pool.query('DELETE FROM object_deletion_queue WHERE id=$1', [job.id]);
+    } catch (error) {
+      const attempts = job.attempts + 1;
+      const backoffMinutes = Math.min(2 ** attempts, 360);
+      await pool.query(
+        `UPDATE object_deletion_queue
+            SET attempts=$2, last_error=$3, updated_at=NOW(),
+                next_attempt_at = NOW() + ($4 || ' minutes')::INTERVAL
+          WHERE id=$1`,
+        [job.id, attempts, error instanceof Error ? error.message.slice(0, 500) : 'Object deletion failed', String(backoffMinutes)]
+      );
+      app.log.warn({ jobId: job.id, attempts }, attempts >= MAX_DELETION_ATTEMPTS
+        ? 'Cloud object cleanup dead-lettered after repeated failures'
+        : 'Cloud object cleanup will be retried');
+    }
+  }
+}
+// Cleanup runs on a timer (plus immediately after account/gallery deletion),
+// never as a side effect of an unauthenticated request.
+const cleanupTimer = setInterval(() => {
+  void drainObjectDeletionQueue().catch(error => app.log.warn({ err: error }, 'Cleanup queue pass failed'));
+}, 5 * 60_000);
+cleanupTimer.unref?.();
+
+app.post('/v1/auth/register', async (request, reply) => {
+  const parsed = registerSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Enter a valid email and a password with at least 10 characters' });
+  if (!allowRate(`register:${request.ip}`, 5, 60 * 60_000)) return tooMany(reply, 'registration attempts');
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  try {
+    const result = await pool.query('INSERT INTO users(email,password_hash) VALUES($1,$2) RETURNING id,email,token_version', [parsed.data.email, passwordHash]);
+    const user = result.rows[0] as { id: string; email: string; token_version: number };
+    const token = app.jwt.sign({ sub: user.id, email: user.email, tv: user.token_version }, { expiresIn: '30d' });
+    return reply.code(201).send({ token, user: { id: user.id, email: user.email } });
+  } catch (error: any) {
+    if (error.code === '23505') return reply.code(409).send({ error: 'An account with that email already exists' });
+    request.log.error(error);
+    return reply.code(503).send({ error: 'Account service is temporarily unavailable' });
+  }
+});
+
+app.post('/v1/auth/login', async (request, reply) => {
+  const parsed = loginSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid sign-in details' });
+  if (!allowRate(`login-ip:${request.ip}`, 30, 15 * 60_000) ||
+      !allowRate(`login:${request.ip}:${parsed.data.email}`, 10, 15 * 60_000)) {
+    return tooMany(reply, 'sign-in attempts');
+  }
+  const result = await pool.query('SELECT id,email,password_hash,token_version FROM users WHERE email=$1', [parsed.data.email]);
+  const user = result.rows[0] as { id: string; email: string; password_hash: string; token_version: number } | undefined;
+  // Always run a bcrypt comparison, even for unknown emails, so timing does
+  // not reveal whether the account exists.
+  const passwordOk = await bcrypt.compare(parsed.data.password, user?.password_hash ?? DUMMY_PASSWORD_HASH);
+  if (!user || !passwordOk) return reply.code(401).send({ error: 'Email or password is incorrect' });
+  const token = app.jwt.sign({ sub: user.id, email: user.email, tv: user.token_version }, { expiresIn: '30d' });
+  return { token, user: { id: user.id, email: user.email } };
+});
+
+app.get('/v1/me', async request => {
+  const result = await pool.query('SELECT id,email,display_name,preferred_persona,voice_replies FROM users WHERE id=$1', [request.authUser.sub]);
+  return { user: result.rows[0] };
+});
+
+app.patch('/v1/me', async (request, reply) => {
+  const parsed = z.object({
+    displayName: z.string().trim().max(40).optional(),
+    preferredPersona: z.enum(['classic','comedian','chill','coach']).optional(),
+    voiceReplies: z.boolean().optional()
+  }).refine(v => Object.keys(v).length > 0).safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid profile settings' });
+  const v = parsed.data;
+  const result = await pool.query(
+    `UPDATE users SET display_name=COALESCE($2,display_name),
+      preferred_persona=COALESCE($3,preferred_persona),
+      voice_replies=COALESCE($4,voice_replies)
+     WHERE id=$1 RETURNING id,email,display_name,preferred_persona,voice_replies`,
+    [request.authUser.sub, v.displayName ?? null, v.preferredPersona ?? null, v.voiceReplies ?? null]
+  );
+  return { user: result.rows[0] };
+});
+
+
+const passwordChangeSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(10).max(128)
+});
+const accountDeleteSchema = z.object({ password: z.string().min(1).max(128) });
+
+app.patch('/v1/me/password', async (request, reply) => {
+  const parsed = passwordChangeSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Enter your current password and a new password with at least 10 characters' });
+  const found = await pool.query('SELECT password_hash FROM users WHERE id=$1', [request.authUser.sub]);
+  if (!found.rowCount) return reply.code(404).send({ error: 'Account not found' });
+  if (!(await bcrypt.compare(parsed.data.currentPassword, found.rows[0].password_hash))) {
+    return reply.code(401).send({ error: 'Current password is incorrect' });
+  }
+  const hash = await bcrypt.hash(parsed.data.newPassword, 12);
+  // Bumping token_version revokes every previously issued token, including
+  // the one used for this request. Return a fresh token so the current
+  // session can continue without signing in again.
+  const updated = await pool.query(
+    'UPDATE users SET password_hash=$2, token_version=token_version+1 WHERE id=$1 RETURNING token_version',
+    [request.authUser.sub, hash]
+  );
+  const token = app.jwt.sign(
+    { sub: request.authUser.sub, email: request.authUser.email, tv: updated.rows[0].token_version },
+    { expiresIn: '30d' }
+  );
+  return { ok: true, token, message: 'Password updated. Other signed-in sessions have been signed out.' };
+});
+
+app.delete('/v1/me', async (request, reply) => {
+  const parsed = accountDeleteSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Confirm your password to delete your account' });
+  const found = await pool.query('SELECT password_hash FROM users WHERE id=$1', [request.authUser.sub]);
+  if (!found.rowCount) return reply.code(404).send({ error: 'Account not found' });
+  if (!(await bcrypt.compare(parsed.data.password, found.rows[0].password_hash))) {
+    return reply.code(401).send({ error: 'Password is incorrect' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const cloudObjects = await client.query('SELECT object_key FROM gallery_images WHERE user_id=$1', [request.authUser.sub]);
+    for (const item of cloudObjects.rows as Array<{object_key:string}>) {
+      await client.query(
+        'INSERT INTO object_deletion_queue(object_key) VALUES($1) ON CONFLICT(object_key) DO NOTHING',
+        [item.object_key]
+      );
+    }
+    await client.query('DELETE FROM users WHERE id=$1', [request.authUser.sub]);
+    await client.query('COMMIT');
+    // Best effort immediate cleanup. Durable jobs remain queued if S3 is unavailable.
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+  try { await drainObjectDeletionQueue(100); }
+  catch (error) { request.log.warn({ err: error }, 'Deferred cloud cleanup remains queued'); }
+  return reply.code(204).send();
+});
+
+app.get('/v1/conversations', async (request, reply) => {
+  const q = z.string().trim().max(100).optional().safeParse((request.query as any)?.q);
+  if (!q.success) return reply.code(400).send({ error: 'Search query is too long' });
+  const result = await pool.query(
+    `SELECT id,title,created_at,updated_at FROM conversations
+     WHERE user_id=$1 AND ($2::text IS NULL OR title ILIKE '%' || $2 || '%'
+       OR EXISTS (SELECT 1 FROM conversation_messages m WHERE m.conversation_id=conversations.id AND m.content ILIKE '%' || $2 || '%'))
+     ORDER BY updated_at DESC LIMIT 100`,
+    [request.authUser.sub, q.data || null]
+  );
+  return { conversations: result.rows };
+});
+
+app.post('/v1/conversations', async (request, reply) => {
+  const parsed = z.object({ title: z.string().trim().min(1).max(120).default('New conversation') }).safeParse(request.body ?? {});
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid conversation title' });
+  const result = await pool.query('INSERT INTO conversations(user_id,title) VALUES($1,$2) RETURNING id,title,created_at,updated_at',
+    [request.authUser.sub, parsed.data.title]);
+  return reply.code(201).send({ conversation: result.rows[0] });
+});
+
+app.get('/v1/conversations/:id/messages', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid conversation ID' });
+  const result = await pool.query(
+    'SELECT id,role,content,created_at FROM conversation_messages WHERE conversation_id=$1 AND user_id=$2 ORDER BY created_at ASC LIMIT 500',
+    [params.data.id, request.authUser.sub]);
+  return { messages: result.rows };
+});
+
+app.delete('/v1/conversations/:id', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid conversation ID' });
+  const result = await pool.query('DELETE FROM conversations WHERE id=$1 AND user_id=$2', [params.data.id, request.authUser.sub]);
+  if (!result.rowCount) return reply.code(404).send({ error: 'Conversation not found' });
+  return reply.code(204).send();
+});
+
+app.get('/v1/memories', async request => {
+  const result = await pool.query('SELECT id,content,category,created_at FROM memories WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100', [request.authUser.sub]);
+  return { memories: result.rows };
+});
+
+app.post('/v1/memories', async (request, reply) => {
+  const parsed = memorySchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Memory must contain 1 to 2000 characters' });
+  const result = await pool.query('INSERT INTO memories(user_id,content,category) VALUES($1,$2,$3) RETURNING id,content,category,created_at', [request.authUser.sub, parsed.data.content, parsed.data.category]);
+  return reply.code(201).send({ memory: result.rows[0] });
+});
+
+app.delete('/v1/memories/:id', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid memory ID' });
+  const result = await pool.query('DELETE FROM memories WHERE id=$1 AND user_id=$2', [params.data.id, request.authUser.sub]);
+  if (!result.rowCount) return reply.code(404).send({ error: 'Memory not found' });
+  return reply.code(204).send();
+});
+
+app.delete('/v1/memories', async request => {
+  await pool.query('DELETE FROM memories WHERE user_id=$1', [request.authUser.sub]);
+  return { ok: true, deleted: true };
+});
+
+app.post('/v1/chat', async (request, reply) => {
+  const parsed = chatSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid chat request', details: parsed.error.flatten() });
+  if (!allowRate(`chat:${request.authUser.sub}`, 30, 60_000) ||
+      !allowRate(`chat-day:${request.authUser.sub}`, 300, 24 * 60 * 60_000)) {
+    return tooMany(reply, 'chat requests');
+  }
+  if (parsed.data.imageData && !decodeImage(parsed.data.imageData, parsed.data.imageMime!, 5_250_000)) {
+    return reply.code(400).send({ error: 'Attached image is not a valid JPEG, PNG, or WebP image' });
+  }
+  if (parsed.data.conversationId) {
+    const owned = await pool.query('SELECT id FROM conversations WHERE id=$1 AND user_id=$2',
+      [parsed.data.conversationId, request.authUser.sub]);
+    if (!owned.rowCount) return reply.code(404).send({ error: 'Conversation not found' });
+  }
+  const key = process.env.GROQ_API_KEY;
+  if (!key) return reply.code(503).send({ error: 'AI service is not configured yet' });
+  const memories = await pool.query('SELECT content FROM memories WHERE user_id=$1 ORDER BY created_at DESC LIMIT 12', [request.authUser.sub]);
+  const memoryContext = memories.rows.length ? '\nUser-approved memories (use only when relevant; do not infer extra personal facts):\n' + memories.rows.map((r: {content:string}) => `- ${r.content}`).join('\n') : '';
+  // Never trust client-supplied assistant turns: with a conversation, history
+  // comes from the database; without one, only the user's own messages are
+  // forwarded. This stops fabricated "the assistant already agreed" history.
+  const latestUserMessage = parsed.data.messages[parsed.data.messages.length - 1];
+  let history: Array<{ role: string; content: string }>;
+  if (parsed.data.conversationId) {
+    const stored = await pool.query(
+      'SELECT role, content FROM conversation_messages WHERE conversation_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 20',
+      [parsed.data.conversationId, request.authUser.sub]
+    );
+    history = (stored.rows as Array<{ role: string; content: string }>).reverse();
+  } else {
+    history = parsed.data.messages.filter(m => m.role === 'user').slice(0, -1);
+  }
+  const chatMessages: any[] = [...history, latestUserMessage].map((message, index, all) => {
+    if (index === all.length - 1 && parsed.data.imageData) {
+      return { role: 'user', content: [
+        { type: 'text', text: message.content },
+        { type: 'image_url', image_url: { url: `data:${parsed.data.imageMime};base64,${parsed.data.imageData}` } }
+      ] };
+    }
+    return { role: message.role, content: message.content };
+  });
+  const model = parsed.data.imageData
+    ? (process.env.GROQ_VISION_MODEL ?? 'qwen/qwen3.8-27b')
+    : (process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b');
+  const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    signal: AbortSignal.timeout(60000),
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, temperature: 0.85, messages: [{ role: 'system', content: personas[parsed.data.persona] + memoryContext }, ...chatMessages] })
+  });
+  if (!upstream.ok) {
+    request.log.error({ status: upstream.status }, 'Groq request failed');
+    return reply.code(502).send({ error: 'The AI service could not complete that reply' });
+  }
+  const data = await upstream.json() as { choices?: Array<{ message?: { content?: string } }> };
+  const answer = data.choices?.[0]?.message?.content ?? '';
+  if (parsed.data.conversationId) {
+    const latestUser = [...parsed.data.messages].reverse().find(m => m.role === 'user');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      if (latestUser) await client.query(
+        'INSERT INTO conversation_messages(conversation_id,user_id,role,content) VALUES($1,$2,$3,$4)',
+        [parsed.data.conversationId, request.authUser.sub, 'user', latestUser.content]
+      );
+      if (answer) await client.query(
+        'INSERT INTO conversation_messages(conversation_id,user_id,role,content) VALUES($1,$2,$3,$4)',
+        [parsed.data.conversationId, request.authUser.sub, 'assistant', answer]
+      );
+      await client.query("UPDATE conversations SET updated_at=now(), title=CASE WHEN title='New conversation' AND $2 <> '' THEN left($2,120) ELSE title END WHERE id=$1",
+        [parsed.data.conversationId, latestUser?.content ?? '']);
+      await client.query('COMMIT');
+    } catch (e) { await client.query('ROLLBACK'); throw e; }
+    finally { client.release(); }
+  }
+  return { reply: answer, model };
+});
+
+
+const imageGenerationSchema = z.object({
+  prompt: z.string().trim().min(3).max(2000),
+  size: z.enum(['1024x1024','1536x1024','1024x1536']).default('1024x1024')
+});
+
+app.post('/v1/images/generate', {
+  config: { rateLimit: { max: 5, timeWindow: '10 minutes' } }
+}, async (request, reply) => {
+  const parsed = imageGenerationSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Enter an image prompt between 3 and 2000 characters' });
+  if (!allowRate(`images:${request.authUser.sub}`, 20, 60 * 60_000)) return tooMany(reply, 'image requests');
+  const key = process.env.OPENAI_API_KEY;
+  if (!key) return reply.code(503).send({ error: 'Image generation is not configured. Add OPENAI_API_KEY to the backend environment.' });
+  try {
+    const upstream = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      signal: AbortSignal.timeout(120000),
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2',
+        prompt: parsed.data.prompt,
+        size: parsed.data.size,
+        n: 1,
+        quality: 'medium',
+        output_format: 'jpeg',
+        output_compression: 80
+      })
+    });
+    if (!upstream.ok) {
+      request.log.error({ status: upstream.status }, 'OpenAI image generation failed');
+      return reply.code(502).send({ error: 'Image generation could not complete. Check the image provider configuration and account.' });
+    }
+    const data = await upstream.json() as { data?: Array<{ b64_json?: string; revised_prompt?: string }> };
+    const image = data.data?.[0]?.b64_json;
+    if (!image) return reply.code(502).send({ error: 'Image provider returned no image data' });
+    return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: data.data?.[0]?.revised_prompt ?? parsed.data.prompt };
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(504).send({ error: 'Image generation timed out. Please try again.' });
+  }
+});
+
+
+const imageEditSchema = z.object({
+  prompt: z.string().trim().min(3).max(2000),
+  imageData: z.string().min(100).max(7_000_000),
+  imageMime: z.enum(['image/jpeg','image/png','image/webp'])
+});
+
+app.post('/v1/images/edit', {
+  config: { rateLimit: { max: 5, timeWindow: '10 minutes' } }
+}, async (request, reply) => {
+  const parsed = imageEditSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Provide an image and an edit prompt between 3 and 2000 characters' });
+  if (!allowRate(`images:${request.authUser.sub}`, 20, 60 * 60_000)) return tooMany(reply, 'image requests');
+  if (!decodeImage(parsed.data.imageData, parsed.data.imageMime, 5_250_000)) {
+    return reply.code(400).send({ error: 'Source image is not a valid JPEG, PNG, or WebP image' });
+  }
+  const key = process.env.OPENAI_API_KEY;
+  if (!key) return reply.code(503).send({ error: 'Image editing is not configured. Add OPENAI_API_KEY to the backend environment.' });
+  try {
+    const upstream = await fetch('https://api.openai.com/v1/images/edits', {
+      method: 'POST',
+      signal: AbortSignal.timeout(120000),
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2',
+        images: [{ image_url: `data:${parsed.data.imageMime};base64,${parsed.data.imageData}` }],
+        prompt: parsed.data.prompt,
+        size: 'auto',
+        quality: 'medium',
+        output_format: 'jpeg',
+        output_compression: 80,
+        n: 1
+      })
+    });
+    if (!upstream.ok) {
+      request.log.error({ status: upstream.status }, 'OpenAI image edit failed');
+      return reply.code(502).send({ error: 'Image editing could not complete. Check the image provider configuration and account.' });
+    }
+    const data = await upstream.json() as { data?: Array<{ b64_json?: string; revised_prompt?: string }> };
+    const image = data.data?.[0]?.b64_json;
+    if (!image) return reply.code(502).send({ error: 'Image provider returned no edited image data' });
+    return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: data.data?.[0]?.revised_prompt ?? parsed.data.prompt };
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(504).send({ error: 'Image editing timed out. Please try again.' });
+  }
+});
+
+
+const galleryUploadSchema = z.object({
+  fileName: z.string().trim().min(1).max(120),
+  mimeType: z.enum(['image/jpeg','image/png','image/webp']),
+  imageBase64: z.string().min(100).max(10_000_000)
+});
+
+app.post('/v1/gallery', async (request, reply) => {
+  const parsed = galleryUploadSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid image upload' });
+  if (!allowRate(`gallery-upload:${request.authUser.sub}`, 60, 60 * 60_000)) return tooMany(reply, 'gallery uploads');
+  const buffer = decodeImage(parsed.data.imageBase64, parsed.data.mimeType, 12_000_000);
+  if (!buffer) return reply.code(400).send({ error: 'Upload is not a valid JPEG, PNG, or WebP image within the 12 MB limit' });
+  if (!s3Bucket || !process.env.S3_ACCESS_KEY_ID || !process.env.S3_SECRET_ACCESS_KEY) {
+    return reply.code(503).send({ error: 'Cloud gallery is not configured on this server' });
+  }
+  const id = randomUUID();
+  const objectKey = `users/${request.authUser.sub}/gallery/${id}.${IMAGE_EXTENSION[parsed.data.mimeType]}`;
+  const safeName = parsed.data.fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0,120);
+  try {
+    await s3.send(new PutObjectCommand({ Bucket: s3Bucket, Key: objectKey, Body: buffer, ContentType: parsed.data.mimeType }));
+    const result = await pool.query(
+      'INSERT INTO gallery_images(id,user_id,object_key,file_name,mime_type,byte_size) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,file_name,mime_type,byte_size,created_at',
+      [id, request.authUser.sub, objectKey, safeName, parsed.data.mimeType, buffer.length]
+    );
+    return reply.code(201).send({ image: result.rows[0] });
+  } catch (error) {
+    await s3.send(new DeleteObjectCommand({ Bucket: s3Bucket, Key: objectKey })).catch(() => {});
+    request.log.error(error);
+    return reply.code(503).send({ error: 'Could not save image to cloud gallery' });
+  }
+});
+
+app.get('/v1/gallery', async request => {
+  const result = await pool.query(
+    'SELECT id,file_name,mime_type,byte_size,created_at FROM gallery_images WHERE user_id=$1 ORDER BY created_at DESC LIMIT 200',
+    [request.authUser.sub]
+  );
+  return { images: result.rows };
+});
+
+app.get('/v1/gallery/:id', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid image ID' });
+  if (!s3Bucket) return reply.code(503).send({ error: 'Cloud gallery is not configured' });
+  const found = await pool.query('SELECT object_key,mime_type FROM gallery_images WHERE id=$1 AND user_id=$2',
+    [params.data.id, request.authUser.sub]);
+  if (!found.rowCount) return reply.code(404).send({ error: 'Image not found' });
+  try {
+    const object = await s3.send(new GetObjectCommand({ Bucket: s3Bucket, Key: found.rows[0].object_key }));
+    const bytes = await object.Body?.transformToByteArray();
+    if (!bytes) return reply.code(502).send({ error: 'Cloud image could not be downloaded' });
+    return { imageBase64: Buffer.from(bytes).toString('base64'), mimeType: found.rows[0].mime_type };
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(502).send({ error: 'Cloud image could not be downloaded' });
+  }
+});
+
+app.delete('/v1/gallery/:id', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid image ID' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query('SELECT object_key FROM gallery_images WHERE id=$1 AND user_id=$2 FOR UPDATE',
+      [params.data.id, request.authUser.sub]);
+    if (!found.rowCount) { await client.query('ROLLBACK'); return reply.code(404).send({ error: 'Image not found' }); }
+    // Same durable-outbox pattern as account deletion: record the cleanup job
+    // and remove the row atomically, then delete the object after commit. A
+    // storage outage can no longer leave a row pointing at a deleted object
+    // (or block the user from deleting), and the job retries with backoff.
+    await client.query(
+      'INSERT INTO object_deletion_queue(object_key) VALUES($1) ON CONFLICT(object_key) DO NOTHING',
+      [found.rows[0].object_key]
+    );
+    await client.query('DELETE FROM gallery_images WHERE id=$1 AND user_id=$2', [params.data.id, request.authUser.sub]);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    request.log.error(error);
+    return reply.code(503).send({ error: 'Could not delete cloud image' });
+  } finally { client.release(); }
+  void drainObjectDeletionQueue().catch(error => request.log.warn({ err: error }, 'Deferred cloud cleanup remains queued'));
+  return reply.code(204).send();
+});
+
+// Vercel Cron (daily) drains the deletion queue in serverless deployments,
+// where the interval timer cannot be relied on. Protected by CRON_SECRET,
+// which Vercel sends as a bearer token; disabled when the secret is unset.
+app.get('/internal/cleanup', async (request, reply) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return reply.code(404).send({ error: 'Not found' });
+  if (request.headers.authorization !== `Bearer ${secret}`) {
+    return reply.code(401).send({ error: 'Unauthorized' });
+  }
+  await drainObjectDeletionQueue(100);
+  return { ok: true };
+});
+
+app.addHook('onClose', async () => { clearInterval(cleanupTimer); await pool.end(); });
+export { app };

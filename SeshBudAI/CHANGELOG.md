@@ -1,0 +1,35 @@
+# Changelog
+
+## 1.4.0 — tests and release polish
+- Backend unit tests (rate limiter, image validation) and integration tests
+  (auth lifecycle, session revocation, validation, ownership, deletion)
+  running in CI against a real PostgreSQL service container.
+- Android JVM unit tests run in CI before the APK build.
+- 21+ age gate on first launch; privacy summary in Profile; PRIVACY.md and
+  TERMS.md drafts added for counsel review.
+- Adaptive launcher icon; speech/TTS package-visibility queries; release
+  build shrinking (R8) configured.
+- GitHub Actions pinned to commit SHAs.
+- `db:init` no longer requires psql. Schema adds the preferred-persona
+  check constraint to older databases that lacked it.
+
+## 1.3.0 — abuse and robustness hardening
+- Per-account rate limits; timing-safe login; server-authoritative chat
+  history; side-effect-free cached `/ready`; deletion-queue leases,
+  backoff, and dead-lettering; gallery delete via durable outbox;
+  magic-byte image validation; Android Keystore token storage.
+
+## 1.2.2 — session revocation
+- JWT token-version revocation (password change / account deletion kill
+  existing tokens); masked password fields.
+
+## 1.2.1 — CI fixes
+- Workflow moved to repo root; committed package-lock.json; Gradle wrapper
+  pinned with checksum; API URL from repository variable.
+
+## 1.2.0 — CI build pipeline
+- GitHub Actions backend build + debug APK artifact; speech recognizer
+  cleanup on dispose.
+
+## 1.1.0 — readiness and cloud cleanup
+- `/ready` capability check; durable S3 deletion outbox.

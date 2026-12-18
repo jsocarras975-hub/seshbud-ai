@@ -1,0 +1,201 @@
+# SeshBud AI 1.4.0 — CI pipeline, hardened sessions, tests, release polish
+
+A completely new Android-first AI companion. No application code, UI components, backend code, or brand assets are inherited from Stoner Bud-E.
+
+## What's in this build
+
+- Native Kotlin + Jetpack Compose Android client.
+- Email registration and login against the API.
+- JWT sessions encrypted with an Android Keystore AES-256-GCM key (no plaintext token storage).
+- Four AI personas: Classic, Comedian, Chill, and Coach.
+- Android speech-to-text input and spoken AI replies.
+- Attach a photo from the device gallery and ask questions about it using Groq vision.
+- Generate original images in the built-in Image Studio using the OpenAI Images API.
+- Groq chat inference through the server only. The Groq key is never shipped in the APK.
+- User-controlled memory: list, add, and delete saved memories.
+- Persistent conversation history: search by title or message content, reopen, and delete conversations.
+- Editable profile preferences: display name, default persona, and spoken-reply preference.
+- Change-password flow requiring the current password.
+- Permanent account deletion requiring password confirmation. User-owned conversations and memories are removed through database foreign-key cascades.
+- Durable S3 deletion outbox: account deletion commits safely even if object storage is offline; failed object deletions remain queued for retry.
+- Public `/ready` capability check reports database, Groq, image-generation, and cloud-gallery readiness without exposing secrets.
+- Debounced live history search.
+- Chat turns are stored transactionally after a successful Groq response.
+- Fastify request validation, rate limiting, and bcrypt password hashing.
+
+## Backend setup
+
+Requires Node.js 20+, PostgreSQL, and a Groq API key.
+
+```bash
+cd backend
+cp .env.example .env
+# Set DATABASE_URL, JWT_SECRET (32+ random characters), GROQ_API_KEY, and OPENAI_API_KEY for image generation.
+npm install
+npm run db:init
+npm run dev
+```
+
+`GET /health` and `/ready` are public. `/ready` returns capability flags and an HTTP 503 until database and Groq are configured. Registration and login are public. All other `/v1` routes require a bearer token.
+
+## Android setup
+
+Open the project root in Android Studio with JDK 17 support. Set the API URL in the **root** `gradle.properties` file:
+
+```properties
+SESHBUD_API_BASE_URL=https://your-api-host.example
+```
+
+The Android Gradle build reads this property into `BuildConfig.SESHBUD_API_BASE_URL`. For local emulator testing, use `http://10.0.2.2:8787` and temporarily enable cleartext traffic only in a debug manifest. Physical Android devices need a reachable LAN address and a development network configuration. Production must use HTTPS.
+
+Then sync Gradle and run the Android app configuration.
+
+## API contract
+
+- `POST /v1/auth/register` and `POST /v1/auth/login`
+- `GET /v1/me` and `PATCH /v1/me`
+- `PATCH /v1/me/password` with `{ "currentPassword": "...", "newPassword": "10+ characters" }` — revokes all previously issued tokens and returns a fresh `token` for the current session
+- `DELETE /v1/me` with `{ "password": "..." }` to permanently delete the account
+- `GET /v1/conversations?q=search-term`
+- `POST /v1/conversations`
+- `GET /v1/conversations/:id/messages`
+- `DELETE /v1/conversations/:id`
+- `GET /v1/memories`, `POST /v1/memories`
+- `DELETE /v1/memories/:id` and `DELETE /v1/memories`
+- `POST /v1/images/generate` accepts a prompt and optional size; requires `OPENAI_API_KEY`.
+- `POST /v1/images/edit` accepts a base64 source image and an edit prompt; requires `OPENAI_API_KEY`.
+- `POST /v1/chat` supports optional `imageData` and `imageMime` fields for vision input.
+
+## Privacy and release checklist
+
+- Memory is opt-in. The app does not silently extract or save personal facts.
+- Users can delete individual memories, all memories, or their entire account.
+- Account deletion removes the user row; PostgreSQL cascades remove that user's memories, conversations, and conversation messages.
+- Password changes verify the current password before updating the bcrypt hash.
+- Use managed PostgreSQL, HTTPS, a strong random JWT secret, and deployment secret management.
+- Configure `DATABASE_SSL=true` when the database provider requires TLS.
+- Before public release, add email verification, password recovery, per-account abuse limits, audit logging, privacy policy, automated tests, image upload abuse controls, and device testing.
+- Never commit `.env`, API keys, JWT secrets, or production database credentials.
+
+## Build status
+
+This is an actively developed source project, not a certified or release APK. The backend TypeScript build was verified locally on 2026-12-18 (`npm ci` from the committed lockfile + `npm run build`). Android compilation is exercised by CI on every push; integration tests against a configured PostgreSQL database and Groq key, and physical-device testing, are still outstanding.
+
+## Image provider configuration
+
+Vision requests use `GROQ_VISION_MODEL` (default `qwen/qwen3.8-27b`), a Groq model documented for image input. Text-only requests continue using `GROQ_MODEL`. Image generation is a separate provider integration and requires `OPENAI_API_KEY`; its model is configurable with `OPENAI_IMAGE_MODEL`. Image generation/editing is rate-limited per account (20/hour combined) on top of a per-IP limit. Provider usage may incur charges.
+
+## Image gallery and editing
+
+Generated and edited images are saved in the app's private internal storage on the device. They are not uploaded to a user cloud gallery and are removed if the app's data is cleared or the app is uninstalled. The editing endpoint uses the OpenAI Images API edit operation with the selected image as a base64 data URL reference. Image generation and editing are rate-limited per account and per client IP. Keep the API behind HTTPS and configure provider spending limits.
+
+## Cloud gallery setup
+
+Configure an S3-compatible bucket (AWS S3 or Cloudflare R2) in the backend environment:
+
+```env
+S3_BUCKET=your-private-bucket
+S3_REGION=auto
+S3_ENDPOINT=https://your-account.r2.cloudflarestorage.com
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+```
+
+For AWS S3, omit `S3_ENDPOINT` and use the bucket's region. Keep the bucket private; the API streams images only after checking the authenticated user's ownership. Apply lifecycle rules and storage budgets to control costs. Run `npm run db:init` after updating the schema. The app's Gallery screen has a manual **Sync device images to cloud** action. Existing device images are retained locally; cloud copies appear in the same gallery and can be downloaded or deleted.
+
+## Voice conversation mode
+
+Tap the microphone button once to start continuous dictation. SeshBud reopens Android speech recognition after each captured phrase. Tap the button again to stop. This is hands-free speech capture, not a full-duplex live audio stream: the user still taps Send to submit a turn, and SeshBud's spoken response is played through Android text-to-speech.
+
+
+## 1.1 operational hardening
+
+Run `npm run db:init` to create the `object_deletion_queue` table. Account deletion now records cloud-object cleanup jobs in the same PostgreSQL transaction as the account deletion. S3 cleanup is attempted immediately after commit and retried by a background timer (see 1.3.0). If object storage is unavailable, the account deletion still completes and the queued objects remain pending rather than leaving a half-deleted account. Monitor `object_deletion_queue` for repeated failures; error messages are truncated and never returned to clients.
+
+`GET /ready` returns only boolean capability flags (`database`, `groq`, `imageGeneration`, `cloudGallery`) and a readiness status. It never returns secret values or provider configuration.
+
+
+## 1.2 build validation pipeline
+
+The repository root includes `.github/workflows/ci.yml` (GitHub only discovers workflows at the repo root; the app sources live in `SeshBudAI/`). GitHub Actions installs Node 22, runs `npm ci` from the committed `backend/package-lock.json`, and builds the TypeScript backend. Then it installs Java 17 / Android SDK 35 and runs `./gradlew :android:app:assembleDebug` using the committed Gradle wrapper (pinned to Gradle 8.11.1 with distribution checksum verification). A successful Android job publishes the debug APK as the `seshbud-ai-debug-apk` workflow artifact (kept 14 days). The pipeline runs on pushes to `main` / `master`, pull requests targeting those branches, and manual workflow dispatch. Set a repository variable `SESHBUD_API_BASE_URL` to your deployed HTTPS API URL so CI-built APKs can actually sign in and chat; without it, CI warns and builds with the placeholder URL from `gradle.properties`.
+
+The Android app now also cancels and destroys any active speech recognizer when its Compose screen is disposed, preventing a microphone listener from lingering after the app UI exits. Voice input remains continuous dictation with spoken replies, not a full-duplex live voice call.
+
+
+## 1.2.2 security fixes
+
+- **Session revocation.** JWTs now carry a `tv` (token version) claim checked against
+  `users.token_version` on every authenticated request. Changing your password bumps the
+  version and signs out every other session immediately; deleting your account removes the
+  row, so its tokens stop working at once instead of lasting up to 30 days. Tokens issued
+  before this release have no `tv` claim and are rejected — everyone signs in once more.
+  **Deploy order:** run `npm run db:init` first (it adds `token_version` idempotently),
+  then deploy the backend, then ship the app.
+- **Password fields are masked.** Login, change-password, and delete-account fields use
+  `PasswordVisualTransformation` with a password keyboard; the email field uses an email keyboard.
+
+
+## 1.3.0 abuse and robustness hardening
+
+- **Per-account rate limits** on top of the global per-IP limit: chat 30/minute and
+  300/day per account; image generation/editing 20/hour per account; gallery uploads
+  60/hour per account; login 10/15min per IP+email (30/15min per IP); registration
+  5/hour per IP. Limits are in-memory per instance — move them to Redis or the
+  database before running multiple API instances.
+- **Login timing** no longer reveals whether an email is registered (a dummy bcrypt
+  comparison runs for unknown emails).
+- **Chat history is server-authoritative.** With a conversation ID, history is loaded
+  from the database and client-supplied assistant turns are ignored; without one, only
+  user messages are forwarded. History is capped at 20 messages / 32k characters.
+- **`/ready` has no side effects** and caches its database probe for 5 seconds.
+  Deletion-queue cleanup runs on a 5-minute timer (plus immediately after deletions),
+  claims jobs with a lease (`SKIP LOCKED`), backs off exponentially on failure, and
+  dead-letters after 10 attempts. Gallery deletion now uses the same durable outbox
+  as account deletion instead of deleting from S3 inside the database transaction.
+  **Deploy order:** `npm run db:init` first (adds `next_attempt_at`), then the backend.
+- **Uploaded images are verified** by strict base64 decoding plus JPEG/PNG/WebP
+  magic bytes; the declared MIME type is no longer trusted, and gallery object keys
+  use the correct file extension.
+- **Token storage** moved from the deprecated `androidx.security` alpha to a small
+  Android Keystore AES-256-GCM store. Existing installs sign in once after upgrading.
+
+
+## 1.4.0 tests and release polish
+
+- **Tests in CI.** Backend: unit tests (`npm run test:unit`, rate limiter and
+  image validation) plus integration tests (`npm run test:integration`)
+  against a real PostgreSQL 16 service container — auth lifecycle, session
+  revocation, validation boundaries, conversation/memory ownership, and
+  account deletion. Android: JVM unit tests (`testDebugUnitTest`) run before
+  the debug APK build. To run integration tests locally, start PostgreSQL,
+  `npm run db:init`, start the API, then `npm run test:integration`.
+- **Age gate and legal drafts.** First launch requires confirming 21+;
+  Profile includes a privacy summary, and `PRIVACY.md` / `TERMS.md` drafts
+  are in the repo for counsel review before public release.
+- **Release polish.** Adaptive launcher icon, speech/TTS `<queries>`
+  declarations, R8 shrinking configured for release builds, GitHub Actions
+  pinned to commit SHAs, and `db:init` no longer needs `psql` installed.
+
+
+## Deploying the backend on Vercel
+
+The backend runs as a Vercel serverless function (`backend/api/index.ts`
+wraps the same Fastify app as the long-running `src/server.ts`):
+
+1. Create a Vercel project from this repo with **Root Directory**
+   `SeshBudAI/backend`.
+2. Add a Neon Postgres database (Vercel Marketplace) and connect it so
+   `DATABASE_URL` is injected. Set `DATABASE_SSL=true`.
+3. Set `JWT_SECRET` (32+ random characters) and `CRON_SECRET` (random) in
+   project env vars. Set `GROQ_API_KEY` for chat/vision and optionally
+   `OPENAI_API_KEY` for image generation/editing, plus the `S3_*` vars for
+   the cloud gallery.
+4. Run `npm run db:init` against the production `DATABASE_URL` once (and
+   after schema changes) before deploying new backend code.
+5. Deploy. `vercel.json` rewrites all routes to the function and registers
+   a daily cron that drains the cloud-object deletion queue via
+   `/internal/cleanup`.
+
+Serverless notes: rate limits are per instance, and image generation can
+approach the 60-second function limit on Hobby plans. For heavy use, run
+`src/server.ts` on a long-running host instead — no code changes needed.

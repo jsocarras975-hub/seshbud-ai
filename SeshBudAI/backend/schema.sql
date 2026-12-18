@@ -1,0 +1,89 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE TABLE IF NOT EXISTS users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  display_name TEXT NOT NULL DEFAULT '',
+  preferred_persona TEXT NOT NULL DEFAULT 'classic' CHECK (preferred_persona IN ('classic','comedian','chill','coach')),
+  voice_replies BOOLEAN NOT NULL DEFAULT true,
+  token_version INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS memories (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content TEXT NOT NULL CHECK (char_length(content) BETWEEN 1 AND 2000),
+  category TEXT NOT NULL CHECK (category IN ('preference','profile','goal','other')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS memories_user_created_idx ON memories(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT 'New conversation' CHECK (char_length(title) <= 120),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS conversation_messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user','assistant')),
+  content TEXT NOT NULL CHECK (char_length(content) BETWEEN 1 AND 8000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS conversations_user_updated_idx ON conversations(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS messages_conversation_created_idx ON conversation_messages(conversation_id, created_at);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS preferred_persona TEXT NOT NULL DEFAULT 'classic';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS voice_replies BOOLEAN NOT NULL DEFAULT true;
+-- Session revocation: password changes bump token_version, invalidating all
+-- previously issued JWTs. Run db:init before deploying a backend that checks it.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;
+
+
+CREATE TABLE IF NOT EXISTS gallery_images (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  object_key TEXT NOT NULL UNIQUE,
+  file_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg','image/png','image/webp')),
+  byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 12000000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS gallery_images_user_created_idx ON gallery_images(user_id, created_at DESC);
+
+
+-- Durable outbox for cloud objects belonging to deleted accounts.
+-- This table intentionally has no user foreign key so cleanup survives account deletion.
+CREATE TABLE IF NOT EXISTS object_deletion_queue (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  object_key TEXT NOT NULL UNIQUE,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS object_deletion_queue_created_idx
+  ON object_deletion_queue(created_at);
+
+-- Backoff/lease scheduling for the deletion queue (1.3.0). Run db:init before
+-- deploying a backend that claims jobs with next_attempt_at.
+ALTER TABLE object_deletion_queue ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+CREATE INDEX IF NOT EXISTS object_deletion_queue_next_attempt_idx
+  ON object_deletion_queue(next_attempt_at);
+
+-- Databases created before preferred_persona existed got the column via ALTER
+-- without its CHECK constraint. Add it if missing (1.4.0).
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'users_preferred_persona_check'
+  ) THEN
+    ALTER TABLE users ADD CONSTRAINT users_preferred_persona_check
+      CHECK (preferred_persona IN ('classic','comedian','chill','coach'));
+  END IF;
+END $$;
