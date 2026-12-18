@@ -21,6 +21,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -137,6 +138,20 @@ private fun SeshBudTheme(content: @Composable () -> Unit) {
 }
 
 private data class ChatLine(val text: String, val fromBud: Boolean)
+
+/** Strip markdown syntax the model emits so bubbles read as plain text. */
+private fun cleanMarkdown(raw: String): String =
+    raw.lines()
+        .filterNot { it.trim().matches(Regex("\\|?[\\s:|-]+\\|?")) && it.contains("-") }
+        .joinToString("\n") { line ->
+            line.trim()
+                .removePrefix("|").removeSuffix("|")
+                .replace(" | ", ": ")
+                .replace("**", "")
+                .replace("__", "")
+                .replace(Regex("^#{1,6}\\s+"), "")
+        }
+        .trim()
 private data class GalleryImage(val name: String, val file: File, val remoteId: String? = null)
 private fun apiUrl(path: String) = SeshBudLogic.buildApiUrl(BuildConfig.SESHBUD_API_BASE_URL, path)
 
@@ -812,7 +827,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
 
     Scaffold(containerColor = Night, bottomBar = {
-        Row(Modifier.fillMaxWidth().background(Panel).imePadding().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(Panel).navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), placeholder = { Text("Talk to your Bud…", color = Muted) },
                 shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Mint, unfocusedBorderColor = Color(0xFF34443A)))
             Spacer(Modifier.width(4.dp))
@@ -868,7 +883,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     } catch (e: Exception) { error = e.message ?: "Connection failed"; lines = lines + ChatLine("I couldn't reach my brain cloud. Check the API connection and try again.", true) }
                     busy = false
                 }
-            }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night), shape = CircleShape) { Text("Send") }
+            }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night), shape = RoundedCornerShape(24.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) { Text("Send", maxLines = 1) }
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
@@ -878,12 +893,17 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 Spacer(Modifier.width(10.dp))
                 Column { Text("SeshBud AI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold); Text("YOUR POCKET-SIZED AI SIDEKICK", color = Mint, fontSize = 9.sp, letterSpacing = 1.sp) }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { showImageStudio = true }) { Text("Create", color = Mint) }
-                TextButton(onClick = { showGallery = true }) { Text("Gallery", color = Mint) }
-                TextButton(onClick = { showProfile = true }) { Text("Profile", color = Mint) }
-                TextButton(onClick = { showHistory = true }) { Text("History", color = Mint) }
-                TextButton(onClick = { showMemories = true }) { Text("Memory", color = Mint) }
                 TextButton(onClick = { token = null; clearToken() }) { Text("Exit", color = Muted) }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { showImageStudio = true }) { Text("Create", color = Mint, maxLines = 1) }
+                TextButton(onClick = { showGallery = true }) { Text("Gallery", color = Mint, maxLines = 1) }
+                TextButton(onClick = { showProfile = true }) { Text("Profile", color = Mint, maxLines = 1) }
+                TextButton(onClick = { showHistory = true }) { Text("History", color = Mint, maxLines = 1) }
+                TextButton(onClick = { showMemories = true }) { Text("Memory", color = Mint, maxLines = 1) }
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -921,8 +941,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
                 items(lines) { line ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (line.fromBud) Arrangement.Start else Arrangement.End) {
-                        Surface(color = if (line.fromBud) Panel else Color(0xFF294635), shape = RoundedCornerShape(18.dp), modifier = Modifier.widthIn(max = 310.dp)) {
-                            Text(line.text, Modifier.padding(14.dp), color = Color(0xFFEAF4ED), fontSize = 14.sp, lineHeight = 20.sp)
+                        Surface(color = if (line.fromBud) Panel else Color(0xFF294635), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(0.88f).widthIn(max = 560.dp)) {
+                            Text(cleanMarkdown(line.text), Modifier.padding(14.dp), color = Color(0xFFEAF4ED), fontSize = 14.sp, lineHeight = 20.sp)
                         }
                     }
                 }
