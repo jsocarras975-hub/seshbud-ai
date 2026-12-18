@@ -23,6 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -924,7 +927,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).background(Mint, CircleShape), contentAlignment = Alignment.Center) { Text("SB", color = Night, fontWeight = FontWeight.Black) }
+                Image(painterResource(R.drawable.logo), contentDescription = "SeshBud logo", modifier = Modifier.size(48.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                 Spacer(Modifier.width(10.dp))
                 Column { Text("SeshBud AI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold); Text("YOUR POCKET-SIZED AI SIDEKICK", color = Mint, fontSize = 9.sp, letterSpacing = 1.sp) }
                 Spacer(Modifier.weight(1f))
