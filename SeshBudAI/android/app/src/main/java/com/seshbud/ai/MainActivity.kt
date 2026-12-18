@@ -209,6 +209,9 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         tts = engine
         onDispose { engine?.stop(); engine?.shutdown(); tts = null }
     }
+    // Declared before the permission launcher so its callback can call it;
+    // a local fun declared later is not visible inside the launcher lambda.
+    lateinit var startListening: () -> Unit
     val speechPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             voiceStatus = "Microphone ready."
@@ -216,7 +219,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
         else voiceStatus = "Microphone permission was not granted."
     }
-    fun startListening() {
+    startListening = {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             speechPermission.launch(Manifest.permission.RECORD_AUDIO)
             return
