@@ -13,8 +13,8 @@ android {
         applicationId = "com.seshbud.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.4.3"
+        versionCode = 9
+        versionName = "1.4.4"
         buildConfigField("String", "SESHBUD_API_BASE_URL", "\"$seshBudApiBaseUrl\"")
     }
     buildFeatures { compose = true; buildConfig = true }

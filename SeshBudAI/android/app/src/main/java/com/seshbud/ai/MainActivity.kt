@@ -292,6 +292,31 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var memories by remember { mutableStateOf(listOf<Pair<String,String>>()) }
     var lines by remember { mutableStateOf(listOf(ChatLine("Yo. I'm SeshBud. Fresh brain, fresh start. What's good?", true))) }
     val scope = rememberCoroutineScope()
+    // Personality + voice choices persist: persona/voice-replies on the server
+    // profile, voice style on-device. Loaded at startup so SeshBud comes back
+    // as the same Bud every session.
+    fun savePrefs() {
+        val current = token ?: return
+        scope.launch {
+            try {
+                api("/v1/me", JSONObject().put("preferredPersona", persona)
+                    .put("voiceReplies", speakReplies), current, "PATCH")
+            } catch (_: Exception) { /* local state still applies this session */ }
+        }
+    }
+    LaunchedEffect(token) {
+        voiceStyle = context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+            .getString("voice_style", "Warm") ?: "Warm"
+        val current = token ?: return@LaunchedEffect
+        try {
+            val user = api("/v1/me", null, current, "GET").optJSONObject("user")
+            if (user != null) {
+                displayName = user.optString("display_name", "")
+                persona = user.optString("preferred_persona", persona)
+                speakReplies = user.optBoolean("voice_replies", speakReplies)
+            }
+        } catch (_: Exception) { /* defaults stand until the API answers */ }
+    }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
@@ -859,6 +884,16 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 lines = lines + ChatLine(if (imagePayload != null) "📷 $msg" else msg, false); busy = true; error = ""
                 scope.launch {
                     try {
+                        if (imagePayload == null && msg.lowercase().startsWith("remember ")) {
+                            val fact = msg.substring(9).trim().removePrefix("that ").trim()
+                            if (fact.isNotBlank()) {
+                                api("/v1/memories", JSONObject().put("content", fact)
+                                    .put("category", "preference"), token)
+                                lines = lines + ChatLine("Locked in. I'll remember: $fact", true)
+                                busy = false
+                                return@launch
+                            }
+                        }
                         val history = JSONArray()
                         lines.takeLast(20).forEach { history.put(JSONObject().put("role", if (it.fromBud) "assistant" else "user").put("content", it.text)) }
                         if (conversationId == null) {
@@ -914,7 +949,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     TextButton(onClick = { expanded = true }) { Text(persona.replaceFirstChar { it.uppercase() }, color = Mint) }
                     DropdownMenu(expanded, { expanded = false }) {
                         listOf("classic","comedian","chill","coach").forEach { choice ->
-                            DropdownMenuItem(text = { Text(choice.replaceFirstChar { it.uppercase() }) }, onClick = { persona = choice; expanded = false })
+                            DropdownMenuItem(text = { Text(choice.replaceFirstChar { it.uppercase() }) }, onClick = { persona = choice; expanded = false; savePrefs() })
                         }
                     }
                 }
@@ -926,11 +961,16 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 Switch(checked = speakReplies, onCheckedChange = {
                     speakReplies = it
                     if (!it) tts?.stop()
+                    savePrefs()
                 })
                 TextButton(onClick = { tts?.stop() }) { Text("Stop", color = Muted, fontSize = 10.sp) }
                 Text("Style", color = Muted, fontSize = 10.sp)
                 listOf("Warm", "Bright", "Slow").forEach { style ->
-                    TextButton(onClick = { voiceStyle = style }) {
+                    TextButton(onClick = {
+                        voiceStyle = style
+                        context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+                            .edit().putString("voice_style", style).apply()
+                    }) {
                         Text(style, color = if (voiceStyle == style) Mint else Muted, fontSize = 10.sp)
                     }
                 }
