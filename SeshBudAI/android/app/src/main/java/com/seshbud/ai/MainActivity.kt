@@ -219,14 +219,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
         else voiceStatus = "Microphone permission was not granted."
     }
-    startListening = {
+    startListening = startListening@{
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             speechPermission.launch(Manifest.permission.RECORD_AUDIO)
-            return
+            return@startListening
         }
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             voiceStatus = "Speech recognition is unavailable on this device."
-            return
+            return@startListening
         }
         try {
             val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
