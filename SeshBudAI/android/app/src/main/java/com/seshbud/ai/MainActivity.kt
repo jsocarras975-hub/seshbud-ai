@@ -40,9 +40,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -1249,15 +1252,63 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 while (busy) { kotlinx.coroutines.delay(380); dotCount = dotCount % 3 + 1 }
             }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
-                items(lines) { line ->
+                itemsIndexed(lines) { index, line ->
                     if (line.text.isNotBlank()) {
+                        var menuOpen by remember { mutableStateOf(false) }
                         Column(Modifier.fillMaxWidth(),
                             horizontalAlignment = if (line.fromBud) Alignment.Start else Alignment.End) {
+                            Box {
+                            @OptIn(ExperimentalFoundationApi::class)
                             Surface(color = if (line.fromBud) Panel else Mint.copy(alpha = 0.22f),
                                 shape = RoundedCornerShape(18.dp),
-                                modifier = Modifier.fillMaxWidth(0.88f).widthIn(max = 560.dp)) {
+                                modifier = Modifier.fillMaxWidth(0.88f).widthIn(max = 560.dp)
+                                    .combinedClickable(onClick = {}, onLongClick = { menuOpen = true })) {
                                 Text(richText(line.text), Modifier.padding(14.dp),
                                     color = Color(0xFFEAF4ED), fontSize = 14.sp, lineHeight = 20.sp)
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(text = { Text("Copy") }, onClick = {
+                                    menuOpen = false
+                                    clipboard.setText(AnnotatedString(cleanMarkdown(line.text)))
+                                    voiceStatus = "Copied."
+                                })
+                                DropdownMenuItem(text = { Text("Share") }, onClick = {
+                                    menuOpen = false
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, cleanMarkdown(line.text))
+                                    }
+                                    context.startActivity(Intent.createChooser(share, "Share message"))
+                                })
+                                DropdownMenuItem(text = { Text("Speak") }, onClick = {
+                                    menuOpen = false
+                                    tts?.speak(cleanMarkdown(line.text), TextToSpeech.QUEUE_FLUSH, null, "seshbud-msg")
+                                })
+                                DropdownMenuItem(text = { Text("Remember this") }, onClick = {
+                                    menuOpen = false
+                                    val current = token
+                                    if (current != null) scope.launch {
+                                        try {
+                                            api("/v1/memories", JSONObject()
+                                                .put("content", cleanMarkdown(line.text).take(500))
+                                                .put("category", "other"), current)
+                                            voiceStatus = "🧠 Saved to memory."
+                                        } catch (e: Exception) {
+                                            voiceStatus = "Couldn't save that memory."
+                                        }
+                                    }
+                                })
+                                if (!line.fromBud) {
+                                    DropdownMenuItem(text = { Text("Edit & resend") }, onClick = {
+                                        menuOpen = false
+                                        draft = cleanMarkdown(line.text).removePrefix("📷 ")
+                                    })
+                                }
+                                DropdownMenuItem(text = { Text("Delete") }, onClick = {
+                                    menuOpen = false
+                                    lines = lines.filterIndexed { i, _ -> i != index }
+                                })
+                            }
                             }
                             if (line.note.isNotBlank()) {
                                 Text(line.note, color = Mint, fontSize = 11.sp,
