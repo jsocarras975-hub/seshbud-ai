@@ -648,8 +648,9 @@ async function cloudflareGenerateImage(prompt: string): Promise<string | null> {
     }
   );
   if (!upstream.ok) {
-    app.log.error({ status: upstream.status }, 'Cloudflare Workers AI image generation failed');
-    return null;
+    const detail = await upstream.text().catch(() => '');
+    app.log.error({ status: upstream.status, detail: detail.slice(0, 500) }, 'Cloudflare Workers AI image generation failed');
+    throw new Error(`Cloudflare Workers AI ${upstream.status}: ${detail.slice(0, 300)}`);
   }
   const data = await upstream.json() as { result?: { image?: string }; success?: boolean };
   return data.result?.image ?? null;
@@ -671,6 +672,10 @@ app.post('/v1/images/generate', {
         return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: parsed.data.prompt };
       } catch (error) {
         request.log.error(error);
+        const message = error instanceof Error ? error.message : '';
+        if (message.startsWith('Cloudflare Workers AI')) {
+          return reply.code(502).send({ error: message });
+        }
         return reply.code(504).send({ error: 'Image generation timed out. Please try again.' });
       }
     }
