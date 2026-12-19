@@ -14,12 +14,21 @@ SeshBud AI is for adults **21 and older**.
   persona, spoken-reply setting).
 - **Conversations:** messages you exchange with SeshBud, stored so you can
   reopen and search your history.
-- **Memories:** only facts you explicitly save. Memory is opt-in; the app
-  does not silently extract or save personal facts from chats.
+- **Memories:** facts you explicitly save, plus — unless you switch
+  auto-memory off in Profile — durable preferences SeshBud extracts from
+  your chat messages. Every saved memory is visible and deletable in the
+  Memory screen.
+- **Strain journal, sesh sessions, dose logs, and daily check-ins:** strain
+  names, ratings, effects, session times/methods, dose amounts (including
+  optional mg), and mood/sleep/pain scores (1–5) with optional notes that
+  you choose to log. These are used to personalize chat context (for
+  example, an active sesh, today's doses, T-break day count, and recent
+  check-in averages).
 - **Images:** photos you attach to a chat are sent to our server for AI
-  analysis. Images you generate or edit live in the app's private storage
-  on your device unless you explicitly sync them to the cloud gallery, in
-  which case they are stored in private object storage tied to your account.
+  analysis. Images you generate or edit are saved in the app's private
+  storage on your device and, when the cloud gallery is configured,
+  auto-saved to private object storage tied to your account (the app tells
+  you when this happens). You can delete cloud images at any time.
 - **Voice:** speech recognition and text-to-speech run through your
   device's Android services. We do not store audio recordings.
 
@@ -28,16 +37,18 @@ SeshBud AI is for adults **21 and older**.
 Your data is used to operate the service: authentication, conversation
 history, saved memories, and generating AI replies. Chat and image requests
 are processed by third-party AI providers (currently Groq for chat/vision
-and OpenAI for image generation/editing) through our server; provider API
+Cloudflare Workers AI and/or OpenAI for image generation/editing) through our server; provider API
 keys are never shipped in the app. We do not sell your personal data.
 
 ## Your controls
 
 - Delete individual memories, all memories, or cloud gallery images at any
   time from the app.
+- Delete individual dose logs and cloud gallery images at any time.
 - Delete your entire account from Profile. This permanently removes your
-  account, conversations, and memories, and queues cloud images for
-  permanent deletion. Deletion cannot be undone.
+  account, conversations, memories, strain journal, sesh sessions, dose
+  logs, and check-ins, and queues cloud images for permanent deletion.
+  Deletion cannot be undone.
 - Changing your password immediately signs out all other sessions.
 
 ## Security

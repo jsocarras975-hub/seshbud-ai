@@ -93,12 +93,12 @@ const personas: Record<string, string> = {
 app.get('/', async () => ({
   ok: true,
   service: 'seshbud-api',
-  version: '1.5.0',
+  version: '1.6.0',
   message: 'SeshBudAI backend API. This is not a website; the Android app talks to /v1/* endpoints.',
   endpoints: { health: '/health', ready: '/ready' },
 }));
 app.get('/favicon.ico', async (_request, reply) => reply.code(204).send());
-app.get('/health', async () => ({ ok: true, service: 'seshbud-api', version: '1.5.0' }));
+app.get('/health', async () => ({ ok: true, service: 'seshbud-api', version: '1.6.0' }));
 
 // Readiness reports capability flags only. Never return credentials, connection
 // strings, or provider errors. It has no side effects (cleanup runs on a timer,
@@ -117,7 +117,7 @@ app.get('/ready', async (_request, reply) => {
     cloudGallery: Boolean(s3Bucket && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY)
   };
   const ready = readyCache.database && providers.groq;
-  return reply.code(ready ? 200 : 503).send({ ready, database: readyCache.database, providers, version: '1.5.0' });
+  return reply.code(ready ? 200 : 503).send({ ready, database: readyCache.database, providers, version: '1.6.0' });
 });
 
 // Retry durable cloud-object cleanup jobs. Jobs are claimed with a 5-minute
@@ -489,6 +489,7 @@ async function prepareChat(request: any, parsed: z.infer<typeof chatSchema>): Pr
     }
     return { role: message.role, content: message.content };
   });
+  const seshContext = await buildSeshContext(userId).catch(() => '');
   const defaultModel = process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b';
   const model = parsed.imageData
     ? (process.env.GROQ_VISION_MODEL ?? 'qwen/qwen3.8-27b')
@@ -498,7 +499,7 @@ async function prepareChat(request: any, parsed: z.infer<typeof chatSchema>): Pr
   return {
     ok: true, key, model,
     fallbackModel: !parsed.imageData && deepAnswers && model !== defaultModel ? defaultModel : null,
-    systemPrompt: personas[parsed.persona] + memoryContext + journalContext,
+    systemPrompt: personas[parsed.persona] + memoryContext + journalContext + seshContext,
     chatMessages, latestUserContent: latestUserMessage.content,
     autoMemory, hasImage: Boolean(parsed.imageData)
   };
@@ -625,6 +626,178 @@ app.post('/v1/chat/stream', async (request, reply) => {
 });
 
 
+
+// --- Sesh (1.6.0): sessions, dose log, daily check-ins -------------------
+const methodSchema = z.enum(['flower','vape','edible','dab','other']);
+const seshStartSchema = z.object({
+  method: methodSchema.default('flower'),
+  strainName: z.string().trim().max(120).default(''),
+  notes: z.string().trim().max(1000).default('')
+});
+const doseSchema = z.object({
+  sessionId: z.string().uuid().optional(),
+  method: methodSchema.default('flower'),
+  amountLabel: z.string().trim().max(60).default(''),
+  mg: z.number().positive().max(10000).optional(),
+  strainName: z.string().trim().max(120).default('')
+});
+const checkinSchema = z.object({
+  mood: z.number().int().min(1).max(5),
+  sleep: z.number().int().min(1).max(5),
+  pain: z.number().int().min(1).max(5),
+  note: z.string().trim().max(500).default('')
+});
+const daysQuery = (request: any, fallback: number, max: number) => {
+  const raw = Number((request.query as any)?.days);
+  return Number.isFinite(raw) && raw > 0 ? Math.min(Math.floor(raw), max) : fallback;
+};
+
+app.post('/v1/sesh/start', async (request, reply) => {
+  const parsed = seshStartSchema.safeParse(request.body ?? {});
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid sesh details' });
+  if (!allowRate(`sesh:${request.authUser.sub}`, 60, 60 * 60_000)) return tooMany(reply, 'sesh updates');
+  // One active sesh at a time: starting a new one ends any still running.
+  await pool.query('UPDATE sesh_sessions SET ended_at=now() WHERE user_id=$1 AND ended_at IS NULL',
+    [request.authUser.sub]);
+  const v = parsed.data;
+  const result = await pool.query(
+    'INSERT INTO sesh_sessions(user_id,method,strain_name,notes) VALUES($1,$2,$3,$4) RETURNING id,started_at,ended_at,method,strain_name,notes',
+    [request.authUser.sub, v.method, v.strainName, v.notes]);
+  return reply.code(201).send({ session: result.rows[0] });
+});
+
+app.post('/v1/sesh/:id/end', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid sesh ID' });
+  const result = await pool.query(
+    'UPDATE sesh_sessions SET ended_at=COALESCE(ended_at,now()) WHERE id=$1 AND user_id=$2 RETURNING id,started_at,ended_at,method,strain_name,notes',
+    [params.data.id, request.authUser.sub]);
+  if (!result.rowCount) return reply.code(404).send({ error: 'Sesh not found' });
+  return { session: result.rows[0] };
+});
+
+app.get('/v1/sesh', async request => {
+  const [sessions, doses, checkins, stats] = await Promise.all([
+    pool.query('SELECT id,started_at,ended_at,method,strain_name,notes FROM sesh_sessions WHERE user_id=$1 ORDER BY started_at DESC LIMIT 30', [request.authUser.sub]),
+    pool.query("SELECT id,session_id,method,amount_label,mg,strain_name,logged_at FROM dose_logs WHERE user_id=$1 AND logged_at >= date_trunc('day', now()) ORDER BY logged_at DESC LIMIT 100", [request.authUser.sub]),
+    pool.query('SELECT id,day,mood,sleep,pain,note,created_at FROM checkins WHERE user_id=$1 ORDER BY day DESC LIMIT 30', [request.authUser.sub]),
+    pool.query(`SELECT
+        (SELECT MAX(logged_at) FROM dose_logs WHERE user_id=$1) AS last_dose_at,
+        (SELECT COUNT(*)::int FROM sesh_sessions WHERE user_id=$1 AND started_at >= now() - INTERVAL '7 days') AS sessions_this_week,
+        (SELECT COUNT(*)::int FROM dose_logs WHERE user_id=$1 AND logged_at >= date_trunc('day', now())) AS doses_today`,
+      [request.authUser.sub])
+  ]);
+  const active = (sessions.rows as any[]).find(s => !s.ended_at) ?? null;
+  const lastDoseAt = stats.rows[0]?.last_dose_at ? new Date(stats.rows[0].last_dose_at) : null;
+  const daysSinceLastDose = lastDoseAt
+    ? Math.floor((Date.now() - lastDoseAt.getTime()) / 86_400_000) : null;
+  return {
+    active, sessions: sessions.rows, dosesToday: doses.rows, checkins: checkins.rows,
+    stats: {
+      daysSinceLastDose,
+      sessionsThisWeek: Number(stats.rows[0]?.sessions_this_week ?? 0),
+      dosesToday: Number(stats.rows[0]?.doses_today ?? 0)
+    }
+  };
+});
+
+app.post('/v1/doses', async (request, reply) => {
+  const parsed = doseSchema.safeParse(request.body ?? {});
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid dose details' });
+  if (!allowRate(`doses:${request.authUser.sub}`, 120, 60 * 60_000)) return tooMany(reply, 'dose logs');
+  const v = parsed.data;
+  let sessionId: string | null = null;
+  if (v.sessionId) {
+    const owned = await pool.query('SELECT id FROM sesh_sessions WHERE id=$1 AND user_id=$2',
+      [v.sessionId, request.authUser.sub]);
+    if (!owned.rowCount) return reply.code(404).send({ error: 'Sesh not found' });
+    sessionId = v.sessionId;
+  }
+  const result = await pool.query(
+    'INSERT INTO dose_logs(user_id,session_id,method,amount_label,mg,strain_name) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,session_id,method,amount_label,mg,strain_name,logged_at',
+    [request.authUser.sub, sessionId, v.method, v.amountLabel, v.mg ?? null, v.strainName]);
+  return reply.code(201).send({ dose: result.rows[0] });
+});
+
+app.get('/v1/doses', async request => {
+  const days = daysQuery(request, 7, 90);
+  const result = await pool.query(
+    "SELECT id,session_id,method,amount_label,mg,strain_name,logged_at FROM dose_logs WHERE user_id=$1 AND logged_at >= now() - ($2 || ' days')::INTERVAL ORDER BY logged_at DESC LIMIT 500",
+    [request.authUser.sub, String(days)]);
+  return { doses: result.rows };
+});
+
+app.delete('/v1/doses/:id', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid dose ID' });
+  const result = await pool.query('DELETE FROM dose_logs WHERE id=$1 AND user_id=$2',
+    [params.data.id, request.authUser.sub]);
+  if (!result.rowCount) return reply.code(404).send({ error: 'Dose not found' });
+  return reply.code(204).send();
+});
+
+app.post('/v1/checkins', async (request, reply) => {
+  const parsed = checkinSchema.safeParse(request.body ?? {});
+  if (!parsed.success) return reply.code(400).send({ error: 'Mood, sleep, and pain are each 1 to 5' });
+  if (!allowRate(`checkins:${request.authUser.sub}`, 30, 60 * 60_000)) return tooMany(reply, 'check-ins');
+  const v = parsed.data;
+  const day = new Date().toISOString().slice(0, 10);
+  let result = await pool.query(
+    `UPDATE checkins SET mood=$2, sleep=$3, pain=$4, note=$5
+     WHERE user_id=$1 AND day=$6::date
+     RETURNING id,day,mood,sleep,pain,note,created_at`,
+    [request.authUser.sub, v.mood, v.sleep, v.pain, v.note, day]);
+  if (!result.rowCount) {
+    result = await pool.query(
+      `INSERT INTO checkins(user_id,day,mood,sleep,pain,note) VALUES($1,$6::date,$2,$3,$4,$5)
+       RETURNING id,day,mood,sleep,pain,note,created_at`,
+      [request.authUser.sub, v.mood, v.sleep, v.pain, v.note, day]);
+  }
+  return reply.code(201).send({ checkin: result.rows[0] });
+});
+
+app.get('/v1/checkins', async request => {
+  const days = daysQuery(request, 30, 365);
+  const result = await pool.query(
+    "SELECT id,day,mood,sleep,pain,note,created_at FROM checkins WHERE user_id=$1 AND day >= CURRENT_DATE - ($2 || ' days')::INTERVAL ORDER BY day DESC LIMIT 365",
+    [request.authUser.sub, String(days)]);
+  return { checkins: result.rows };
+});
+
+// Compact sesh/check-in context for the chat prompt. Best-effort: any failure
+// returns '' so chat never breaks because tracking data is unavailable.
+async function buildSeshContext(userId: string): Promise<string> {
+  const [active, doses, checkins, lastDose] = await Promise.all([
+    pool.query('SELECT method,strain_name,started_at FROM sesh_sessions WHERE user_id=$1 AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1', [userId]),
+    pool.query("SELECT method,amount_label,mg,strain_name FROM dose_logs WHERE user_id=$1 AND logged_at >= date_trunc('day', now()) ORDER BY logged_at DESC LIMIT 10", [userId]),
+    pool.query('SELECT day,mood,sleep,pain,note FROM checkins WHERE user_id=$1 ORDER BY day DESC LIMIT 7', [userId]),
+    pool.query('SELECT MAX(logged_at) AS last_dose_at FROM dose_logs WHERE user_id=$1', [userId])
+  ]);
+  const parts: string[] = [];
+  if (active.rows.length) {
+    const a = active.rows[0] as any;
+    const mins = Math.max(0, Math.round((Date.now() - new Date(a.started_at).getTime()) / 60_000));
+    parts.push(`in an active sesh right now (${a.method}${a.strain_name ? `, ${a.strain_name}` : ''}, started ${mins} min ago)`);
+  }
+  if (doses.rows.length) {
+    const list = (doses.rows as any[]).map(d =>
+      `${d.method}${d.amount_label ? ` ${d.amount_label}` : ''}${d.mg ? ` ${d.mg}mg` : ''}${d.strain_name ? ` (${d.strain_name})` : ''}`).join(', ');
+    parts.push(`doses logged today: ${doses.rows.length} (${list})`);
+  } else if (lastDose.rows[0]?.last_dose_at) {
+    const days = Math.floor((Date.now() - new Date(lastDose.rows[0].last_dose_at).getTime()) / 86_400_000);
+    if (days >= 1) parts.push(`no dose logged for ${days} day${days === 1 ? '' : 's'} (possible T-break day ${days})`);
+  }
+  if (checkins.rows.length) {
+    const rows = checkins.rows as any[];
+    const avg = (k: string) => (rows.reduce((s, r) => s + Number(r[k]), 0) / rows.length).toFixed(1);
+    const latest = rows[0];
+    parts.push(`latest daily check-in: mood ${latest.mood}/5, sleep ${latest.sleep}/5, pain ${latest.pain}/5${latest.note ? ` ("${String(latest.note).slice(0, 120)}")` : ''}; last ${rows.length}-check-in averages mood ${avg('mood')}, sleep ${avg('sleep')}, pain ${avg('pain')}`);
+  }
+  if (!parts.length) return '';
+  return "\nUser's sesh tracking (their own logged data; reference naturally when relevant, never lecture, never give medical advice beyond cautious general info): user is " +
+    parts.join('; ') + '.';
+}
+
 const imageGenerationSchema = z.object({
   prompt: z.string().trim().min(3).max(2000),
   size: z.enum(['1024x1024','1536x1024','1024x1536']).default('1024x1024')
@@ -656,6 +829,60 @@ async function cloudflareGenerateImage(prompt: string): Promise<string | null> {
   return data.result?.image ?? null;
 }
 
+
+// Vault (1.6.0): best-effort auto-save of generated/edited images into the
+// cloud gallery when S3/R2 is configured. Never fails the image request.
+async function autoSaveToGallery(userId: string, imageBase64: string, mimeType: string, fileName: string): Promise<string | null> {
+  try {
+    if (!s3Bucket || !process.env.S3_ACCESS_KEY_ID || !process.env.S3_SECRET_ACCESS_KEY) return null;
+    const buffer = decodeImage(imageBase64, mimeType, 12_000_000);
+    if (!buffer) return null;
+    const id = randomUUID();
+    const objectKey = `users/${userId}/gallery/${id}.${IMAGE_EXTENSION[mimeType]}`;
+    const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+    await s3.send(new PutObjectCommand({ Bucket: s3Bucket, Key: objectKey, Body: buffer, ContentType: mimeType }));
+    try {
+      await pool.query(
+        'INSERT INTO gallery_images(id,user_id,object_key,file_name,mime_type,byte_size) VALUES($1,$2,$3,$4,$5,$6)',
+        [id, userId, objectKey, safeName, mimeType, buffer.length]);
+    } catch (error) {
+      await s3.send(new DeleteObjectCommand({ Bucket: s3Bucket, Key: objectKey })).catch(() => {});
+      throw error;
+    }
+    return id;
+  } catch (error) {
+    app.log.warn({ err: error }, 'Gallery auto-save failed (image still returned)');
+    return null;
+  }
+}
+
+// Cloudflare Workers AI image editing via FLUX.2 [klein] 4B: multipart form
+// with the source as input_image_0 (must be under 512x512; the app
+// downscales before sending). Returns base64 JPEG or null.
+async function cloudflareEditImage(prompt: string, image: Buffer, mime: string): Promise<string | null> {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !token) return null;
+  const model = process.env.CLOUDFLARE_EDIT_MODEL ?? '@cf/black-forest-labs/flux-2-klein-4b';
+  const form = new FormData();
+  form.append('prompt', prompt);
+  form.append('input_image_0', new Blob([new Uint8Array(image)], { type: mime }), `input.${IMAGE_EXTENSION[mime]}`);
+  form.append('width', '1024');
+  form.append('height', '1024');
+  const upstream = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
+    { method: 'POST', signal: AbortSignal.timeout(55000),
+      headers: { Authorization: `Bearer ${token}` }, body: form }
+  );
+  if (!upstream.ok) {
+    const detail = await upstream.text().catch(() => '');
+    app.log.error({ status: upstream.status, detail: detail.slice(0, 500) }, 'Cloudflare Workers AI image edit failed');
+    throw new Error(`Cloudflare Workers AI ${upstream.status}: ${detail.slice(0, 300)}`);
+  }
+  const data = await upstream.json() as { result?: { image?: string } };
+  return data.result?.image ?? null;
+}
+
 app.post('/v1/images/generate', {
   config: { rateLimit: { max: 5, timeWindow: '10 minutes' } }
 }, async (request, reply) => {
@@ -669,7 +896,9 @@ app.post('/v1/images/generate', {
       try {
         const image = await cloudflareGenerateImage(parsed.data.prompt);
         if (!image) return reply.code(502).send({ error: 'Image generation could not complete. Check the Cloudflare Workers AI configuration and account.' });
-        return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: parsed.data.prompt };
+        const galleryId = await autoSaveToGallery(request.authUser.sub, image, 'image/jpeg',
+          `seshbud_${Date.now()}.jpg`);
+        return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: parsed.data.prompt, galleryId };
       } catch (error) {
         request.log.error(error);
         const message = error instanceof Error ? error.message : '';
@@ -703,7 +932,9 @@ app.post('/v1/images/generate', {
     const data = await upstream.json() as { data?: Array<{ b64_json?: string; revised_prompt?: string }> };
     const image = data.data?.[0]?.b64_json;
     if (!image) return reply.code(502).send({ error: 'Image provider returned no image data' });
-    return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: data.data?.[0]?.revised_prompt ?? parsed.data.prompt };
+    const galleryId = await autoSaveToGallery(request.authUser.sub, image, 'image/jpeg',
+      `seshbud_${Date.now()}.jpg`);
+    return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: data.data?.[0]?.revised_prompt ?? parsed.data.prompt, galleryId };
   } catch (error) {
     request.log.error(error);
     return reply.code(504).send({ error: 'Image generation timed out. Please try again.' });
@@ -723,15 +954,29 @@ app.post('/v1/images/edit', {
   const parsed = imageEditSchema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: 'Provide an image and an edit prompt between 3 and 2000 characters' });
   if (!allowRate(`images:${request.authUser.sub}`, 20, 60 * 60_000)) return tooMany(reply, 'image requests');
-  if (!decodeImage(parsed.data.imageData, parsed.data.imageMime, 5_250_000)) {
+  const sourceImage = decodeImage(parsed.data.imageData, parsed.data.imageMime, 5_250_000);
+  if (!sourceImage) {
     return reply.code(400).send({ error: 'Source image is not a valid JPEG, PNG, or WebP image' });
   }
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
     if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
-      return reply.code(501).send({ error: 'Image editing needs an OpenAI key on this server. Cloudflare Workers AI covers image generation; add OPENAI_API_KEY to enable editing.' });
+      try {
+        const image = await cloudflareEditImage(parsed.data.prompt, sourceImage, parsed.data.imageMime);
+        if (!image) return reply.code(502).send({ error: 'Image editing could not complete. Check the Cloudflare Workers AI configuration and account.' });
+        const galleryId = await autoSaveToGallery(request.authUser.sub, image, 'image/jpeg',
+          `seshbud_edit_${Date.now()}.jpg`);
+        return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: parsed.data.prompt, galleryId };
+      } catch (error) {
+        request.log.error(error);
+        const message = error instanceof Error ? error.message : '';
+        if (message.startsWith('Cloudflare Workers AI')) {
+          return reply.code(502).send({ error: message });
+        }
+        return reply.code(504).send({ error: 'Image editing timed out. Please try again.' });
+      }
     }
-    return reply.code(503).send({ error: 'Image editing is not configured. Add OPENAI_API_KEY to the backend environment.' });
+    return reply.code(503).send({ error: 'Image editing is not configured. Add OPENAI_API_KEY, or CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, to the backend environment.' });
   }
   try {
     const upstream = await fetch('https://api.openai.com/v1/images/edits', {
@@ -756,7 +1001,9 @@ app.post('/v1/images/edit', {
     const data = await upstream.json() as { data?: Array<{ b64_json?: string; revised_prompt?: string }> };
     const image = data.data?.[0]?.b64_json;
     if (!image) return reply.code(502).send({ error: 'Image provider returned no edited image data' });
-    return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: data.data?.[0]?.revised_prompt ?? parsed.data.prompt };
+    const galleryId = await autoSaveToGallery(request.authUser.sub, image, 'image/jpeg',
+      `seshbud_edit_${Date.now()}.jpg`);
+    return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: data.data?.[0]?.revised_prompt ?? parsed.data.prompt, galleryId };
   } catch (error) {
     request.log.error(error);
     return reply.code(504).send({ error: 'Image editing timed out. Please try again.' });

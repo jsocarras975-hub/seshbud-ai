@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0 — Vault + Sesh
+- Vault: generated/edited images auto-save to the cloud gallery server-side
+  when S3/R2 storage is configured (best-effort; `galleryId` in the
+  response). Gallery shows cloud thumbnails with Save-to-phone / Share /
+  Set-wallpaper actions; Create gets the same actions.
+- Image editing via Cloudflare Workers AI FLUX.2 [klein] 4B
+  (`CLOUDFLARE_EDIT_MODEL` to override; app downscales inputs under
+  512x512). OpenAI still preferred when `OPENAI_API_KEY` is set.
+- Sesh companion: start/end sesh sessions with a live timer, dose log
+  (method, amount, optional mg, strain), streak/T-break card, and daily
+  mood/sleep/pain check-ins. Active sesh, today's doses, T-break days, and
+  check-in averages feed chat context. "Feeling it yet?" onset prompt after
+  20 minutes with quick-reply chat messages.
+- Schema: sesh_sessions, dose_logs, checkins tables. Run db:init before
+  deploying the backend.
+
 ## 1.5.0 — Brain + Face
 - Auto-memory: SeshBud learns durable preferences from chat (Profile switch
   to turn off; review/delete in Memory), with a "Remembered" note in chat.

@@ -107,3 +107,39 @@ CREATE TABLE IF NOT EXISTS strain_logs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS strain_logs_user_created_idx ON strain_logs(user_id, created_at DESC);
+
+-- Vault + Sesh (1.6.0): sesh sessions, dose log, daily check-ins.
+-- Run db:init before deploying a backend that reads these tables.
+CREATE TABLE IF NOT EXISTS sesh_sessions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ended_at TIMESTAMPTZ,
+  method TEXT NOT NULL DEFAULT 'flower' CHECK (method IN ('flower','vape','edible','dab','other')),
+  strain_name TEXT NOT NULL DEFAULT '' CHECK (char_length(strain_name) <= 120),
+  notes TEXT NOT NULL DEFAULT '' CHECK (char_length(notes) <= 1000)
+);
+CREATE INDEX IF NOT EXISTS sesh_sessions_user_started_idx ON sesh_sessions(user_id, started_at DESC);
+CREATE TABLE IF NOT EXISTS dose_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id UUID REFERENCES sesh_sessions(id) ON DELETE SET NULL,
+  method TEXT NOT NULL DEFAULT 'flower' CHECK (method IN ('flower','vape','edible','dab','other')),
+  amount_label TEXT NOT NULL DEFAULT '' CHECK (char_length(amount_label) <= 60),
+  mg NUMERIC(8,2) CHECK (mg IS NULL OR (mg > 0 AND mg <= 10000)),
+  strain_name TEXT NOT NULL DEFAULT '' CHECK (char_length(strain_name) <= 120),
+  logged_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS dose_logs_user_logged_idx ON dose_logs(user_id, logged_at DESC);
+CREATE TABLE IF NOT EXISTS checkins (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day DATE NOT NULL DEFAULT CURRENT_DATE,
+  mood INTEGER NOT NULL CHECK (mood BETWEEN 1 AND 5),
+  sleep INTEGER NOT NULL CHECK (sleep BETWEEN 1 AND 5),
+  pain INTEGER NOT NULL CHECK (pain BETWEEN 1 AND 5),
+  note TEXT NOT NULL DEFAULT '' CHECK (char_length(note) <= 500),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(user_id, day)
+);
+CREATE INDEX IF NOT EXISTS checkins_user_day_idx ON checkins(user_id, day DESC);

@@ -61,6 +61,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.Context
+import android.app.WallpaperManager
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
@@ -173,6 +178,59 @@ private data class ChatLine(
 )
 
 private data class StrainLog(val id: String, val strain: String, val effects: String, val rating: Int, val notes: String)
+private data class DoseLog(val id: String, val method: String, val amount: String, val mg: String, val strain: String, val time: String)
+private data class ActiveSesh(val id: String, val method: String, val strain: String, val startedAtMs: Long)
+
+private fun parseIsoMs(iso: String): Long = try {
+    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(iso)?.time
+        ?: System.currentTimeMillis()
+} catch (_: Exception) { System.currentTimeMillis() }
+
+private fun saveBitmapToPhone(context: Context, bitmap: Bitmap): String {
+    val name = "seshbud_${System.currentTimeMillis()}.jpg"
+    if (Build.VERSION.SDK_INT >= 29) {
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/SeshBud")
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("Couldn't save to phone gallery.")
+        context.contentResolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            ?: throw IllegalStateException("Couldn't save to phone gallery.")
+        return "Saved to Pictures/SeshBud 📸"
+    }
+    val dir = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "SeshBud").apply { mkdirs() }
+    File(dir, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+    return "Saved to Pictures/SeshBud 📸"
+}
+
+private fun shareBitmap(context: Context, bitmap: Bitmap) {
+    val file = File(context.cacheDir, "seshbud_share.jpg")
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+    val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+    val share = Intent(Intent.ACTION_SEND).apply {
+        type = "image/jpeg"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(share, "Share SeshBud image"))
+}
+
+private fun setWallpaper(context: Context, bitmap: Bitmap) {
+    WallpaperManager.getInstance(context).setBitmap(bitmap)
+}
+
+/** Cloudflare FLUX.2 edit inputs must be under 512x512. */
+private fun downscaleForEdit(bitmap: Bitmap): Bitmap {
+    val maxSide = maxOf(bitmap.width, bitmap.height)
+    if (maxSide <= 511) return bitmap
+    val ratio = 511.0 / maxSide
+    return Bitmap.createScaledBitmap(bitmap,
+        maxOf(1, (bitmap.width * ratio).toInt()),
+        maxOf(1, (bitmap.height * ratio).toInt()), true)
+}
 
 /** Like cleanMarkdown, but **bold** renders as actual bold and bullets as •. */
 private fun richText(raw: String): AnnotatedString {
@@ -296,6 +354,23 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var persona by remember { mutableStateOf("classic") }
     var showMemories by remember { mutableStateOf(false) }
     var showJournal by remember { mutableStateOf(false) }
+    var showSesh by remember { mutableStateOf(false) }
+    var activeSesh by remember { mutableStateOf<ActiveSesh?>(null) }
+    var seshMethod by remember { mutableStateOf("flower") }
+    var seshStrain by remember { mutableStateOf("") }
+    var doseAmount by remember { mutableStateOf("") }
+    var doseMg by remember { mutableStateOf("") }
+    var dosesToday by remember { mutableStateOf(listOf<DoseLog>()) }
+    var daysSinceDose by remember { mutableStateOf<Int?>(null) }
+    var sessionsThisWeek by remember { mutableStateOf(0) }
+    var checkMood by remember { mutableStateOf(3) }
+    var checkSleep by remember { mutableStateOf(3) }
+    var checkPain by remember { mutableStateOf(3) }
+    var checkNote by remember { mutableStateOf("") }
+    var checkinSaved by remember { mutableStateOf(false) }
+    var onsetDismissedFor by remember { mutableStateOf("") }
+    val galleryThumbs = remember { mutableStateMapOf<String, Bitmap>() }
+    var galleryStatus by remember { mutableStateOf("") }
     var strains by remember { mutableStateOf(listOf<StrainLog>()) }
     var strainName by remember { mutableStateOf("") }
     var strainEffects by remember { mutableStateOf("") }
@@ -431,6 +506,95 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             }
         } catch (_: Exception) { /* defaults stand until the API answers */ }
     }
+    fun sendChatMessage(msg: String) {
+        if (busy || msg.isBlank()) return
+        lines = lines + ChatLine(msg, false); busy = true; error = ""
+        scope.launch {
+            try {
+                val history = JSONArray()
+                lines.takeLast(20).forEach { history.put(JSONObject().put("role", if (it.fromBud) "assistant" else "user").put("content", it.text)) }
+                if (conversationId == null) {
+                    val created = api("/v1/conversations", JSONObject().put("title", msg.take(80)), token)
+                    conversationId = created.getJSONObject("conversation").getString("id")
+                }
+                val chatBody = JSONObject().put("persona", persona)
+                    .put("conversationId", conversationId).put("messages", history)
+                lines = lines + ChatLine("", true)
+                val streamed = StringBuilder()
+                var learned = listOf<String>()
+                var replyText: String
+                try {
+                    learned = streamChat(chatBody, token) { delta ->
+                        streamed.append(delta)
+                        lines = lines.dropLast(1) + ChatLine(streamed.toString(), true)
+                    }
+                    replyText = streamed.toString()
+                        .ifBlank { "My brain returned an empty snack wrapper. Try again." }
+                } catch (streamError: Exception) {
+                    if (streamed.isNotEmpty()) throw streamError
+                    val result = api("/v1/chat", chatBody, token)
+                    replyText = result.optString("reply", "My brain returned an empty snack wrapper. Try again.")
+                    val arr = result.optJSONArray("learned") ?: JSONArray()
+                    learned = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                }
+                val note = if (learned.isNotEmpty()) "🧠 Remembered: " + learned.joinToString("; ") else ""
+                lines = lines.dropLast(1) + ChatLine(replyText, true, note = note)
+                if (speakReplies) {
+                    tts?.speak(replyText, TextToSpeech.QUEUE_FLUSH, null, "seshbud-reply")
+                }
+            } catch (e: Exception) {
+                error = e.message ?: "Connection failed"
+                lines = lines + ChatLine("I couldn't reach my brain cloud. Check the API connection and try again.", true)
+            }
+            busy = false
+        }
+    }
+    fun refreshSesh() {
+        scope.launch {
+            try {
+                val r = api("/v1/sesh", null, token, "GET")
+                val active = r.optJSONObject("active")
+                activeSesh = if (active == null || r.isNull("active")) null else ActiveSesh(
+                    active.optString("id"), active.optString("method", "flower"),
+                    active.optString("strain_name"), parseIsoMs(active.optString("started_at")))
+                if (activeSesh != null) {
+                    seshMethod = activeSesh!!.method
+                    if (seshStrain.isBlank()) seshStrain = activeSesh!!.strain
+                }
+                val doses = r.optJSONArray("dosesToday") ?: JSONArray()
+                dosesToday = (0 until doses.length()).map { i ->
+                    val d = doses.getJSONObject(i)
+                    DoseLog(d.optString("id"), d.optString("method"), d.optString("amount_label"),
+                        if (d.isNull("mg")) "" else d.optString("mg"), d.optString("strain_name"),
+                        d.optString("logged_at").substringAfter("T").take(5))
+                }
+                val stats = r.optJSONObject("stats")
+                daysSinceDose = if (stats == null || stats.isNull("daysSinceLastDose")) null
+                    else stats.optInt("daysSinceLastDose")
+                sessionsThisWeek = stats?.optInt("sessionsThisWeek", 0) ?: 0
+                val checkins = r.optJSONArray("checkins") ?: JSONArray()
+                if (checkins.length() > 0) {
+                    val latest = checkins.getJSONObject(0)
+                    val today = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())
+                    if (latest.optString("day").startsWith(today)) {
+                        checkMood = latest.optInt("mood", checkMood)
+                        checkSleep = latest.optInt("sleep", checkSleep)
+                        checkPain = latest.optInt("pain", checkPain)
+                        checkNote = latest.optString("note")
+                        checkinSaved = true
+                    }
+                }
+                if (seshStrain.isBlank()) {
+                    try {
+                        val strainsArr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
+                        if (strainsArr.length() > 0) seshStrain = strainsArr.getJSONObject(0).optString("strain")
+                    } catch (_: Exception) { /* journal prefill is optional */ }
+                }
+            } catch (e: Exception) { error = e.message ?: "Couldn't load your sesh" }
+        }
+    }
+    LaunchedEffect(token) { if (token != null) refreshSesh() }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
@@ -551,7 +715,21 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
                 val cloudNames = cloud.map { it.name.removePrefix("☁ ") }.toSet()
                 galleryImages = local.filterNot { it.name in cloudNames } + cloud
-            } catch (_: Exception) { voiceStatus = "Cloud gallery unavailable. Showing device images." }
+                galleryStatus = if (cloud.isEmpty())
+                    "Cloud vault is on — new creations auto-save here. Nothing saved yet."
+                    else "☁ ${cloud.size} in your cloud vault. Tap one to view, edit, share, or set as wallpaper."
+                for (item in cloud) {
+                    val id = item.remoteId ?: continue
+                    if (galleryThumbs.containsKey(id)) continue
+                    try {
+                        val remote = api("/v1/gallery/$id", null, token, "GET")
+                        val bytes = Base64.decode(remote.getString("imageBase64"), Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { galleryThumbs[id] = it }
+                    } catch (_: Exception) { /* thumbnail is best-effort */ }
+                }
+            } catch (_: Exception) {
+                galleryStatus = "Cloud vault isn't connected yet — showing device images. Creations still save on this phone."
+            }
         }
         Scaffold(containerColor = Night, topBar = {
             TopAppBar(title = { Text("Your Image Gallery", color = Color.White) },
@@ -560,6 +738,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }) { pad ->
             Column(Modifier.fillMaxSize().padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("DEVICE + CLOUD GALLERY", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (galleryStatus.isNotBlank()) Text(galleryStatus, color = Muted, fontSize = 12.sp)
                 Button(onClick = {
                     busy = true
                     scope.launch {
@@ -596,6 +775,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     items(galleryImages) { item ->
                         Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val thumb = item.remoteId?.let { galleryThumbs[it] }
+                                    ?: if (item.remoteId == null) BitmapFactory.decodeFile(item.file.absolutePath) else null
+                                if (thumb != null) {
+                                    Image(thumb.asImageBitmap(), contentDescription = item.name,
+                                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop)
+                                    Spacer(Modifier.width(10.dp))
+                                }
                                 Text(item.name, color = Color.White, modifier = Modifier.weight(1f), fontSize = 12.sp)
                                 TextButton(onClick = {
                                     if (item.remoteId == null) {
@@ -624,6 +811,24 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                         } catch (e: Exception) { error = e.message ?: "Image delete failed" }
                                     }
                                 }) { Text("Delete", color = Color(0xFFFF9C9C)) }
+                            }
+                            val itemBitmap = item.remoteId?.let { galleryThumbs[it] }
+                                ?: if (item.remoteId == null) BitmapFactory.decodeFile(item.file.absolutePath) else null
+                            if (itemBitmap != null) {
+                                Row(Modifier.padding(start = 10.dp, bottom = 6.dp)) {
+                                    TextButton(onClick = {
+                                        try { galleryStatus = saveBitmapToPhone(context, itemBitmap) }
+                                        catch (e: Exception) { error = e.message ?: "Save failed" }
+                                    }) { Text("Save", color = Mint, fontSize = 11.sp) }
+                                    TextButton(onClick = {
+                                        try { shareBitmap(context, itemBitmap) }
+                                        catch (e: Exception) { error = e.message ?: "Share failed" }
+                                    }) { Text("Share", color = Mint, fontSize = 11.sp) }
+                                    TextButton(onClick = {
+                                        try { setWallpaper(context, itemBitmap); galleryStatus = "Wallpaper set 🖼️" }
+                                        catch (e: Exception) { error = e.message ?: "Wallpaper failed" }
+                                    }) { Text("Wallpaper", color = Mint, fontSize = 11.sp) }
+                                }
                             }
                         }
                     }
@@ -655,7 +860,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                     ?: throw IllegalStateException("The generated image could not be decoded.")
                                 saveImageToGallery(generatedImage!!)
                                 selectedGalleryImage = null
-                            } catch (e: Exception) { error = e.message ?: "Image generation failed" }
+                                voiceStatus = if ((!result.isNull("galleryId") && result.optString("galleryId").isNotBlank()))
+                                    "Saved to your cloud vault ☁" else "Saved on this device."} catch (e: Exception) { error = e.message ?: "Image generation failed" }
                             busy = false
                         }
                     }, enabled = !busy && imagePrompt.trim().length >= 3,
@@ -668,6 +874,21 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 preview?.let { bitmap ->
                     Image(bitmap.asImageBitmap(), contentDescription = "Image preview",
                         modifier = Modifier.fillMaxWidth().weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            try { voiceStatus = saveBitmapToPhone(context, bitmap) }
+                            catch (e: Exception) { error = e.message ?: "Save failed" }
+                        }) { Text("Save to phone", color = Mint, fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            try { shareBitmap(context, bitmap) }
+                            catch (e: Exception) { error = e.message ?: "Share failed" }
+                        }) { Text("Share", color = Mint, fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            try { setWallpaper(context, bitmap); voiceStatus = "Wallpaper set 🖼️" }
+                            catch (e: Exception) { error = e.message ?: "Wallpaper failed" }
+                        }) { Text("Wallpaper", color = Mint, fontSize = 11.sp) }
+                    }
+                    if (voiceStatus.isNotBlank()) Text(voiceStatus, color = Mint, fontSize = 11.sp)
                     Text("EDIT THIS IMAGE", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     OutlinedTextField(imageEditPrompt, { imageEditPrompt = it }, Modifier.fillMaxWidth(),
                         label = { Text("What should change?") }, minLines = 2)
@@ -677,7 +898,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             try {
                                 val result = api("/v1/images/edit", JSONObject()
                                     .put("prompt", imageEditPrompt)
-                                    .put("imageData", bitmapToBase64(bitmap))
+                                    .put("imageData", bitmapToBase64(downscaleForEdit(bitmap)))
                                     .put("imageMime", "image/jpeg"), token)
                                 val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
                                 val edited = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -685,6 +906,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                 generatedImage = edited
                                 selectedGalleryImage = null
                                 saveImageToGallery(edited)
+                                voiceStatus = if ((!result.isNull("galleryId") && result.optString("galleryId").isNotBlank()))
+                                    "Edit saved to your cloud vault ☁" else "Edit saved on this device."
                                 imageEditPrompt = ""
                             } catch (e: Exception) { error = e.message ?: "Image editing failed" }
                             busy = false
@@ -695,7 +918,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     }
                 }
                 if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
-                Text("Images are saved privately in this app on this device. Image generation and editing require OPENAI_API_KEY on your backend.",
+                Text("Creations auto-save to your cloud vault when it is connected, and always save on this device.",
                     color = Muted, fontSize = 11.sp)
             }
         }
@@ -885,8 +1108,11 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             Column(Modifier.verticalScroll(rememberScrollState())) {
                                 Text("SeshBud AI is for adults 21 and older.\n\n" +
                                     "What we store: your email, a hashed password, profile preferences, " +
-                                    "conversations you have with SeshBud, memories you explicitly save, and " +
-                                    "images you choose to sync to the cloud gallery.\n\n" +
+                                    "conversations you have with SeshBud, memories you save (including " +
+                                    "auto-memory preferences, which you can switch off), strain journal " +
+                                    "entries, sesh sessions, dose logs, and daily mood/sleep/pain " +
+                                    "check-ins you choose to log, and images in your cloud gallery " +
+                                    "(creations auto-save there when the vault is connected).\n\n" +
                                     "What we never do: sell your data or ship AI provider keys in the app. " +
                                     "Auto-memory (on unless you switch it off in Profile) saves durable " +
                                     "preferences from your messages; every saved memory is visible and " +
@@ -896,7 +1122,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                     "Never drive impaired.\n\n" +
                                     "You can delete individual memories, all memories, cloud images, or your " +
                                     "entire account from this profile screen. Account deletion removes your " +
-                                    "conversations and memories and queues cloud images for permanent deletion.")
+                                    "conversations, memories, journal, sesh/dose/check-in logs, and queues " +
+                                    "cloud images for permanent deletion.")
                             }
                         },
                         confirmButton = {
@@ -1081,6 +1308,203 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         return
     }
 
+    if (showSesh) {
+        LaunchedEffect(showSesh) { refreshSesh() }
+        var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(activeSesh?.id) {
+            while (activeSesh != null) {
+                nowMs = System.currentTimeMillis()
+                kotlinx.coroutines.delay(1000)
+            }
+        }
+        Scaffold(containerColor = Night, topBar = {
+            TopAppBar(title = { Text("Sesh Companion", color = Color.White) },
+                navigationIcon = { TextButton(onClick = { showSesh = false }) { Text("Back", color = Mint) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
+        }) { pad ->
+            Column(
+                Modifier.fillMaxSize().padding(pad).padding(18.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("SESSION + DOSE + CHECK-IN", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                // Streak / T-break card
+                Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        val days = daysSinceDose
+                        Text(when {
+                            days == null -> "🌱 No doses logged yet — your streak starts with your first log."
+                            days == 0 -> "🌿 Dosed today · ${dosesToday.size} dose${if (dosesToday.size == 1) "" else "s"} · $sessionsThisWeek sesh${if (sessionsThisWeek == 1) "" else "es"} this week"
+                            else -> "💪 T-break day $days · $sessionsThisWeek sesh${if (sessionsThisWeek == 1) "" else "es"} this week"
+                        }, color = Color.White, fontSize = 13.sp)
+                        Text("SeshBud sees this in chat, so he can pace with you — never lecture you.",
+                            color = Muted, fontSize = 11.sp)
+                    }
+                }
+                // Active / start sesh
+                val running = activeSesh
+                if (running != null) {
+                    val elapsedSec = maxOf(0, (nowMs - running.startedAtMs) / 1000)
+                    val elapsed = "%d:%02d:%02d".format(elapsedSec / 3600, (elapsedSec % 3600) / 60, elapsedSec % 60)
+                    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("🔥 Sesh in progress", color = Mint, fontWeight = FontWeight.Bold)
+                            Text(elapsed, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                            Text("${running.method.replaceFirstChar { it.uppercase() }}${if (running.strain.isNotBlank()) " · ${running.strain}" else ""}",
+                                color = Muted, fontSize = 12.sp)
+                            if (elapsedSec > 20 * 60 && onsetDismissedFor != running.id) {
+                                Text("🌿 Feeling it yet?", color = Color.White, fontSize = 13.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("Oh yeah, feeling it 😌", "Not yet", "Too much 😬").forEach { reply ->
+                                        OutlinedButton(onClick = {
+                                            onsetDismissedFor = running.id
+                                            showSesh = false
+                                            sendChatMessage(reply)
+                                        }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                            Text(reply, color = Mint, fontSize = 11.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            Button(enabled = !busy, onClick = {
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        api("/v1/sesh/${running.id}/end", JSONObject(), token)
+                                        activeSesh = null
+                                        voiceStatus = "Sesh ended. Hydrate 💧"
+                                        refreshSesh()
+                                    } catch (e: Exception) { error = e.message ?: "Couldn't end sesh" }
+                                    busy = false
+                                }
+                            }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) {
+                                Text("End sesh")
+                            }
+                        }
+                    }
+                } else {
+                    Text("Start a sesh", color = Color.White, fontWeight = FontWeight.Bold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("flower", "vape", "edible", "dab", "other").forEach { method ->
+                            FilterChip(selected = seshMethod == method, onClick = { seshMethod = method },
+                                label = { Text(method.replaceFirstChar { it.uppercase() }) })
+                        }
+                    }
+                    OutlinedTextField(seshStrain, { seshStrain = it }, Modifier.fillMaxWidth(),
+                        label = { Text("Strain (optional)") }, singleLine = true)
+                    Button(enabled = !busy, onClick = {
+                        busy = true; error = ""
+                        scope.launch {
+                            try {
+                                val r = api("/v1/sesh/start", JSONObject()
+                                    .put("method", seshMethod).put("strainName", seshStrain.trim()), token)
+                                val s = r.getJSONObject("session")
+                                activeSesh = ActiveSesh(s.optString("id"), s.optString("method", seshMethod),
+                                    s.optString("strain_name"), parseIsoMs(s.optString("started_at")))
+                                onsetDismissedFor = ""
+                                voiceStatus = "Sesh started 🌿"
+                                refreshSesh()
+                            } catch (e: Exception) { error = e.message ?: "Couldn't start sesh" }
+                            busy = false
+                        }
+                    }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) {
+                        Text("Start sesh")
+                    }
+                }
+                // Dose log
+                Text("Log a dose", color = Color.White, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(doseAmount, { doseAmount = it }, Modifier.weight(1f),
+                        label = { Text("Amount (1 bowl, 2 hits…)") }, singleLine = true)
+                    OutlinedTextField(doseMg, { doseMg = it.filter { c -> c.isDigit() || c == '.' } },
+                        Modifier.width(110.dp), label = { Text("mg (opt.)") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
+                Button(enabled = !busy, onClick = {
+                    busy = true; error = ""
+                    scope.launch {
+                        try {
+                            val body = JSONObject().put("method", seshMethod)
+                                .put("amountLabel", doseAmount.trim())
+                                .put("strainName", seshStrain.trim())
+                            doseMg.toDoubleOrNull()?.let { body.put("mg", it) }
+                            activeSesh?.let { body.put("sessionId", it.id) }
+                            api("/v1/doses", body, token)
+                            doseAmount = ""; doseMg = ""
+                            voiceStatus = "Dose logged 🌿"
+                            refreshSesh()
+                        } catch (e: Exception) { error = e.message ?: "Couldn't log dose" }
+                        busy = false
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = Mint)) {
+                    Text("Log dose")
+                }
+                if (dosesToday.isNotEmpty()) {
+                    Text("Today's doses", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    dosesToday.forEach { dose ->
+                        Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text("${dose.time} · ${dose.method}" +
+                                    (if (dose.amount.isNotBlank()) " · ${dose.amount}" else "") +
+                                    (if (dose.mg.isNotBlank()) " · ${dose.mg}mg" else "") +
+                                    (if (dose.strain.isNotBlank()) " · ${dose.strain}" else ""),
+                                    color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            api("/v1/doses/${dose.id}", null, token, "DELETE")
+                                            dosesToday = dosesToday.filterNot { it.id == dose.id }
+                                            refreshSesh()
+                                        } catch (e: Exception) { error = e.message ?: "Delete failed" }
+                                    }
+                                }) { Text("Delete", color = Color(0xFFFF9C9C), fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                }
+                // Daily check-in
+                Text("Daily check-in", color = Color.White, fontWeight = FontWeight.Bold)
+                if (checkinSaved) Text("✓ Checked in today — update anytime.", color = Mint, fontSize = 11.sp)
+                listOf(
+                    Triple("Mood", checkMood) { v: Int -> checkMood = v },
+                    Triple("Sleep", checkSleep) { v: Int -> checkSleep = v },
+                    Triple("Pain", checkPain) { v: Int -> checkPain = v }
+                ).forEach { (label, value, set) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, color = Muted, modifier = Modifier.width(52.dp), fontSize = 12.sp)
+                        (1..5).forEach { n ->
+                            FilterChip(selected = value == n, onClick = { set(n) },
+                                label = { Text("$n") },
+                                modifier = Modifier.padding(end = 4.dp))
+                        }
+                    }
+                }
+                OutlinedTextField(checkNote, { checkNote = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Note (optional)") })
+                Button(enabled = !busy, onClick = {
+                    busy = true; error = ""
+                    scope.launch {
+                        try {
+                            api("/v1/checkins", JSONObject().put("mood", checkMood)
+                                .put("sleep", checkSleep).put("pain", checkPain)
+                                .put("note", checkNote.trim()), token)
+                            checkinSaved = true
+                            voiceStatus = "Check-in saved ✓"
+                        } catch (e: Exception) { error = e.message ?: "Check-in failed" }
+                        busy = false
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) {
+                    Text("Save check-in")
+                }
+                if (voiceStatus.isNotBlank()) Text(voiceStatus, color = Mint, fontSize = 12.sp)
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C), fontSize = 12.sp)
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+        return
+    }
+
     Scaffold(containerColor = Night, bottomBar = {
         Row(Modifier.fillMaxWidth().background(Panel).navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), placeholder = { Text("Talk to your Bud…", color = Muted) },
@@ -1207,6 +1631,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 TextButton(onClick = { showHistory = true }) { Text("History", color = Mint, maxLines = 1) }
                 TextButton(onClick = { showMemories = true }) { Text("Memory", color = Mint, maxLines = 1) }
                 TextButton(onClick = { showJournal = true }) { Text("Journal", color = Mint, maxLines = 1) }
+                TextButton(onClick = { showSesh = true }) { Text("Sesh", color = Mint, maxLines = 1) }
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1240,6 +1665,29 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             .edit().putString("voice_style", style).apply()
                     }) {
                         Text(style, color = if (voiceStyle == style) Mint else Muted, fontSize = 10.sp)
+                    }
+                }
+            }
+            val onsetSesh = activeSesh
+            if (onsetSesh != null && onsetDismissedFor != onsetSesh.id &&
+                System.currentTimeMillis() - onsetSesh.startedAtMs > 20 * 60_000) {
+                Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("🌿 Feeling it yet? You're ${((System.currentTimeMillis() - onsetSesh.startedAtMs) / 60_000)} min into your sesh.",
+                            color = Color.White, fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("Oh yeah, feeling it 😌", "Not yet", "Too much 😬").forEach { reply ->
+                                OutlinedButton(onClick = {
+                                    onsetDismissedFor = onsetSesh.id
+                                    sendChatMessage(reply)
+                                }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                    Text(reply, color = Mint, fontSize = 11.sp)
+                                }
+                            }
+                            TextButton(onClick = { onsetDismissedFor = onsetSesh.id }) {
+                                Text("Dismiss", color = Muted, fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }

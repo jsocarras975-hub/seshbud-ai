@@ -106,6 +106,60 @@ test('ready reports database capability without secrets', async () => {
   assert.equal(r.status, 503);
 });
 
+
+test('sesh sessions, dose log, and check-ins round-trip (1.6.0)', async () => {
+  const started = await call('POST', '/v1/sesh/start',
+    { method: 'flower', strainName: 'CI Kush' }, freshToken);
+  assert.equal(started.status, 201);
+  const sessionId = started.json.session.id;
+  assert.ok(sessionId && !started.json.session.ended_at);
+
+  const dose = await call('POST', '/v1/doses',
+    { sessionId, method: 'flower', amountLabel: '1 bowl', strainName: 'CI Kush' }, freshToken);
+  assert.equal(dose.status, 201);
+  const edible = await call('POST', '/v1/doses',
+    { method: 'edible', amountLabel: '1 gummy', mg: 10 }, freshToken);
+  assert.equal(edible.status, 201);
+  assert.equal((await call('POST', '/v1/doses', { method: 'bogus' }, freshToken)).status, 400);
+  assert.equal((await call('POST', '/v1/doses',
+    { sessionId: '00000000-0000-4000-8000-000000000000' }, freshToken)).status, 404);
+
+  const overview = await call('GET', '/v1/sesh', null, freshToken);
+  assert.equal(overview.status, 200);
+  assert.equal(overview.json.active.id, sessionId);
+  assert.equal(overview.json.stats.dosesToday, 2);
+  assert.equal(overview.json.stats.daysSinceLastDose, 0);
+  assert.ok(overview.json.stats.sessionsThisWeek >= 1);
+
+  const checkin = await call('POST', '/v1/checkins',
+    { mood: 4, sleep: 3, pain: 2, note: 'ci day' }, freshToken);
+  assert.equal(checkin.status, 201);
+  const updated = await call('POST', '/v1/checkins',
+    { mood: 5, sleep: 4, pain: 1, note: 'better' }, freshToken);
+  assert.equal(updated.status, 201);
+  assert.equal((await call('POST', '/v1/checkins',
+    { mood: 9, sleep: 3, pain: 2 }, freshToken)).status, 400);
+  const checkins = await call('GET', '/v1/checkins?days=30', null, freshToken);
+  assert.equal(checkins.json.checkins.length, 1);
+  assert.equal(checkins.json.checkins[0].mood, 5);
+
+  const ended = await call('POST', `/v1/sesh/${sessionId}/end`, {}, freshToken);
+  assert.equal(ended.status, 200);
+  assert.ok(ended.json.session.ended_at);
+  assert.equal((await call('GET', '/v1/sesh', null, freshToken)).json.active, null);
+
+  assert.equal((await call('DELETE', `/v1/doses/${dose.json.dose.id}`, null, freshToken)).status, 204);
+  assert.equal((await call('DELETE', `/v1/doses/${dose.json.dose.id}`, null, freshToken)).status, 404);
+  const doses = await call('GET', '/v1/doses?days=7', null, freshToken);
+  assert.equal(doses.json.doses.length, 1);
+});
+
+test('image edit without a provider configured is an honest 503', async () => {
+  const r = await call('POST', '/v1/images/edit',
+    { prompt: 'make it purple', imageData: JPEG, imageMime: 'image/jpeg' }, freshToken);
+  assert.equal(r.status, 503);
+});
+
 test('account deletion immediately revokes its token', async () => {
   assert.equal((await call('DELETE', '/v1/me', { password: 'password-5678' }, freshToken)).status, 204);
   assert.equal((await call('GET', '/v1/me', null, freshToken)).status, 401);
