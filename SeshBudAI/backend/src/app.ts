@@ -113,7 +113,7 @@ app.get('/ready', async (_request, reply) => {
   }
   const providers = {
     groq: Boolean(process.env.GROQ_API_KEY),
-    imageGeneration: Boolean(process.env.OPENAI_API_KEY),
+    imageGeneration: Boolean(process.env.OPENAI_API_KEY || (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN)),
     cloudGallery: Boolean(s3Bucket && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY)
   };
   const ready = readyCache.database && providers.groq;
@@ -630,6 +630,31 @@ const imageGenerationSchema = z.object({
   size: z.enum(['1024x1024','1536x1024','1024x1536']).default('1024x1024')
 });
 
+// Cloudflare Workers AI (free tier) image generation via FLUX.1 Schnell.
+// Used when OPENAI_API_KEY is unset and both CLOUDFLARE_* vars are present;
+// OpenAI stays preferred when its key is configured.
+async function cloudflareGenerateImage(prompt: string): Promise<string | null> {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const token = process.env.CLOUDFLARE_API_TOKEN;
+  if (!accountId || !token) return null;
+  const model = process.env.CLOUDFLARE_IMAGE_MODEL ?? '@cf/black-forest-labs/flux-1-schnell';
+  const upstream = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`,
+    {
+      method: 'POST',
+      signal: AbortSignal.timeout(55000),
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, steps: 4 })
+    }
+  );
+  if (!upstream.ok) {
+    app.log.error({ status: upstream.status }, 'Cloudflare Workers AI image generation failed');
+    return null;
+  }
+  const data = await upstream.json() as { result?: { image?: string }; success?: boolean };
+  return data.result?.image ?? null;
+}
+
 app.post('/v1/images/generate', {
   config: { rateLimit: { max: 5, timeWindow: '10 minutes' } }
 }, async (request, reply) => {
@@ -637,7 +662,20 @@ app.post('/v1/images/generate', {
   if (!parsed.success) return reply.code(400).send({ error: 'Enter an image prompt between 3 and 2000 characters' });
   if (!allowRate(`images:${request.authUser.sub}`, 20, 60 * 60_000)) return tooMany(reply, 'image requests');
   const key = process.env.OPENAI_API_KEY;
-  if (!key) return reply.code(503).send({ error: 'Image generation is not configured. Add OPENAI_API_KEY to the backend environment.' });
+  if (!key) {
+    // No OpenAI key: fall back to Cloudflare Workers AI if configured.
+    if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
+      try {
+        const image = await cloudflareGenerateImage(parsed.data.prompt);
+        if (!image) return reply.code(502).send({ error: 'Image generation could not complete. Check the Cloudflare Workers AI configuration and account.' });
+        return { imageBase64: image, mimeType: 'image/jpeg', revisedPrompt: parsed.data.prompt };
+      } catch (error) {
+        request.log.error(error);
+        return reply.code(504).send({ error: 'Image generation timed out. Please try again.' });
+      }
+    }
+    return reply.code(503).send({ error: 'Image generation is not configured. Add OPENAI_API_KEY, or CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN, to the backend environment.' });
+  }
   try {
     const upstream = await fetch('https://api.openai.com/v1/images/generations', {
       method: 'POST',
@@ -684,7 +722,12 @@ app.post('/v1/images/edit', {
     return reply.code(400).send({ error: 'Source image is not a valid JPEG, PNG, or WebP image' });
   }
   const key = process.env.OPENAI_API_KEY;
-  if (!key) return reply.code(503).send({ error: 'Image editing is not configured. Add OPENAI_API_KEY to the backend environment.' });
+  if (!key) {
+    if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
+      return reply.code(501).send({ error: 'Image editing needs an OpenAI key on this server. Cloudflare Workers AI covers image generation; add OPENAI_API_KEY to enable editing.' });
+    }
+    return reply.code(503).send({ error: 'Image editing is not configured. Add OPENAI_API_KEY to the backend environment.' });
+  }
   try {
     const upstream = await fetch('https://api.openai.com/v1/images/edits', {
       method: 'POST',

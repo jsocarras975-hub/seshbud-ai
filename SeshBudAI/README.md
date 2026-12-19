@@ -62,7 +62,7 @@ Then sync Gradle and run the Android app configuration.
 - `DELETE /v1/conversations/:id`
 - `GET /v1/memories`, `POST /v1/memories`
 - `DELETE /v1/memories/:id` and `DELETE /v1/memories`
-- `POST /v1/images/generate` accepts a prompt and optional size; requires `OPENAI_API_KEY`.
+- `POST /v1/images/generate` accepts a prompt and optional size; requires `OPENAI_API_KEY`, or `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` for Cloudflare Workers AI (FLUX.1 Schnell, free tier). OpenAI is preferred when both are configured.
 - `POST /v1/images/edit` accepts a base64 source image and an edit prompt; requires `OPENAI_API_KEY`.
 - `POST /v1/chat` supports optional `imageData` and `imageMime` fields for vision input.
 
@@ -83,7 +83,7 @@ This is an actively developed source project, not a certified or release APK. Th
 
 ## Image provider configuration
 
-Vision requests use `GROQ_VISION_MODEL` (default `qwen/qwen3.8-27b`), a Groq model documented for image input. Text-only requests continue using `GROQ_MODEL`. Image generation is a separate provider integration and requires `OPENAI_API_KEY`; its model is configurable with `OPENAI_IMAGE_MODEL`. Image generation/editing is rate-limited per account (20/hour combined) on top of a per-IP limit. Provider usage may incur charges.
+Vision requests use `GROQ_VISION_MODEL` (default `qwen/qwen3.8-27b`), a Groq model documented for image input. Text-only requests continue using `GROQ_MODEL`. Image generation is a separate provider integration: OpenAI (`OPENAI_API_KEY`, model via `OPENAI_IMAGE_MODEL`) is preferred when configured; otherwise Cloudflare Workers AI (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, FLUX.1 Schnell) is used. Image editing requires OpenAI. Image generation/editing is rate-limited per account (20/hour combined) on top of a per-IP limit. Provider usage may incur charges.
 
 ## Image gallery and editing
 
