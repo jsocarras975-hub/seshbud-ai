@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.0 — Brain + Face
+- Auto-memory: SeshBud learns durable preferences from chat (Profile switch
+  to turn off; review/delete in Memory), with a "Remembered" note in chat.
+- Strain journal: log strains, ratings, effects, notes; recent entries feed
+  chat recommendations.
+- Streaming replies (SSE) with live token rendering and non-stream fallback.
+- Deep answers toggle: bigger Groq model with automatic fallback.
+- Animated mascot header, bold/bullet chat rendering, typing indicator,
+  copy/share reply actions, message timestamps.
+- Accent themes: Mint, Purple Haze, Sunset (persisted on-device).
+- New maximalist mascot icon/logo.
+- Schema: users.auto_memory, users.deep_answers, strain_logs table.
+  Run db:init before deploying the backend.
+
 ## 1.4.0 — tests and release polish
 - Backend unit tests (rate limiter, image validation) and integration tests
   (auth lifecycle, session revocation, validation, ownership, deletion)

@@ -6,6 +6,8 @@ CREATE TABLE IF NOT EXISTS users (
   display_name TEXT NOT NULL DEFAULT '',
   preferred_persona TEXT NOT NULL DEFAULT 'classic' CHECK (preferred_persona IN ('classic','comedian','chill','coach')),
   voice_replies BOOLEAN NOT NULL DEFAULT true,
+  auto_memory BOOLEAN NOT NULL DEFAULT true,
+  deep_answers BOOLEAN NOT NULL DEFAULT false,
   token_version INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -87,3 +89,21 @@ BEGIN
       CHECK (preferred_persona IN ('classic','comedian','chill','coach'));
   END IF;
 END $$;
+
+-- Brain (1.5.0): auto-memory opt-out + deep-answers model toggle.
+-- Run db:init before deploying a backend that reads these columns.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS auto_memory BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deep_answers BOOLEAN NOT NULL DEFAULT false;
+
+-- Strain journal (1.5.0): the user's own logged experiences, injected into
+-- chat context so recommendations use his history.
+CREATE TABLE IF NOT EXISTS strain_logs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  strain TEXT NOT NULL CHECK (char_length(strain) BETWEEN 1 AND 120),
+  effects TEXT NOT NULL DEFAULT '' CHECK (char_length(effects) <= 500),
+  rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  notes TEXT NOT NULL DEFAULT '' CHECK (char_length(notes) <= 1000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS strain_logs_user_created_idx ON strain_logs(user_id, created_at DESC);

@@ -93,12 +93,12 @@ const personas: Record<string, string> = {
 app.get('/', async () => ({
   ok: true,
   service: 'seshbud-api',
-  version: '1.4.2',
+  version: '1.5.0',
   message: 'SeshBudAI backend API. This is not a website; the Android app talks to /v1/* endpoints.',
   endpoints: { health: '/health', ready: '/ready' },
 }));
 app.get('/favicon.ico', async (_request, reply) => reply.code(204).send());
-app.get('/health', async () => ({ ok: true, service: 'seshbud-api', version: '1.4.2' }));
+app.get('/health', async () => ({ ok: true, service: 'seshbud-api', version: '1.5.0' }));
 
 // Readiness reports capability flags only. Never return credentials, connection
 // strings, or provider errors. It has no side effects (cleanup runs on a timer,
@@ -117,7 +117,7 @@ app.get('/ready', async (_request, reply) => {
     cloudGallery: Boolean(s3Bucket && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY)
   };
   const ready = readyCache.database && providers.groq;
-  return reply.code(ready ? 200 : 503).send({ ready, database: readyCache.database, providers, version: '1.4.2' });
+  return reply.code(ready ? 200 : 503).send({ ready, database: readyCache.database, providers, version: '1.5.0' });
 });
 
 // Retry durable cloud-object cleanup jobs. Jobs are claimed with a 5-minute
@@ -201,7 +201,7 @@ app.post('/v1/auth/login', async (request, reply) => {
 });
 
 app.get('/v1/me', async request => {
-  const result = await pool.query('SELECT id,email,display_name,preferred_persona,voice_replies FROM users WHERE id=$1', [request.authUser.sub]);
+  const result = await pool.query('SELECT id,email,display_name,preferred_persona,voice_replies,auto_memory,deep_answers FROM users WHERE id=$1', [request.authUser.sub]);
   return { user: result.rows[0] };
 });
 
@@ -209,16 +209,20 @@ app.patch('/v1/me', async (request, reply) => {
   const parsed = z.object({
     displayName: z.string().trim().max(40).optional(),
     preferredPersona: z.enum(['classic','comedian','chill','coach']).optional(),
-    voiceReplies: z.boolean().optional()
+    voiceReplies: z.boolean().optional(),
+    autoMemory: z.boolean().optional(),
+    deepAnswers: z.boolean().optional()
   }).refine(v => Object.keys(v).length > 0).safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: 'Invalid profile settings' });
   const v = parsed.data;
   const result = await pool.query(
     `UPDATE users SET display_name=COALESCE($2,display_name),
       preferred_persona=COALESCE($3,preferred_persona),
-      voice_replies=COALESCE($4,voice_replies)
-     WHERE id=$1 RETURNING id,email,display_name,preferred_persona,voice_replies`,
-    [request.authUser.sub, v.displayName ?? null, v.preferredPersona ?? null, v.voiceReplies ?? null]
+      voice_replies=COALESCE($4,voice_replies),
+      auto_memory=COALESCE($5,auto_memory),
+      deep_answers=COALESCE($6,deep_answers)
+     WHERE id=$1 RETURNING id,email,display_name,preferred_persona,voice_replies,auto_memory,deep_answers`,
+    [request.authUser.sub, v.displayName ?? null, v.preferredPersona ?? null, v.voiceReplies ?? null, v.autoMemory ?? null, v.deepAnswers ?? null]
   );
   return { user: result.rows[0] };
 });
@@ -348,83 +352,276 @@ app.delete('/v1/memories', async request => {
   return { ok: true, deleted: true };
 });
 
-app.post('/v1/chat', async (request, reply) => {
-  const parsed = chatSchema.safeParse(request.body);
-  if (!parsed.success) return reply.code(400).send({ error: 'Invalid chat request', details: parsed.error.flatten() });
-  if (!allowRate(`chat:${request.authUser.sub}`, 30, 60_000) ||
-      !allowRate(`chat-day:${request.authUser.sub}`, 300, 24 * 60 * 60_000)) {
-    return tooMany(reply, 'chat requests');
+const strainSchema = z.object({
+  strain: z.string().trim().min(1).max(120),
+  effects: z.string().trim().max(500).default(''),
+  rating: z.number().int().min(1).max(5),
+  notes: z.string().trim().max(1000).default('')
+});
+
+app.get('/v1/strains', async request => {
+  const result = await pool.query(
+    'SELECT id,strain,effects,rating,notes,created_at FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 200',
+    [request.authUser.sub]);
+  return { strains: result.rows };
+});
+
+app.post('/v1/strains', async (request, reply) => {
+  const parsed = strainSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Enter a strain name and a rating from 1 to 5' });
+  const v = parsed.data;
+  const result = await pool.query(
+    'INSERT INTO strain_logs(user_id,strain,effects,rating,notes) VALUES($1,$2,$3,$4,$5) RETURNING id,strain,effects,rating,notes,created_at',
+    [request.authUser.sub, v.strain, v.effects, v.rating, v.notes]);
+  return reply.code(201).send({ strain: result.rows[0] });
+});
+
+app.delete('/v1/strains/:id', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid strain log ID' });
+  const result = await pool.query('DELETE FROM strain_logs WHERE id=$1 AND user_id=$2', [params.data.id, request.authUser.sub]);
+  if (!result.rowCount) return reply.code(404).send({ error: 'Strain log not found' });
+  return reply.code(204).send();
+});
+
+// --- Brain (1.5.0): auto-memory extraction -------------------------------
+// One small, cheap model call after a text reply pulls durable facts or
+// preferences out of the user's latest message only. Failures are swallowed:
+// learning is a bonus, never a reason to fail the chat.
+async function extractLearnedMemories(userId: string, userMessage: string, key: string): Promise<string[]> {
+  try {
+    if (userMessage.trim().length < 12) return [];
+    const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      signal: AbortSignal.timeout(8000),
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai/gpt-oss-20b', temperature: 0, max_tokens: 800, reasoning_effort: 'low',
+        messages: [
+          { role: 'system', content: 'Extract durable personal facts or preferences the user states about themselves (likes, dislikes, habits, favorites, goals, constraints). Ignore questions, one-off requests, small talk, and anything generic or temporary. Reply with ONLY a JSON array of at most 2 short strings, each a standalone fact like "Prefers indica strains in the evening". If there is nothing durable, reply with [].' },
+          { role: 'user', content: userMessage.slice(0, 2000) }
+        ]
+      })
+    });
+    if (!upstream.ok) return [];
+    const data = await upstream.json() as { choices?: Array<{ message?: { content?: string } }> };
+    const raw = data.choices?.[0]?.message?.content ?? '';
+    const match = raw.match(/\[[\s\S]*\]/);
+    if (!match) return [];
+    const parsed = JSON.parse(match[0]) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const candidates = parsed
+      .filter((v): v is string => typeof v === 'string')
+      .map(v => v.trim())
+      .filter(v => v.length >= 4 && v.length <= 200)
+      .slice(0, 2);
+    if (!candidates.length) return [];
+    const existing = await pool.query('SELECT content FROM memories WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100', [userId]);
+    const known = (existing.rows as Array<{ content: string }>).map(r => r.content.toLowerCase());
+    const learned: string[] = [];
+    for (const fact of candidates) {
+      const lower = fact.toLowerCase();
+      if (known.some(k => k.includes(lower) || lower.includes(k))) continue;
+      await pool.query("INSERT INTO memories(user_id,content,category) VALUES($1,$2,'preference')", [userId, fact]);
+      known.push(lower);
+      learned.push(fact);
+    }
+    return learned;
+  } catch {
+    return [];
   }
-  if (parsed.data.imageData && !decodeImage(parsed.data.imageData, parsed.data.imageMime!, 5_250_000)) {
-    return reply.code(400).send({ error: 'Attached image is not a valid JPEG, PNG, or WebP image' });
+}
+
+type ChatPrep =
+  | { ok: false; status: number; body: Record<string, unknown> }
+  | { ok: true; key: string; model: string; fallbackModel: string | null;
+      systemPrompt: string; chatMessages: any[]; latestUserContent: string;
+      autoMemory: boolean; hasImage: boolean };
+
+async function prepareChat(request: any, parsed: z.infer<typeof chatSchema>): Promise<ChatPrep> {
+  const userId = request.authUser.sub as string;
+  if (!allowRate(`chat:${userId}`, 30, 60_000) ||
+      !allowRate(`chat-day:${userId}`, 300, 24 * 60 * 60_000)) {
+    return { ok: false, status: 429, body: { error: 'Too many chat requests. Wait a bit and try again.' } };
   }
-  if (parsed.data.conversationId) {
+  if (parsed.imageData && !decodeImage(parsed.imageData, parsed.imageMime!, 5_250_000)) {
+    return { ok: false, status: 400, body: { error: 'Attached image is not a valid JPEG, PNG, or WebP image' } };
+  }
+  if (parsed.conversationId) {
     const owned = await pool.query('SELECT id FROM conversations WHERE id=$1 AND user_id=$2',
-      [parsed.data.conversationId, request.authUser.sub]);
-    if (!owned.rowCount) return reply.code(404).send({ error: 'Conversation not found' });
+      [parsed.conversationId, userId]);
+    if (!owned.rowCount) return { ok: false, status: 404, body: { error: 'Conversation not found' } };
   }
   const key = process.env.GROQ_API_KEY;
-  if (!key) return reply.code(503).send({ error: 'AI service is not configured yet' });
-  const memories = await pool.query('SELECT content FROM memories WHERE user_id=$1 ORDER BY created_at DESC LIMIT 12', [request.authUser.sub]);
+  if (!key) return { ok: false, status: 503, body: { error: 'AI service is not configured yet' } };
+  const prefs = await pool.query('SELECT auto_memory, deep_answers FROM users WHERE id=$1', [userId]);
+  const autoMemory = prefs.rows[0]?.auto_memory !== false;
+  const deepAnswers = prefs.rows[0]?.deep_answers === true;
+  const memories = await pool.query('SELECT content FROM memories WHERE user_id=$1 ORDER BY created_at DESC LIMIT 12', [userId]);
   const memoryContext = memories.rows.length ? '\nUser-approved memories (use only when relevant; do not infer extra personal facts):\n' + memories.rows.map((r: {content:string}) => `- ${r.content}`).join('\n') : '';
+  const journal = await pool.query(
+    'SELECT strain,effects,rating,notes FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 8', [userId]);
+  const journalContext = journal.rows.length
+    ? "\nUser's strain journal (their own logged experiences; use it when recommending strains or effects):\n" +
+      (journal.rows as Array<{strain:string;effects:string;rating:number;notes:string}>)
+        .map(r => `- ${r.strain}: rated ${r.rating}/5${r.effects ? `, effects: ${r.effects}` : ''}${r.notes ? `, notes: ${r.notes}` : ''}`).join('\n')
+    : '';
   // Never trust client-supplied assistant turns: with a conversation, history
   // comes from the database; without one, only the user's own messages are
   // forwarded. This stops fabricated "the assistant already agreed" history.
-  const latestUserMessage = parsed.data.messages[parsed.data.messages.length - 1];
+  const latestUserMessage = parsed.messages[parsed.messages.length - 1];
   let history: Array<{ role: string; content: string }>;
-  if (parsed.data.conversationId) {
+  if (parsed.conversationId) {
     const stored = await pool.query(
       'SELECT role, content FROM conversation_messages WHERE conversation_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 20',
-      [parsed.data.conversationId, request.authUser.sub]
+      [parsed.conversationId, userId]
     );
     history = (stored.rows as Array<{ role: string; content: string }>).reverse();
   } else {
-    history = parsed.data.messages.filter(m => m.role === 'user').slice(0, -1);
+    history = parsed.messages.filter(m => m.role === 'user').slice(0, -1);
   }
   const chatMessages: any[] = [...history, latestUserMessage].map((message, index, all) => {
-    if (index === all.length - 1 && parsed.data.imageData) {
+    if (index === all.length - 1 && parsed.imageData) {
       return { role: 'user', content: [
         { type: 'text', text: message.content },
-        { type: 'image_url', image_url: { url: `data:${parsed.data.imageMime};base64,${parsed.data.imageData}` } }
+        { type: 'image_url', image_url: { url: `data:${parsed.imageMime};base64,${parsed.imageData}` } }
       ] };
     }
     return { role: message.role, content: message.content };
   });
-  const model = parsed.data.imageData
+  const defaultModel = process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b';
+  const model = parsed.imageData
     ? (process.env.GROQ_VISION_MODEL ?? 'qwen/qwen3.8-27b')
-    : (process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b');
-  const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    : deepAnswers
+      ? (process.env.GROQ_DEEP_MODEL ?? 'openai/gpt-oss-120b')
+      : defaultModel;
+  return {
+    ok: true, key, model,
+    fallbackModel: !parsed.imageData && deepAnswers && model !== defaultModel ? defaultModel : null,
+    systemPrompt: personas[parsed.persona] + memoryContext + journalContext,
+    chatMessages, latestUserContent: latestUserMessage.content,
+    autoMemory, hasImage: Boolean(parsed.imageData)
+  };
+}
+
+async function persistChatTurn(userId: string, conversationId: string | undefined, userContent: string, answer: string) {
+  if (!conversationId) return;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      'INSERT INTO conversation_messages(conversation_id,user_id,role,content) VALUES($1,$2,$3,$4)',
+      [conversationId, userId, 'user', userContent]
+    );
+    if (answer) await client.query(
+      'INSERT INTO conversation_messages(conversation_id,user_id,role,content) VALUES($1,$2,$3,$4)',
+      [conversationId, userId, 'assistant', answer]
+    );
+    await client.query("UPDATE conversations SET updated_at=now(), title=CASE WHEN title='New conversation' AND $2 <> '' THEN left($2,120) ELSE title END WHERE id=$1",
+      [conversationId, userContent]);
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK'); throw e; }
+  finally { client.release(); }
+}
+
+function groqRequest(key: string, model: string, systemPrompt: string, chatMessages: any[], stream: boolean) {
+  return fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     signal: AbortSignal.timeout(60000),
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, temperature: 0.85, messages: [{ role: 'system', content: personas[parsed.data.persona] + memoryContext }, ...chatMessages] })
+    body: JSON.stringify({ model, temperature: 0.85, stream,
+      messages: [{ role: 'system', content: systemPrompt }, ...chatMessages] })
   });
+}
+
+app.post('/v1/chat', async (request, reply) => {
+  const parsed = chatSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid chat request', details: parsed.error.flatten() });
+  const prep = await prepareChat(request, parsed.data);
+  if (!prep.ok) return reply.code(prep.status).send(prep.body);
+  let model = prep.model;
+  let upstream = await groqRequest(prep.key, model, prep.systemPrompt, prep.chatMessages, false);
+  if (!upstream.ok && prep.fallbackModel) {
+    request.log.warn({ status: upstream.status, model }, 'Deep model failed; retrying with default model');
+    model = prep.fallbackModel;
+    upstream = await groqRequest(prep.key, model, prep.systemPrompt, prep.chatMessages, false);
+  }
   if (!upstream.ok) {
     request.log.error({ status: upstream.status }, 'Groq request failed');
     return reply.code(502).send({ error: 'The AI service could not complete that reply' });
   }
   const data = await upstream.json() as { choices?: Array<{ message?: { content?: string } }> };
   const answer = data.choices?.[0]?.message?.content ?? '';
-  if (parsed.data.conversationId) {
-    const latestUser = [...parsed.data.messages].reverse().find(m => m.role === 'user');
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      if (latestUser) await client.query(
-        'INSERT INTO conversation_messages(conversation_id,user_id,role,content) VALUES($1,$2,$3,$4)',
-        [parsed.data.conversationId, request.authUser.sub, 'user', latestUser.content]
-      );
-      if (answer) await client.query(
-        'INSERT INTO conversation_messages(conversation_id,user_id,role,content) VALUES($1,$2,$3,$4)',
-        [parsed.data.conversationId, request.authUser.sub, 'assistant', answer]
-      );
-      await client.query("UPDATE conversations SET updated_at=now(), title=CASE WHEN title='New conversation' AND $2 <> '' THEN left($2,120) ELSE title END WHERE id=$1",
-        [parsed.data.conversationId, latestUser?.content ?? '']);
-      await client.query('COMMIT');
-    } catch (e) { await client.query('ROLLBACK'); throw e; }
-    finally { client.release(); }
+  await persistChatTurn(request.authUser.sub, parsed.data.conversationId, prep.latestUserContent, answer);
+  const learned = prep.autoMemory && !prep.hasImage && answer
+    ? await extractLearnedMemories(request.authUser.sub, prep.latestUserContent, prep.key)
+    : [];
+  return { reply: answer, model, learned };
+});
+
+// Streaming twin of /v1/chat (text only; image turns use /v1/chat). Emits
+// SSE data lines: {"delta":"..."} per token chunk, then a final
+// {"done":true,"learned":[...]} after persisting + auto-memory extraction.
+app.post('/v1/chat/stream', async (request, reply) => {
+  const parsed = chatSchema.safeParse(request.body);
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid chat request', details: parsed.error.flatten() });
+  if (parsed.data.imageData) return reply.code(400).send({ error: 'Image messages use /v1/chat' });
+  const prep = await prepareChat(request, parsed.data);
+  if (!prep.ok) return reply.code(prep.status).send(prep.body);
+  let upstream = await groqRequest(prep.key, prep.model, prep.systemPrompt, prep.chatMessages, true);
+  if (!upstream.ok && prep.fallbackModel) {
+    request.log.warn({ status: upstream.status, model: prep.model }, 'Deep model failed; retrying stream with default model');
+    upstream = await groqRequest(prep.key, prep.fallbackModel, prep.systemPrompt, prep.chatMessages, true);
   }
-  return { reply: answer, model };
+  if (!upstream.ok || !upstream.body) {
+    request.log.error({ status: upstream.status }, 'Groq stream request failed');
+    return reply.code(502).send({ error: 'The AI service could not complete that reply' });
+  }
+  reply.hijack();
+  const raw = reply.raw;
+  raw.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    'X-Accel-Buffering': 'no'
+  });
+  const send = (payload: Record<string, unknown>) => raw.write(`data: ${JSON.stringify(payload)}\n\n`);
+  let answer = '';
+  try {
+    const reader = upstream.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const payload = trimmed.slice(5).trim();
+        if (payload === '[DONE]') continue;
+        try {
+          const chunk = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> };
+          const delta = chunk.choices?.[0]?.delta?.content ?? '';
+          if (delta) { answer += delta; send({ delta }); }
+        } catch { /* ignore malformed keep-alive chunks */ }
+      }
+    }
+  } catch (error) {
+    request.log.error(error, 'Groq stream interrupted');
+  }
+  let learned: string[] = [];
+  try {
+    await persistChatTurn(request.authUser.sub, parsed.data.conversationId, prep.latestUserContent, answer);
+    if (prep.autoMemory && answer) {
+      learned = await extractLearnedMemories(request.authUser.sub, prep.latestUserContent, prep.key);
+    }
+  } catch (error) {
+    request.log.error(error, 'Failed to persist streamed chat turn');
+  }
+  send({ done: true, learned });
+  raw.end();
 });
 
 

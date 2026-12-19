@@ -23,6 +23,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import java.text.SimpleDateFormat
+import java.util.Date
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -65,7 +78,14 @@ import java.util.concurrent.TimeUnit
 
 private val Night = Color(0xFF101713)
 private val Panel = Color(0xFF19241E)
-private val Mint = Color(0xFF8BF0B0)
+private val MintBase = Color(0xFF8BF0B0)
+private val accentState = mutableStateOf(MintBase)
+private val Mint: Color get() = accentState.value
+private val Themes = linkedMapOf(
+    "Mint" to Color(0xFF8BF0B0),
+    "Purple Haze" to Color(0xFFC4A6FF),
+    "Sunset" to Color(0xFFFFB27A)
+)
 private val Muted = Color(0xFF9EAEA4)
 private val http = OkHttpClient.Builder().callTimeout(150, TimeUnit.SECONDS).build()
 private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -140,7 +160,44 @@ private fun SeshBudTheme(content: @Composable () -> Unit) {
         onBackground = Color(0xFFEAF4ED), onSurface = Color(0xFFEAF4ED), secondary = Color(0xFFB9A0FF)), content = content)
 }
 
-private data class ChatLine(val text: String, val fromBud: Boolean)
+private fun nowTime(): String = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+
+private data class ChatLine(
+    val text: String,
+    val fromBud: Boolean,
+    val time: String = nowTime(),
+    val note: String = ""
+)
+
+private data class StrainLog(val id: String, val strain: String, val effects: String, val rating: Int, val notes: String)
+
+/** Like cleanMarkdown, but **bold** renders as actual bold and bullets as •. */
+private fun richText(raw: String): AnnotatedString {
+    val cleaned = raw.lines()
+        .filterNot { it.trim().matches(Regex("\\|?[\\s:|-]+\\|?")) && it.contains("-") }
+        .joinToString("\n") { line ->
+            var s = line.trim()
+                .removePrefix("|").removeSuffix("|")
+                .replace(" | ", ": ")
+                .replace("__", "")
+                .replace(Regex("^#{1,6}\\s+"), "")
+            if (s.startsWith("- ") || s.startsWith("* ")) s = "• " + s.substring(2)
+            s
+        }
+        .trim()
+    return buildAnnotatedString {
+        var rest = cleaned
+        while (true) {
+            val start = rest.indexOf("**")
+            if (start < 0) { append(rest); break }
+            val end = rest.indexOf("**", start + 2)
+            if (end < 0) { append(rest.replace("**", "")); break }
+            append(rest.substring(0, start))
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(rest.substring(start + 2, end)) }
+            rest = rest.substring(end + 2)
+        }
+    }
+}
 
 /** Strip markdown syntax the model emits so bubbles read as plain text. */
 private fun cleanMarkdown(raw: String): String =
@@ -176,6 +233,44 @@ private suspend fun api(path: String, body: JSONObject?, token: String? = null, 
         }
     }
 
+/** POST /v1/chat/stream; onDelta fires per token chunk. Returns learned facts. */
+private suspend fun streamChat(
+    body: JSONObject, token: String?, onDelta: (String) -> Unit
+): List<String> = withContext(Dispatchers.IO) {
+    val builder = Request.Builder().url(apiUrl("/v1/chat/stream"))
+        .addHeader("Accept", "text/event-stream")
+        .post(body.toString().toRequestBody(jsonType))
+    if (token != null) builder.addHeader("Authorization", "Bearer $token")
+    http.newCall(builder.build()).execute().use { response ->
+        if (!response.isSuccessful) {
+            val text = response.body?.string().orEmpty()
+            throw IllegalStateException(
+                try { JSONObject(text).optString("error", "Request failed (${response.code})") }
+                catch (_: Exception) { "Request failed (${response.code})" })
+        }
+        val source = response.body?.source() ?: throw IllegalStateException("Empty stream")
+        var learned = listOf<String>()
+        var sawDone = false
+        while (true) {
+            val line = source.readUtf8Line() ?: break
+            val trimmed = line.trim()
+            if (!trimmed.startsWith("data:")) continue
+            val payload = trimmed.removePrefix("data:").trim()
+            if (payload.isBlank() || payload == "[DONE]") continue
+            val obj = try { JSONObject(payload) } catch (_: Exception) { continue }
+            val delta = obj.optString("delta", "")
+            if (delta.isNotEmpty()) withContext(Dispatchers.Main) { onDelta(delta) }
+            if (obj.optBoolean("done")) {
+                sawDone = true
+                val arr = obj.optJSONArray("learned") ?: JSONArray()
+                learned = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+            }
+        }
+        if (!sawDone) throw IllegalStateException("Stream ended early")
+        learned
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clearToken: () -> Unit) {
@@ -197,6 +292,15 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var imageEditPrompt by remember { mutableStateOf("") }
     var persona by remember { mutableStateOf("classic") }
     var showMemories by remember { mutableStateOf(false) }
+    var showJournal by remember { mutableStateOf(false) }
+    var strains by remember { mutableStateOf(listOf<StrainLog>()) }
+    var strainName by remember { mutableStateOf("") }
+    var strainEffects by remember { mutableStateOf("") }
+    var strainNotes by remember { mutableStateOf("") }
+    var strainRating by remember { mutableStateOf(5) }
+    var autoMemory by remember { mutableStateOf(true) }
+    var deepAnswers by remember { mutableStateOf(false) }
+    var themeName by remember { mutableStateOf("Mint") }
     var showHistory by remember { mutableStateOf(false) }
     var historySearch by remember { mutableStateOf("") }
     var showProfile by remember { mutableStateOf(false) }
@@ -308,8 +412,10 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
     }
     LaunchedEffect(token) {
-        voiceStyle = context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
-            .getString("voice_style", "Warm") ?: "Warm"
+        val prefs = context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+        voiceStyle = prefs.getString("voice_style", "Warm") ?: "Warm"
+        themeName = prefs.getString("theme", "Mint") ?: "Mint"
+        accentState.value = Themes[themeName] ?: MintBase
         val current = token ?: return@LaunchedEffect
         try {
             val user = api("/v1/me", null, current, "GET").optJSONObject("user")
@@ -317,6 +423,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 displayName = user.optString("display_name", "")
                 persona = user.optString("preferred_persona", persona)
                 speakReplies = user.optBoolean("voice_replies", speakReplies)
+                autoMemory = user.optBoolean("auto_memory", autoMemory)
+                deepAnswers = user.optBoolean("deep_answers", deepAnswers)
             }
         } catch (_: Exception) { /* defaults stand until the API answers */ }
     }
@@ -664,6 +772,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 displayName = user?.optString("display_name", "").orEmpty()
                 persona = user?.optString("preferred_persona", persona) ?: persona
                 speakReplies = user?.optBoolean("voice_replies", speakReplies) ?: speakReplies
+                autoMemory = user?.optBoolean("auto_memory", autoMemory) ?: autoMemory
+                deepAnswers = user?.optBoolean("deep_answers", deepAnswers) ?: deepAnswers
             } catch (e: Exception) { error = e.message ?: "Couldn't load profile" }
         }
         Scaffold(containerColor = Night, topBar = {
@@ -687,12 +797,43 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     Text("Spoken replies", color = Color.White, modifier = Modifier.weight(1f))
                     Switch(checked = speakReplies, onCheckedChange = { speakReplies = it })
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Auto-memory", color = Color.White)
+                        Text("SeshBud learns preferences from chat. Review or delete them in Memory.",
+                            color = Muted, fontSize = 11.sp)
+                    }
+                    Switch(checked = autoMemory, onCheckedChange = { autoMemory = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Deep answers", color = Color.White)
+                        Text("Bigger brain, slower replies.", color = Muted, fontSize = 11.sp)
+                    }
+                    Switch(checked = deepAnswers, onCheckedChange = { deepAnswers = it })
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Theme", color = Muted)
+                Themes.forEach { (name, color) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = themeName == name, onClick = {
+                            themeName = name
+                            accentState.value = color
+                            context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+                                .edit().putString("theme", name).apply()
+                        })
+                        Box(Modifier.size(16.dp).background(color, CircleShape))
+                        Spacer(Modifier.width(8.dp))
+                        Text(name, color = Color.White)
+                    }
+                }
                 Button(onClick = {
                     busy = true
                     scope.launch {
                         try {
                             api("/v1/me", JSONObject().put("displayName", displayName)
-                                .put("preferredPersona", persona).put("voiceReplies", speakReplies), token, "PATCH")
+                                .put("preferredPersona", persona).put("voiceReplies", speakReplies)
+                                .put("autoMemory", autoMemory).put("deepAnswers", deepAnswers), token, "PATCH")
                             voiceStatus = "Profile saved."
                             showProfile = false
                         } catch (e: Exception) { error = e.message ?: "Profile save failed" }
@@ -726,7 +867,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 Spacer(Modifier.height(14.dp))
                 Text("PRIVACY & TERMS", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text("Your conversations and saved memories are private to your account. " +
-                    "Memory is opt-in, and you can delete memories or your whole account at any time.",
+                    "Auto-memory learns preferences from chat (switch it off above); you can review, " +
+                    "delete memories, or delete your whole account at any time.",
                     color = Muted, fontSize = 12.sp)
                 OutlinedButton(onClick = { showPrivacy = true }, enabled = !busy,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Mint)) {
@@ -742,8 +884,10 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                     "What we store: your email, a hashed password, profile preferences, " +
                                     "conversations you have with SeshBud, memories you explicitly save, and " +
                                     "images you choose to sync to the cloud gallery.\n\n" +
-                                    "What we never do: sell your data, ship AI provider keys in the app, or " +
-                                    "silently extract personal facts into memory.\n\n" +
+                                    "What we never do: sell your data or ship AI provider keys in the app. " +
+                                    "Auto-memory (on unless you switch it off in Profile) saves durable " +
+                                    "preferences from your messages; every saved memory is visible and " +
+                                    "deletable in the Memory screen.\n\n" +
                                     "AI replies are generated by third-party models through our server and may " +
                                     "be wrong. SeshBud is not a medical, legal, or financial professional. " +
                                     "Never drive impaired.\n\n" +
@@ -854,6 +998,86 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         return
     }
 
+    if (showJournal) {
+        LaunchedEffect(token) {
+            try {
+                val arr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
+                strains = (0 until arr.length()).map { val s = arr.getJSONObject(it)
+                    StrainLog(s.optString("id"), s.optString("strain"), s.optString("effects"),
+                        s.optInt("rating", 0), s.optString("notes")) }
+            } catch (e: Exception) { error = e.message ?: "Couldn't load journal" }
+        }
+        Scaffold(containerColor = Night, topBar = {
+            TopAppBar(title = { Text("Strain Journal", color = Color.White) },
+                navigationIcon = { TextButton(onClick = { showJournal = false }) { Text("Back", color = Mint) } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
+        }) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Log what you tried — SeshBud uses your journal when recommending strains.",
+                    color = Muted, fontSize = 12.sp)
+                OutlinedTextField(strainName, { strainName = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Strain name") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Rating", color = Muted)
+                    Spacer(Modifier.width(8.dp))
+                    (1..5).forEach { star ->
+                        TextButton(onClick = { strainRating = star },
+                            contentPadding = PaddingValues(horizontal = 2.dp)) {
+                            Text(if (star <= strainRating) "★" else "☆",
+                                color = if (star <= strainRating) Mint else Muted, fontSize = 22.sp)
+                        }
+                    }
+                }
+                OutlinedTextField(strainEffects, { strainEffects = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Effects (e.g. sleepy, giggly, pain relief)") })
+                OutlinedTextField(strainNotes, { strainNotes = it }, Modifier.fillMaxWidth(),
+                    label = { Text("Notes") })
+                Button(enabled = strainName.isNotBlank() && !busy, onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            api("/v1/strains", JSONObject().put("strain", strainName.trim())
+                                .put("effects", strainEffects.trim()).put("rating", strainRating)
+                                .put("notes", strainNotes.trim()), token)
+                            strainName = ""; strainEffects = ""; strainNotes = ""; strainRating = 5
+                            val arr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
+                            strains = (0 until arr.length()).map { val s = arr.getJSONObject(it)
+                                StrainLog(s.optString("id"), s.optString("strain"), s.optString("effects"),
+                                    s.optInt("rating", 0), s.optString("notes")) }
+                        } catch (e: Exception) { error = e.message ?: "Save failed" }
+                        busy = false
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night)) { Text("Log strain") }
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
+                if (strains.isEmpty()) Text("Nothing logged yet. Your first entry teaches SeshBud your taste.", color = Muted)
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(strains) { log ->
+                        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(log.strain, color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("★".repeat(log.rating) + "☆".repeat(5 - log.rating), color = Mint, fontSize = 13.sp)
+                                    if (log.effects.isNotBlank()) Text(log.effects, color = Muted, fontSize = 12.sp)
+                                    if (log.notes.isNotBlank()) Text(log.notes, color = Muted, fontSize = 12.sp)
+                                }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        try {
+                                            api("/v1/strains/${log.id}", null, token, "DELETE")
+                                            strains = strains.filterNot { it.id == log.id }
+                                        } catch (e: Exception) { error = e.message ?: "Delete failed" }
+                                    }
+                                }) { Text("Delete", color = Color(0xFFFF9C9C)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
     Scaffold(containerColor = Night, bottomBar = {
         Row(Modifier.fillMaxWidth().background(Panel).navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), placeholder = { Text("Talk to your Bud…", color = Muted) },
@@ -908,9 +1132,35 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         if (imagePayload != null) {
                             chatBody.put("imageData", imagePayload).put("imageMime", imageMimePayload)
                         }
-                        val result = api("/v1/chat", chatBody, token)
-                        val replyText = result.optString("reply", "My brain returned an empty snack wrapper. Try again.")
-                        lines = lines + ChatLine(replyText, true)
+                        var replyText: String
+                        var learned = listOf<String>()
+                        if (imagePayload != null) {
+                            val result = api("/v1/chat", chatBody, token)
+                            replyText = result.optString("reply", "My brain returned an empty snack wrapper. Try again.")
+                            lines = lines + ChatLine(replyText, true)
+                        } else {
+                            // Stream tokens into a placeholder bubble live; if the
+                            // stream dies before any text, fall back to /v1/chat.
+                            lines = lines + ChatLine("", true)
+                            val streamed = StringBuilder()
+                            try {
+                                learned = streamChat(chatBody, token) { delta ->
+                                    streamed.append(delta)
+                                    lines = lines.dropLast(1) + ChatLine(streamed.toString(), true)
+                                }
+                                replyText = streamed.toString()
+                                    .ifBlank { "My brain returned an empty snack wrapper. Try again." }
+                            } catch (streamError: Exception) {
+                                if (streamed.isNotEmpty()) throw streamError
+                                val result = api("/v1/chat", chatBody, token)
+                                replyText = result.optString("reply", "My brain returned an empty snack wrapper. Try again.")
+                                val arr = result.optJSONArray("learned") ?: JSONArray()
+                                learned = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                            }
+                            val note = if (learned.isNotEmpty())
+                                "🧠 Remembered: " + learned.joinToString("; ") else ""
+                            lines = lines.dropLast(1) + ChatLine(replyText, true, note = note)
+                        }
                         if (speakReplies) {
                             val rate = when (voiceStyle) { "Bright" -> 1.04f; "Slow" -> 0.82f; else -> 0.94f }
                             val pitch = when (voiceStyle) { "Bright" -> 1.12f; "Slow" -> 0.92f; else -> 0.98f }
@@ -927,7 +1177,18 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.logo), contentDescription = "SeshBud logo", modifier = Modifier.size(48.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                val mascotTransition = rememberInfiniteTransition(label = "mascot")
+                val mascotScale by mascotTransition.animateFloat(
+                    initialValue = 1f,
+                    targetValue = if (busy || listening) 1.14f else 1.035f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(if (busy || listening) 420 else 1600),
+                        repeatMode = RepeatMode.Reverse
+                    ), label = "mascotScale"
+                )
+                Image(painterResource(R.drawable.logo), contentDescription = "SeshBud logo",
+                    modifier = Modifier.size(48.dp).graphicsLayer(scaleX = mascotScale, scaleY = mascotScale).clip(CircleShape),
+                    contentScale = ContentScale.Crop)
                 Spacer(Modifier.width(10.dp))
                 Column { Text("SeshBud AI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold); Text("YOUR POCKET-SIZED AI SIDEKICK", color = Mint, fontSize = 9.sp, letterSpacing = 1.sp) }
                 Spacer(Modifier.weight(1f))
@@ -942,6 +1203,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 TextButton(onClick = { showProfile = true }) { Text("Profile", color = Mint, maxLines = 1) }
                 TextButton(onClick = { showHistory = true }) { Text("History", color = Mint, maxLines = 1) }
                 TextButton(onClick = { showMemories = true }) { Text("Memory", color = Mint, maxLines = 1) }
+                TextButton(onClick = { showJournal = true }) { Text("Journal", color = Mint, maxLines = 1) }
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -981,11 +1243,56 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             if (attachedImageBase64 != null) Text("📷 Image attached. Add a question or tap Send.", color = Mint, fontSize = 10.sp)
             if (voiceStatus.isNotBlank()) Text(voiceStatus, color = Mint, fontSize = 10.sp)
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C), fontSize = 11.sp)
+            val clipboard = LocalClipboardManager.current
+            var dotCount by remember { mutableStateOf(1) }
+            LaunchedEffect(busy) {
+                while (busy) { kotlinx.coroutines.delay(380); dotCount = dotCount % 3 + 1 }
+            }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
                 items(lines) { line ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (line.fromBud) Arrangement.Start else Arrangement.End) {
-                        Surface(color = if (line.fromBud) Panel else Color(0xFF294635), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(0.88f).widthIn(max = 560.dp)) {
-                            Text(cleanMarkdown(line.text), Modifier.padding(14.dp), color = Color(0xFFEAF4ED), fontSize = 14.sp, lineHeight = 20.sp)
+                    if (line.text.isNotBlank()) {
+                        Column(Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (line.fromBud) Alignment.Start else Alignment.End) {
+                            Surface(color = if (line.fromBud) Panel else Mint.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.fillMaxWidth(0.88f).widthIn(max = 560.dp)) {
+                                Text(richText(line.text), Modifier.padding(14.dp),
+                                    color = Color(0xFFEAF4ED), fontSize = 14.sp, lineHeight = 20.sp)
+                            }
+                            if (line.note.isNotBlank()) {
+                                Text(line.note, color = Mint, fontSize = 11.sp,
+                                    modifier = Modifier.padding(start = 6.dp, top = 3.dp))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(line.time, color = Muted, fontSize = 10.sp,
+                                    modifier = Modifier.padding(horizontal = 6.dp))
+                                if (line.fromBud) {
+                                    TextButton(onClick = {
+                                        clipboard.setText(AnnotatedString(cleanMarkdown(line.text)))
+                                        voiceStatus = "Copied."
+                                    }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text("Copy", color = Muted, fontSize = 10.sp)
+                                    }
+                                    TextButton(onClick = {
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, cleanMarkdown(line.text))
+                                        }
+                                        context.startActivity(Intent.createChooser(share, "Share SeshBud's reply"))
+                                    }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text("Share", color = Muted, fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (busy && (lines.lastOrNull()?.let { !it.fromBud || it.text.isBlank() } == true)) {
+                    item {
+                        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
+                            Text("SeshBud is thinking" + ".".repeat(dotCount),
+                                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                color = Muted, fontSize = 13.sp)
                         }
                     }
                 }
