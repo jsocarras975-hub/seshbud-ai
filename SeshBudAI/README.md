@@ -58,6 +58,7 @@ Then sync Gradle and run the Android app configuration.
 - `DELETE /v1/me` with `{ "password": "..." }` to permanently delete the account
 - `GET /v1/conversations?q=search-term`
 - `POST /v1/conversations`
+- `PATCH /v1/conversations/:id` with `{ "title": "..." }` — rename a conversation
 - `GET /v1/conversations/:id/messages`
 - `DELETE /v1/conversations/:id`
 - `GET /v1/memories`, `POST /v1/memories`
@@ -78,7 +79,7 @@ Then sync Gradle and run the Android app configuration.
 
 ## SeshBud Web
 
-A single-file companion web client lives in `web/index.html` with security headers configured in `web/vercel.json`. It targets the deployed HTTPS API (`https://seshbud-api.vercel.app`) and supports chat, streaming, stash, journal, sweet-spot insights, gallery, image studio, label scan, offline dose queueing, and account management.
+An installable single-file PWA companion web client lives in `web/` (`index.html`, `manifest.webmanifest`, `sw.js`, `icon.svg`) with security headers and CSP configured in `web/vercel.json`. It targets the deployed HTTPS API (`https://seshbud-api.vercel.app`) and supports streaming chat with Stop/Copy controls, history search & rename, keyboard shortcuts (`Escape`, `Ctrl/Cmd+K`), stash, journal, sweet-spot insights, gallery, image studio, label scan, offline dose queueing, and account management.
 
 ## Privacy and release checklist
 
@@ -133,7 +134,7 @@ Run `npm run db:init` to create the `object_deletion_queue` table. Account delet
 
 The repository root includes `.github/workflows/ci.yml` (GitHub only discovers workflows at the repo root; the app sources live in `SeshBudAI/`). GitHub Actions runs three jobs:
 1. **Backend:** Node 22, `npm ci` from the committed `backend/package-lock.json`, TypeScript build, unit tests, idempotent `npm run db:init` (run twice), and integration tests against PostgreSQL 16.
-2. **Web:** validates `SeshBudAI/web/vercel.json` with `jq` and syntax-checks all inline `<script>` blocks in `SeshBudAI/web/index.html` using Node.
+2. **Web:** validates `SeshBudAI/web/vercel.json` and `SeshBudAI/web/manifest.webmanifest` with `jq`, checks `SeshBudAI/web/sw.js` with `node --check`, and syntax-checks all inline `<script>` blocks in `SeshBudAI/web/index.html` using Node.
 3. **Android:** Java 17 / Android SDK 35, runs `./gradlew :android:app:testDebugUnitTest :android:app:lintDebug :android:app:assembleRelease --no-daemon` using the committed Gradle wrapper. Signing keystore secrets are decoded only on `push` events and deleted in an `if: always()` step. A successful Android job publishes the release APK as the `seshbud-ai-release-apk` workflow artifact (kept 14 days).
 
 Set a repository variable `SESHBUD_API_BASE_URL` to your deployed HTTPS API URL so CI-built APKs can actually sign in and chat; without it, CI warns and builds with the placeholder URL from `gradle.properties`.

@@ -1,6 +1,13 @@
 # Changelog
 
-## 2.1.0 — Audit wave 1 hardening (Android versionCode 24, backend/web 2.1.0)
+## 2.1.0 — Audit waves 1 & 2 hardening (Android versionCode 24, backend/web 2.1.0)
+- Wave 2: backend @fastify/jwt v10 + zod v4, PATCH /v1/conversations/:id
+  rename (Android + Web), X-Request-Id header, insights unit tests; Web
+  installable PWA (manifest, service worker, emerald/gold icon, CSP
+  worker/manifest-src), streaming Stop + Copy reply, debounced history
+  search, Escape/Ctrl+K shortcuts; Android ClickableText -> Material 3
+  LinkAnnotation, API 26-30 full_backup_content.xml, off-main daily-art
+  save; PRIVACY/TERMS refreshed for web/PWA.
 - Wave 1 hardening across Android, backend, web and CI: discreet mode now
   swaps launcher aliases (MainActivity itself is never disabled and is
   force-reconciled on launch for pre-wave discreet upgraders), PBKDF2 PIN

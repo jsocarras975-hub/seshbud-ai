@@ -82,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.Context
@@ -1838,8 +1839,21 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         sendChatMessage(prompt)
                     },
                     onArtGenerated = { bitmap, note ->
-                        saveImageToGallery(bitmap)
-                        voiceStatus = note
+                        scope.launch {
+                            try {
+                                val files = withContext(Dispatchers.IO) {
+                                    val directory = File(context.filesDir, "seshbud_gallery").apply { mkdirs() }
+                                    val file = File(directory, "seshbud_${System.currentTimeMillis()}.jpg")
+                                    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                                    directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg","jpeg","png") }
+                                        ?.sortedByDescending { it.lastModified() }?.map { GalleryImage(it.name, it) } ?: emptyList()
+                                }
+                                galleryImages = files
+                                voiceStatus = note
+                            } catch (e: Exception) {
+                                error = e.message ?: "Couldn't save image"
+                            }
+                        }
                     },
                     onStatus = { voiceStatus = it }
                 )
@@ -3512,10 +3526,48 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             } catch (e: Exception) { error = e.message ?: "Couldn't load conversations" }
         }
         var drawerIn by remember { mutableStateOf(false) }
+        var renamingConv by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var renameDraft by remember { mutableStateOf("") }
         LaunchedEffect(Unit) { drawerIn = true }
         val drawerOffset by animateDpAsState(
             targetValue = if (drawerIn) 0.dp else (-340).dp,
             animationSpec = tween(280), label = "drawerOffset")
+        if (renamingConv != null) {
+            val target = renamingConv!!
+            AlertDialog(
+                onDismissRequest = { renamingConv = null },
+                title = { Text("Rename conversation") },
+                text = {
+                    OutlinedTextField(
+                        value = renameDraft,
+                        onValueChange = { if (it.length <= 120) renameDraft = it },
+                        singleLine = true,
+                        label = { Text("Title") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                confirmButton = {
+                    TextButton(enabled = renameDraft.trim().isNotEmpty() && !busy, onClick = {
+                        val nextTitle = renameDraft.trim()
+                        renamingConv = null
+                        scope.launch {
+                            try {
+                                api("/v1/conversations/${target.first}",
+                                    JSONObject().put("title", nextTitle), token, "PATCH")
+                                conversations = conversations.map {
+                                    if (it.first == target.first) it.first to nextTitle else it
+                                }
+                            } catch (e: Exception) {
+                                error = e.message ?: "Rename failed"
+                            }
+                        }
+                    }) { Text("Save", color = Mint) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renamingConv = null }) { Text("Cancel") }
+                }
+            )
+        }
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f))
                 .clickable { showHistory = false })
@@ -3525,7 +3577,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 border = BorderStroke(1.dp, GlassBorder),
                 modifier = Modifier.fillMaxHeight().fillMaxWidth(0.86f)
                     .widthIn(max = 340.dp)
-                    .offset(x = drawerOffset)
+                    .offset { IntOffset(drawerOffset.roundToPx(), 0) }
             ) {
                 Column(Modifier.fillMaxSize().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3585,6 +3637,12 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                     Text(item.second, color = ConceptText,
                                         modifier = Modifier.weight(1f), maxLines = 2,
                                         fontSize = (13f * settings.textScale).sp)
+                                    TextButton(onClick = {
+                                        renameDraft = item.second
+                                        renamingConv = item
+                                    }) {
+                                        Text("✎", color = Mint, fontSize = 13.sp)
+                                    }
                                     TextButton(onClick = {
                                         scope.launch {
                                             try {

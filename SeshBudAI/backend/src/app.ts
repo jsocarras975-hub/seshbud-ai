@@ -70,6 +70,7 @@ app.addHook('onSend', async (request, reply, payload) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('X-Frame-Options', 'DENY');
   reply.header('Referrer-Policy', 'no-referrer');
+  reply.header('X-Request-Id', request.id);
   if (request.url.startsWith('/v1/')) {
     reply.header('Cache-Control', 'no-store');
   }
@@ -557,6 +558,19 @@ app.post('/v1/conversations', async (request, reply) => {
   const result = await pool.query('INSERT INTO conversations(user_id,title) VALUES($1,$2) RETURNING id,title,created_at,updated_at',
     [request.authUser.sub, parsed.data.title]);
   return reply.code(201).send({ conversation: result.rows[0] });
+});
+
+app.patch('/v1/conversations/:id', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  const body = z.object({ title: z.string().trim().min(1).max(120) }).strict().safeParse(request.body ?? {});
+  if (!params.success) return reply.code(400).send({ error: 'Invalid conversation ID' });
+  if (!body.success) return reply.code(400).send({ error: 'Invalid conversation title' });
+  const result = await pool.query(
+    'UPDATE conversations SET title=$1, updated_at=NOW() WHERE id=$2 AND user_id=$3 RETURNING id,title,created_at,updated_at',
+    [body.data.title, params.data.id, request.authUser.sub]
+  );
+  if (!result.rowCount) return reply.code(404).send({ error: 'Conversation not found' });
+  return { conversation: result.rows[0] };
 });
 
 app.get('/v1/conversations/:id/messages', async (request, reply) => {
@@ -1722,7 +1736,7 @@ app.post('/v1/actions/propose', async (request, reply) => {
 app.post('/v1/actions/execute', async (request, reply) => {
   const envelope = z.object({
     type: z.enum(['log_dose','start_sesh','end_sesh','adjust_stash','checkin','add_journal','add_memory']),
-    payload: z.record(z.unknown()).default({})
+    payload: z.record(z.string(), z.unknown()).default({})
   }).safeParse(request.body ?? {});
   if (!envelope.success) return reply.code(400).send({ error: 'Unknown action type' });
   if (!(await allowRateDb(`actions-execute:${request.authUser.sub}`, 120, 60 * 60_000))) return tooMany(reply, 'actions');

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -28,7 +27,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -256,7 +258,11 @@ internal fun SegmentedRow(
 
 // --- Markdown rendering ----------------------------------------------------
 /** Inline **bold**, *italic*, `code`, [text](url) -> AnnotatedString. */
-private fun inlineMarkdown(raw: String, accent: Color): AnnotatedString =
+private fun inlineMarkdown(
+    raw: String,
+    accent: Color,
+    onUrl: (String) -> Unit
+): AnnotatedString =
     buildAnnotatedString {
         var rest = raw
         while (rest.isNotEmpty()) {
@@ -281,7 +287,7 @@ private fun inlineMarkdown(raw: String, accent: Color): AnnotatedString =
                     val end = rest.indexOf("**", 2)
                     if (end < 0) { append(rest.replace("**", "")); break }
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                        append(inlineMarkdown(rest.substring(2, end), accent))
+                        append(inlineMarkdown(rest.substring(2, end), accent, onUrl))
                     }
                     rest = rest.substring(end + 2)
                 }
@@ -301,10 +307,17 @@ private fun inlineMarkdown(raw: String, accent: Color): AnnotatedString =
                     else {
                         val label = rest.substring(1, close)
                         val url = rest.substring(close + 2, endParen)
-                        pushStringAnnotation("URL", url)
-                        withStyle(SpanStyle(color = accent,
-                            textDecoration = TextDecoration.Underline)) { append(label) }
-                        pop()
+                        val link = LinkAnnotation.Url(
+                            url = url,
+                            styles = TextLinkStyles(
+                                SpanStyle(
+                                    color = accent,
+                                    textDecoration = TextDecoration.Underline
+                                )
+                            ),
+                            linkInteractionListener = { onUrl(url) }
+                        )
+                        withLink(link) { append(label) }
                         rest = rest.substring(endParen + 1)
                     }
                 }
@@ -312,7 +325,7 @@ private fun inlineMarkdown(raw: String, accent: Color): AnnotatedString =
                     val end = rest.indexOf('*', 1)
                     if (end < 0) { append(rest.replace("*", "")); break }
                     withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                        append(inlineMarkdown(rest.substring(1, end), accent))
+                        append(inlineMarkdown(rest.substring(1, end), accent, onUrl))
                     }
                     rest = rest.substring(end + 1)
                 }
@@ -407,18 +420,16 @@ private fun MarkdownLine(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val annotated = remember(text, accent) { inlineMarkdown(text, accent) }
-    ClickableText(
+    val annotated = remember(text, accent) {
+        inlineMarkdown(text, accent) { url -> openUrl(context, url) }
+    }
+    Text(
         modifier = modifier,
         text = annotated,
         style = TextStyle(color = color, fontSize = fontSizeSp.sp,
             lineHeight = (fontSizeSp * 1.45f).sp,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal),
-        onClick = { offset ->
-            annotated.getStringAnnotations("URL", offset, offset)
-                .firstOrNull()?.let { openUrl(context, it.item) }
-        }
+            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal)
     )
 }
 

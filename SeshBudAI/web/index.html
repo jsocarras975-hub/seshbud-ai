@@ -9,7 +9,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%BF%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<link rel="manifest" href="./manifest.webmanifest">
 <style>
 :root{--h:140;--bg:#0b0f0c;--panel:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--text:#eef5ef;--mute:#9fb0a3;--a:hsl(var(--h) 80% 60%);--a2:hsl(42 85% 62%);--gold:#f5c542;--danger:#ff7a7a;--on-accent:#06100a}
 :root[data-theme="light"]{--bg:#f1f6f1;--panel:rgba(0,0,0,.05);--line:rgba(0,0,0,.14);--text:#122017;--mute:#4f6355;--a:hsl(var(--h) 70% 34%);--a2:hsl(38 70% 40%);--gold:#9a6700;--on-accent:#f6fbf7}
@@ -55,6 +56,9 @@ main{display:flex;flex-direction:column;min-height:0;position:relative}
 .msg.me{align-self:flex-end;background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent);font-weight:500;border-top-right-radius:4px}
 .msg .meta{display:block;margin-top:6px;font-size:11px;opacity:.65}
 .msg img{max-width:100%;border-radius:12px;display:block;margin-top:8px}
+.msg-tools{display:flex;justify-content:flex-end;margin-top:6px}
+.msg-copy{border:1px solid var(--line);background:transparent;color:var(--mute);font:inherit;font-size:11px;padding:3px 9px;border-radius:999px;cursor:pointer;transition:.15s}
+.msg-copy:hover,.msg-copy:focus-visible{color:var(--a);border-color:var(--a);outline:none}
 @keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}}
 .typing{display:flex;gap:4px;padding:4px 2px}.typing i{width:7px;height:7px;border-radius:50%;background:var(--a);animation:b 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
 @keyframes b{40%{transform:translateY(-6px)}}
@@ -500,6 +504,7 @@ a{color:var(--a)}
           <button class="btn small grow" id="histNew">＋ New chat</button>
           <button class="btn small ghost" id="histRefresh">Refresh</button>
         </div>
+        <input id="histSearch" type="search" maxlength="100" placeholder="Search chats and messages…" aria-label="Search conversations">
         <div class="sub" id="histState">Your conversations, synced with the app.</div>
         <div class="list" id="histList"></div>
       </div>
@@ -703,12 +708,34 @@ function cacheChat() {
   try {
     const msgs = [...chatEl.querySelectorAll(".msg")].slice(-40).map(d => {
       const clone = d.cloneNode(true);
-      clone.querySelectorAll(".actionbar,.meta,.typing").forEach(n => n.remove());
+      clone.querySelectorAll(".actionbar,.meta,.typing,.msg-tools").forEach(n => n.remove());
       return { role: d.classList.contains("me") ? "user" : "assistant", content: clone.innerText.trim() };
     }).filter(m => m.content && !m.content.startsWith("📴 Offline"));
     if (msgs.length) store.set("cacheChat_" + (conversationId || "local"), msgs);
     store.set("cacheLastChat", msgs);
   } catch {}
+}
+function attachCopyBtn(bubble, rawText) {
+  if (!bubble || !rawText) return;
+  const old = bubble.querySelector(".msg-tools");
+  if (old) old.remove();
+  const tools = document.createElement("div");
+  tools.className = "msg-tools";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "msg-copy";
+  btn.textContent = "Copy";
+  btn.setAttribute("aria-label", "Copy reply");
+  btn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(rawText);
+      btn.textContent = "Copied";
+      toast("Copied to clipboard");
+      setTimeout(() => { btn.textContent = "Copy"; }, 1400);
+    } catch { toast("Couldn't copy"); }
+  };
+  tools.appendChild(btn);
+  bubble.appendChild(tools);
 }
 function paintNet() {
   const el = $("netState"); if (!el) return;
@@ -722,11 +749,13 @@ addEventListener("online", () => { paintNet(); toast("Back online 🌿"); if (ty
 
 /* ---------- chat rendering ---------- */
 const chatEl = $("chat"), orb = $("orb"), statusEl = $("status");
+let chatAbort = null;
 function scrollChat() { chatEl.scrollTop = chatEl.scrollHeight; }
 function addMsg(text, who, meta) {
   const d = document.createElement("div");
   d.className = "msg " + who;
   d.innerHTML = mdLite(text) + (meta ? '<span class="meta">' + esc(meta) + "</span>" : "");
+  if (who === "bot" && text) attachCopyBtn(d, text);
   chatEl.appendChild(d); scrollChat();
   if (text) cacheChat();
   return d;
@@ -745,13 +774,15 @@ async function sendChat(text) {
   text = (text || "").trim();
   if (!text || sending) return;
   if (!token) { showAuth(); return; }
-  sending = true; $("go").disabled = true;
+  sending = true;
+  chatAbort = new AbortController();
+  $("go").disabled = false; $("go").textContent = "Stop";
   addMsg(text, "me");
   $("in").value = ""; autoGrow();
   orb.classList.add("think"); setStatus("thinking…");
   const bubble = addMsg("", "bot");
   bubble.innerHTML = '<div class="typing" aria-label="SeshBud is typing"><i></i><i></i><i></i></div>';
-  let answer = "", learned = [], actions = [];
+  let answer = "", learned = [], actions = [], aborted = false;
   try {
     await ensureConversation();
     const payload = { messages: [{ role: "user", content: text }], persona: vibe().persona, conversationId };
@@ -759,7 +790,8 @@ async function sendChat(text) {
       const res = await fetch(API + "/v1/chat/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: chatAbort.signal
       });
       if (res.status === 401) { signOut(true); throw new Error("Session expired. Sign in again."); }
       if (!res.ok || !res.body) {
@@ -786,23 +818,35 @@ async function sendChat(text) {
       }
       if (!answer) throw new Error("Empty stream");
     } catch (streamErr) {
-      if (answer) throw streamErr;
-      const data = await api("/v1/chat", { body: payload });
-      answer = data.reply || ""; learned = data.learned || []; actions = Array.isArray(data.actions) ? data.actions : [];
+      if (streamErr && streamErr.name === "AbortError") {
+        aborted = true;
+      } else if (answer) {
+        throw streamErr;
+      } else {
+        const data = await api("/v1/chat", { body: payload });
+        answer = data.reply || ""; learned = data.learned || []; actions = Array.isArray(data.actions) ? data.actions : [];
+      }
     }
-    bubble.innerHTML = mdLite(answer || "…");
-    if (learned.length) {
+    const finalText = answer || (aborted ? "Stopped." : "…");
+    bubble.innerHTML = mdLite(finalText);
+    if (aborted) {
+      const note = document.createElement("span");
+      note.className = "meta"; note.textContent = "⏹ Stopped";
+      bubble.appendChild(note);
+    } else if (learned.length) {
       const note = document.createElement("span");
       note.className = "meta"; note.textContent = "🧠 Remembered: " + learned.join(" · ");
       bubble.appendChild(note);
     }
+    if (answer) attachCopyBtn(bubble, answer);
     cacheChat();
-    if (actions.length) renderActionChips(bubble, actions);
-    speak(answer);
+    if (!aborted && actions.length) renderActionChips(bubble, actions);
+    if (!aborted) speak(answer);
   } catch (err) {
     bubble.innerHTML = mdLite("Hit a snag: " + err.message + " Try again in a sec. 🌿");
   } finally {
-    sending = false; $("go").disabled = false;
+    chatAbort = null;
+    sending = false; $("go").disabled = false; $("go").textContent = "Send";
     orb.classList.remove("think"); setStatus(vibe().n.toLowerCase() + " vibes");
     scrollChat();
   }
@@ -1055,7 +1099,10 @@ $("in").addEventListener("input", () => {
 $("in").addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat($("in").value); }
 });
-$("go").onclick = () => sendChat($("in").value);
+$("go").onclick = () => {
+  if (sending && chatAbort) { chatAbort.abort(); return; }
+  sendChat($("in").value);
+};
 $("newChat").onclick = () => {
   conversationId = null; store.del("conversationId");
   chatEl.innerHTML = "";
@@ -2357,15 +2404,19 @@ $("delAccount").onclick = async () => {
 };
 
 /* ---------- history switcher ---------- */
-async function refreshHistory() {
+let histSearchTimer = null;
+async function refreshHistory(qOverride) {
   if (!token) return;
+  const searchEl = $("histSearch");
+  const q = (typeof qOverride === "string" ? qOverride : (searchEl ? searchEl.value : "")).trim();
   try {
-    const data = await api("/v1/conversations");
+    const path = q ? "/v1/conversations?q=" + encodeURIComponent(q) : "/v1/conversations";
+    const data = await api(path);
     const convs = data.conversations || [];
-    store.set("cacheConversations", convs);
+    if (!q) store.set("cacheConversations", convs);
     const list = $("histList");
-    list.innerHTML = convs.length ? "" : '<div class="sub">No conversations yet — say hi to SeshBud.</div>';
-    $("histState").textContent = convs.length + " conversation" + (convs.length === 1 ? "" : "s") + ", newest first.";
+    list.innerHTML = convs.length ? "" : '<div class="sub">' + (q ? "No matching conversations." : "No conversations yet — say hi to SeshBud.") + "</div>";
+    $("histState").textContent = convs.length + " conversation" + (convs.length === 1 ? "" : "s") + (q ? ' matching "' + q + '".' : ", newest first.");
     convs.forEach(c => {
       const row = document.createElement("div");
       row.className = "item" + (c.id === conversationId ? " active" : "");
@@ -2374,6 +2425,18 @@ async function refreshHistory() {
       open.innerHTML = '<div class="t">' + esc(c.title || "Conversation") + '</div><div class="s">' +
         esc(new Date(c.updated_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + "</div>";
       open.onclick = () => openConversation(c.id);
+      const ren = document.createElement("button");
+      ren.className = "ib"; ren.textContent = "✎"; ren.setAttribute("aria-label", "Rename conversation");
+      ren.onclick = async () => {
+        const next = prompt("Rename conversation", c.title || "");
+        if (next == null) return;
+        const title = next.trim();
+        if (!title || title.length > 120) { toast("Title must be 1 to 120 characters."); return; }
+        try {
+          await api("/v1/conversations/" + c.id, { method: "PATCH", body: { title } });
+          refreshHistory(); toast("Conversation renamed.");
+        } catch (e) { toast(e.message); }
+      };
       const del = document.createElement("button");
       del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Delete conversation");
       del.onclick = async () => {
@@ -2384,9 +2447,15 @@ async function refreshHistory() {
           refreshHistory(); toast("Conversation deleted.");
         } catch (e) { toast(e.message); }
       };
-      row.append(open, del); list.appendChild(row);
+      row.append(open, ren, del); list.appendChild(row);
     });
   } catch (err) { $("histState").textContent = err.message; }
+}
+if ($("histSearch")) {
+  $("histSearch").addEventListener("input", () => {
+    clearTimeout(histSearchTimer);
+    histSearchTimer = setTimeout(() => refreshHistory(), 220);
+  });
 }
 async function openConversation(id) {
   try {
@@ -2703,6 +2772,27 @@ $("scanToJournal").onclick = async () => {
     refreshJournal();
   } catch (err) { toast(err.message); }
 };
+
+/* ---------- keyboard shortcuts & PWA ---------- */
+addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    const wd = $("winddown");
+    if (wd && wd.classList.contains("on")) { $("wdCancel")?.click(); return; }
+    if ($("drawer")?.classList.contains("open")) { $("drawer").classList.remove("open"); return; }
+  }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    if (typeof openDrawer === "function") openDrawer("history");
+    else $("drawer")?.classList.add("open");
+    refreshHistory();
+    setTimeout(() => $("histSearch")?.focus(), 40);
+  }
+});
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
 
 /* ---------- go ---------- */
 paintNet();

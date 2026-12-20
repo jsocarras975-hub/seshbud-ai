@@ -79,9 +79,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Validate vercel.json and parse web/index.html scripts
+      - name: Validate vercel.json, manifest, sw.js, and index.html scripts
         run: |
           jq empty SeshBudAI/web/vercel.json
+          jq empty SeshBudAI/web/manifest.webmanifest
+          node --check SeshBudAI/web/sw.js
           node -e '
             const fs = require("node:fs");
             const vm = require("node:vm");
