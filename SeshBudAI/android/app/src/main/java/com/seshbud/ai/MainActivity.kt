@@ -28,6 +28,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -39,6 +41,7 @@ import java.util.Date
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -53,6 +56,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,8 +88,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-private val Night = Color(0xFF101713)
-private val Panel = Color(0xFF19241E)
+private val Night = ConceptBg
+private val Panel = GlassPanel
 private val MintBase = Color(0xFF8BF0B0)
 private val accentState = mutableStateOf(MintBase)
 private val Mint: Color get() = accentState.value
@@ -94,7 +98,7 @@ private val Themes = linkedMapOf(
     "Purple Haze" to Color(0xFFC4A6FF),
     "Sunset" to Color(0xFFFFB27A)
 )
-private val Muted = Color(0xFF9EAEA4)
+private val Muted = ConceptMuted
 private val http = OkHttpClient.Builder().callTimeout(150, TimeUnit.SECONDS).build()
 private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -165,7 +169,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SeshBudTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(background = Night, surface = Panel, primary = Mint,
-        onBackground = Color(0xFFEAF4ED), onSurface = Color(0xFFEAF4ED), secondary = Color(0xFFB9A0FF)), content = content)
+        onBackground = ConceptText, onSurface = ConceptText, secondary = Color(0xFFB9A0FF))) {
+        Box(Modifier.fillMaxSize().background(Night)) {
+            SmokeBackground(Mint)
+            content()
+        }
+    }
 }
 
 private fun nowTime(): String = SimpleDateFormat("HH:mm", Locale.US).format(Date())
@@ -654,9 +663,13 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
 
     if (!ageConfirmed) {
-        Scaffold(containerColor = Night) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad).padding(24.dp), verticalArrangement = Arrangement.Center) {
-                Text("SeshBud AI", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
+        Scaffold(containerColor = Color.Transparent) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(24.dp), verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                BudOrb(150.dp, Mint, active = false, listening = false, onTap = {})
+                Text("vibing", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(14.dp))
+                GradientLogo(Mint, 34)
                 Text("ADULTS ONLY", color = Mint, fontSize = 10.sp, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(28.dp))
                 Text("You must be 21 or older to use SeshBud AI.", color = Color.White,
@@ -688,9 +701,13 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
 
     if (token == null) {
-        Scaffold(containerColor = Night) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad).padding(24.dp), verticalArrangement = Arrangement.Center) {
-                Text("SeshBud AI", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Black)
+        Scaffold(containerColor = Color.Transparent) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad).padding(24.dp), verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                BudOrb(150.dp, Mint, active = busy, listening = false, onTap = {})
+                Text(if (busy) "thinking…" else "vibing", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(14.dp))
+                GradientLogo(Mint, 34)
                 Text("YOUR POCKET-SIZED AI SIDEKICK", color = Mint, fontSize = 10.sp, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(28.dp))
                 Text(if (register) "Create your account" else "Welcome back", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
@@ -783,7 +800,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 galleryStatus = "Cloud vault isn't connected yet — showing device images. Creations still save on this phone."
             }
         }
-        Scaffold(containerColor = Night, topBar = {
+        Scaffold(containerColor = Color.Transparent, topBar = {
             TopAppBar(title = { Text("Your Image Gallery", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showGallery = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -825,7 +842,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 if (galleryImages.isEmpty()) Text("Your gallery is empty. Create an image in Image Studio to get started.", color = Muted)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(galleryImages) { item ->
-                        Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val thumb = item.remoteId?.let { galleryThumbs[it] }
                                     ?: if (item.remoteId == null) BitmapFactory.decodeFile(item.file.absolutePath) else null
@@ -891,7 +908,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
 
     if (showImageStudio) {
-        Scaffold(containerColor = Night, topBar = {
+        Scaffold(containerColor = Color.Transparent, topBar = {
             TopAppBar(title = { Text("SeshBud Image Studio", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showImageStudio = false; selectedGalleryImage = null }) { Text("Back", color = Mint) } },
                 actions = { TextButton(onClick = { showGallery = true; showImageStudio = false }) { Text("Gallery", color = Mint) } },
@@ -989,7 +1006,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
             } catch (e: Exception) { error = e.message ?: "Couldn't load conversations" }
         }
-        Scaffold(containerColor = Night, topBar = {
+        Scaffold(containerColor = Color.Transparent, topBar = {
             TopAppBar(title = { Text("Conversation History", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showHistory = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1005,7 +1022,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(conversations) { item ->
-                        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(item.second, color = Color.White, modifier = Modifier.weight(1f))
                                 TextButton(onClick = {
@@ -1054,7 +1071,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 deepAnswers = user?.optBoolean("deep_answers", deepAnswers) ?: deepAnswers
             } catch (e: Exception) { error = e.message ?: "Couldn't load profile" }
         }
-        Scaffold(containerColor = Night, topBar = {
+        Scaffold(containerColor = Color.Transparent, topBar = {
             TopAppBar(title = { Text("Your Profile", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showProfile = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1234,7 +1251,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 memories = (0 until arr.length()).map { val m = arr.getJSONObject(it); m.optString("id") to m.optString("content") }
             } catch (e: Exception) { error = e.message ?: "Couldn't load memories" }
         }
-        Scaffold(containerColor = Night, topBar = {
+        Scaffold(containerColor = Color.Transparent, topBar = {
             TopAppBar(title = { Text("Your Bud's Memory", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showMemories = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1263,7 +1280,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }) { Text("Delete all memories", color = Color(0xFFFF9C9C)) }
                 if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(memories) { memory -> Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    items(memories) { memory -> Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(memory.second, Modifier.weight(1f), color = Color.White)
                             TextButton(onClick = {
@@ -1291,7 +1308,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         s.optInt("rating", 0), s.optString("notes")) }
             } catch (e: Exception) { error = e.message ?: "Couldn't load journal" }
         }
-        Scaffold(containerColor = Night, topBar = {
+        Scaffold(containerColor = Color.Transparent, topBar = {
             TopAppBar(title = { Text("Strain Journal", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showJournal = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1336,7 +1353,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 if (strains.isEmpty()) Text("Nothing logged yet. Your first entry teaches SeshBud your taste.", color = Muted)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(strains) { log ->
-                        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -1371,7 +1388,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 kotlinx.coroutines.delay(1000)
             }
         }
-        Scaffold(containerColor = Night, topBar = {
+        Scaffold(containerColor = Color.Transparent, topBar = {
             TopAppBar(title = { Text("Sesh Companion", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showSesh = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1383,7 +1400,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             ) {
                 Text("SESSION + DOSE + CHECK-IN", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 // Streak / T-break card
-                Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp)) {
                         val days = daysSinceDose
                         Text(when {
@@ -1407,7 +1424,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 if (running != null) {
                     val elapsedSec = maxOf(0, (nowMs - running.startedAtMs) / 1000)
                     val elapsed = "%d:%02d:%02d".format(elapsedSec / 3600, (elapsedSec % 3600) / 60, elapsedSec % 60)
-                    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("🔥 Sesh in progress", color = Mint, fontWeight = FontWeight.Bold)
                             Text(elapsed, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Black)
@@ -1523,7 +1540,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 if (dosesToday.isNotEmpty()) {
                     Text("Today's doses", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     dosesToday.forEach { dose ->
-                        Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text("${dose.time} · ${dose.method}" +
@@ -1586,10 +1603,64 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         return
     }
 
-    Scaffold(containerColor = Night, bottomBar = {
-        Row(Modifier.fillMaxWidth().background(Panel).navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    fun toggleVoice() {
+        if (continuousVoice || listening) {
+            continuousVoice = false
+            listening = false
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+            speechRecognizer = null
+            voiceStatus = "Voice capture stopped."
+        } else {
+            continuousVoice = true
+            voiceStatus = "Listening… tap the orb again to stop."
+            startListening()
+        }
+    }
+    var headerNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(activeSesh) {
+        while (activeSesh != null) {
+            headerNowMs = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    Scaffold(containerColor = Color.Transparent, bottomBar = {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(GlassPanel)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                "💬 Chat" to {}, "🎨 Create" to { showImageStudio = true },
+                "🖼 Gallery" to { showGallery = true }, "🌿 Sesh" to { showSesh = true },
+                "🌸 Stash" to { showStash = true }, "🧰 Toolkit" to { showToolkit = true },
+                "📓 Journal" to { showJournal = true }, "🧠 Memory" to { showMemories = true },
+                "🕘 History" to { showHistory = true }, "👤 Profile" to { showProfile = true }
+            ).forEach { (label, action) ->
+                val isChat = label.startsWith("💬")
+                Surface(
+                    color = if (isChat) Mint.copy(alpha = 0.25f) else Color.Transparent,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier.combinedClickable(onClick = action, onLongClick = {})
+                ) {
+                    Text(label, color = if (isChat) Mint else ConceptText, fontSize = 12.sp,
+                        fontWeight = if (isChat) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), placeholder = { Text("Talk to your Bud…", color = Muted) },
-                shape = RoundedCornerShape(24.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Mint, unfocusedBorderColor = Color(0xFF34443A)))
+                shape = RoundedCornerShape(999.dp), colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Mint, unfocusedBorderColor = GlassBorder,
+                    focusedContainerColor = GlassPanel, unfocusedContainerColor = GlassPanel,
+                    focusedTextColor = ConceptText, unfocusedTextColor = ConceptText))
             Spacer(Modifier.width(4.dp))
             IconButton(onClick = {
                 if (continuousVoice || listening) {
@@ -1679,60 +1750,52 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     } catch (e: Exception) { error = e.message ?: "Connection failed"; lines = lines + ChatLine("I couldn't reach my brain cloud. Check the API connection and try again.", true) }
                     busy = false
                 }
-            }, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Night), shape = RoundedCornerShape(24.dp), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) { Text("Send", maxLines = 1) }
+            }, colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Night),
+                shape = RoundedCornerShape(999.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                    .background(Brush.linearGradient(listOf(Mint, accentPartner(Mint))))) {
+                Text("Send", maxLines = 1, fontWeight = FontWeight.Bold)
+            }
+        }
         }
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val mascotTransition = rememberInfiniteTransition(label = "mascot")
-                val mascotScale by mascotTransition.animateFloat(
-                    initialValue = 1f,
-                    targetValue = if (busy || listening) 1.14f else 1.035f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(if (busy || listening) 420 else 1600),
-                        repeatMode = RepeatMode.Reverse
-                    ), label = "mascotScale"
-                )
-                Image(painterResource(R.drawable.logo),
-                    contentDescription = "SeshBud logo — tap to talk",
-                    modifier = Modifier.size(48.dp)
-                        .graphicsLayer(scaleX = mascotScale, scaleY = mascotScale)
-                        .clip(CircleShape)
-                        .combinedClickable(onClick = {
-                            // Voice orb: tap the Bud to talk, tap again to stop.
-                            if (continuousVoice || listening) {
-                                continuousVoice = false
-                                listening = false
-                                speechRecognizer?.cancel()
-                                speechRecognizer?.destroy()
-                                speechRecognizer = null
-                                voiceStatus = "Voice capture stopped."
-                            } else {
-                                continuousVoice = true
-                                voiceStatus = "Listening… tap the Bud again to stop."
-                                startListening()
-                            }
-                        }, onLongClick = {}),
-                    contentScale = ContentScale.Crop)
-                Spacer(Modifier.width(10.dp))
-                Column { Text("SeshBud AI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold); Text("YOUR POCKET-SIZED AI SIDEKICK", color = Mint, fontSize = 9.sp, letterSpacing = 1.sp) }
+                GradientLogo(Mint, 22)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { token = null; clearToken() }) { Text("Exit", color = Muted) }
+                SeshClockPill(activeSesh?.startedAtMs, headerNowMs, Mint) { showSesh = true }
+                Spacer(Modifier.width(8.dp))
+                GlassPillButton("🧰", Mint) { showToolkit = true }
+                Spacer(Modifier.width(8.dp))
+                GlassPillButton("◐", Mint) {
+                    val names = Themes.keys.toList()
+                    val next = names[(names.indexOf(themeName) + 1).mod(names.size)]
+                    themeName = next
+                    accentState.value = Themes[next] ?: MintBase
+                    context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+                        .edit().putString("theme", next).putBoolean("vibe_set", false).apply()
+                    voiceStatus = "Theme: $next"
+                }
             }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { showImageStudio = true }) { Text("Create", color = Mint, maxLines = 1) }
-                TextButton(onClick = { showGallery = true }) { Text("Gallery", color = Mint, maxLines = 1) }
-                TextButton(onClick = { showProfile = true }) { Text("Profile", color = Mint, maxLines = 1) }
-                TextButton(onClick = { showHistory = true }) { Text("History", color = Mint, maxLines = 1) }
-                TextButton(onClick = { showMemories = true }) { Text("Memory", color = Mint, maxLines = 1) }
-                TextButton(onClick = { showSesh = true }) { Text("Sesh", color = Mint, maxLines = 1) }
-                TextButton(onClick = { showStash = true }) { Text("Stash", color = Mint, maxLines = 1) }
-                TextButton(onClick = { showToolkit = true }) { Text("Toolkit", color = Mint, maxLines = 1) }
-                TextButton(onClick = { showJournal = true }) { Text("Journal", color = Mint, maxLines = 1) }
+            Spacer(Modifier.height(6.dp))
+            // Hero orb: big on a fresh chat, shrinks as the conversation grows.
+            val orbSize by animateDpAsState(
+                targetValue = if (lines.size <= 2) 150.dp else 72.dp,
+                animationSpec = tween(600), label = "orbSize"
+            )
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                BudOrb(orbSize, Mint, active = busy, listening = listening,
+                    onTap = { toggleVoice() })
+                Text(
+                    when {
+                        listening -> "listening… tap the orb to stop"
+                        busy -> "thinking…"
+                        else -> SeshBudLogic.vibeAt(vibeIdx).name.lowercase() + " vibes"
+                    },
+                    color = Muted, fontSize = 12.sp
+                )
             }
             Spacer(Modifier.height(10.dp))
             Row(
@@ -1742,9 +1805,18 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 SeshBudLogic.vibes.forEachIndexed { index, vibe ->
                     val selected = vibeIdx == index
                     Surface(
-                        color = if (selected) vibeColor(vibe) else Panel,
+                        color = Color.Transparent,
                         shape = RoundedCornerShape(999.dp),
-                        modifier = Modifier.combinedClickable(onClick = {
+                        border = BorderStroke(1.dp,
+                            if (selected) vibeColor(vibe) else GlassBorder),
+                        shadowElevation = if (selected) 10.dp else 0.dp,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (selected) Brush.linearGradient(
+                                    listOf(vibeColor(vibe), accentPartner(vibeColor(vibe))))
+                                else Brush.linearGradient(listOf(GlassPanel, GlassPanel))
+                            )
+                            .combinedClickable(onClick = {
                             if (vibeIdx != index) {
                                 vibeIdx = index
                                 persona = vibe.persona
@@ -1757,7 +1829,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         }, onLongClick = {})
                     ) {
                         Text("${vibe.emoji} ${vibe.name}",
-                            color = if (selected) Night else Color(0xFFEAF4ED),
+                            color = if (selected) Night else ConceptText,
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
@@ -1779,6 +1851,10 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
                 Spacer(Modifier.weight(1f))
                 Text(if (busy) "THINKING…" else "● CONNECTED", color = if (busy) Muted else Mint, fontSize = 9.sp)
+                TextButton(onClick = { token = null; clearToken() },
+                    contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("Exit", color = Muted, fontSize = 10.sp)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("VOICE REPLIES", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
@@ -1802,7 +1878,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             val onsetSesh = activeSesh
             if (onsetSesh != null && onsetDismissedFor != onsetSesh.id &&
                 System.currentTimeMillis() - onsetSesh.startedAtMs > 20 * 60_000) {
-                Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text("🌿 Feeling it yet? You're ${((System.currentTimeMillis() - onsetSesh.startedAtMs) / 60_000)} min into your sesh.",
                             color = Color.White, fontSize = 13.sp)
@@ -1839,7 +1915,9 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             Box {
                             @OptIn(ExperimentalFoundationApi::class)
                             Surface(color = if (line.fromBud) Panel else Mint.copy(alpha = 0.22f),
-                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.dp,
+                                    if (line.fromBud) GlassBorder else Mint.copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(20.dp),
                                 modifier = Modifier.fillMaxWidth(0.88f).widthIn(max = 560.dp)
                                     .combinedClickable(onClick = {}, onLongClick = { menuOpen = true })) {
                                 Text(richText(line.text), Modifier.padding(14.dp),
@@ -1919,7 +1997,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
                 if (busy && (lines.lastOrNull()?.let { !it.fromBud || it.text.isBlank() } == true)) {
                     item {
-                        Surface(color = Panel, shape = RoundedCornerShape(18.dp)) {
+                        Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp)) {
                             Text("SeshBud is thinking" + ".".repeat(dotCount),
                                 Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 color = Muted, fontSize = 13.sp)

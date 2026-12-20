@@ -66,9 +66,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal val WpNight = Color(0xFF101713)
-internal val WpPanel = Color(0xFF19241E)
-internal val WpMuted = Color(0xFF9EAEA4)
+internal val WpNight = ConceptBg
+internal val WpPanel = GlassPanel
+internal val WpMuted = ConceptMuted
 internal val WpGold = Color(0xFFF5C542)
 internal val WpRed = Color(0xFFFF9C9C)
 
@@ -175,7 +175,7 @@ internal fun WpSectionTitle(text: String, accent: Color) {
 
 @Composable
 internal fun WpCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = WpPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = WpPanel, border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
@@ -355,7 +355,7 @@ internal fun StashScreen(
     }
     LaunchedEffect(token) { refresh() }
 
-    Scaffold(containerColor = WpNight, topBar = {
+    Scaffold(containerColor = Color.Transparent, topBar = {
         TopAppBar(title = { Text("Stash Tracker 🌿", color = Color.White) },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back", color = accent) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = WpNight))
@@ -369,7 +369,7 @@ internal fun StashScreen(
                 color = WpMuted, fontSize = 12.sp)
             if (items.isEmpty()) Text("Stash is empty. Add what you have on hand.", color = WpMuted)
             items.forEach { item ->
-                Surface(color = WpPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(color = WpPanel, border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -688,7 +688,7 @@ internal fun ToolkitScreen(
         else (1f - windLeftMs.toFloat() / (windMinutes * 60_000f)).coerceIn(0f, 1f)
 
     Box(Modifier.fillMaxSize()) {
-        Scaffold(containerColor = WpNight, topBar = {
+        Scaffold(containerColor = Color.Transparent, topBar = {
             TopAppBar(title = { Text("Toolkit 🧰", color = Color.White) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("Back", color = accent) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = WpNight))

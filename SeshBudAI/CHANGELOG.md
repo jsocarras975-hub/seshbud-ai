@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.0 — Android: concept UI rebuild (versionCode 16)
+- Native UI rebuilt to match Juan's concept / SeshBud Web look: drifting
+  smoke background behind every screen, big glowing Bud orb hero on chat
+  (breathing, expanding rings, faster pulse while thinking/listening,
+  tap to talk, shrinks as the conversation grows), gradient logo,
+  sesh clock pill + toolkit + theme toggle in the header, glass vibe
+  pills with gradient selected state and animated hue shift, glass
+  panels/bubbles/composer, floating glass bottom nav, orb hero on the
+  age gate and sign-in screens. Palette green/purple/gold, no blue.
+  All 1.7.0 functionality kept; backend unchanged.
+
 ## 1.7.0 — Android: SeshBud Web, native (versionCode 15)
 - Ported the SeshBud Web experience into the native app: vibe picker
   (Chill/Creative/Munchies/Sleepy/Social) with hue-shift accent theming,
