@@ -122,7 +122,7 @@ internal fun accentPartner(accent: Color): Color = when {
 }
 
 /**
- * Real smoke (1.9.0): thin wispy trails rising and curling like someone
+ * Real smoke (2.0.0, realer: white-core lit wisps, 6-octave fbm, laminar->turbulent, exhale puffs + rings): thin wispy trails rising and curling like someone
  * smoking in a dark room — NOT fog blobs. API 33+: AGSL RuntimeShader with
  * domain-warped fbm; narrow gaussian plume columns whose centers sway and
  * warp more with height, widen + erode + dissipate as they rise, 3 depth
@@ -155,7 +155,7 @@ float vnoise(float2 p) {
 float fbm(float2 p) {
     float v = 0.0;
     float a = 0.55;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 6; i++) {
         v += a * vnoise(p);
         p = float2(p.x * 1.6 - p.y * 1.2, p.x * 1.2 + p.y * 1.6) + float2(3.7, 9.2);
         a *= 0.5;
@@ -176,8 +176,8 @@ float plumeLayer(float2 uv, float seed, float speed, float scale, float baseWidt
         float baseX = fract(seed * 0.37 + fi * 0.381966);
         float sway = sin(h * 5.2 - iTime * (0.35 + speed) + seed * 9.0 + fi * 2.4)
             * 0.045 * h;
-        float cx = baseX + sway + (warp - 0.5) * 0.34 * h;
-        float width = baseWidth * (0.55 + h * 1.9);   // thins out / spreads
+        float cx = baseX + sway + (warp - 0.5) * (0.05 + 0.55 * h * h) + (detail - 0.5) * 0.22 * h * h;
+        float width = baseWidth * (0.42 + h * 2.3);   // laminar thread low, spreads high
         float d = (uv.x - cx) / width;
         float column = exp(-d * d * 2.6);
         density += column;
@@ -200,6 +200,22 @@ half4 main(float2 fragCoord) {
     // Whisper of ambient haze so the room itself feels smoky (very low).
     float haze = fbm(float2(auv.x * 2.2, (1.0 - uv.y) * 2.0 - iTime * 0.03));
     d += haze * haze * 0.10 * (1.0 - uv.y * 0.6);
+    // Exhale puffs: periodic soft clouds drifting from orb/blunt height
+    // (upper-centre) sideways and up, breaking into the trail field.
+    float puffCycle = fract(iTime * 0.055);
+    float2 puffC = float2(0.60 + puffCycle * 0.22, 0.30 - puffCycle * 0.20);
+    float2 pd = (uv - puffC) * float2(aspect, 1.35);
+    float puffN = fbm(auv * 5.0 + float2(-iTime * 0.05, iTime * 0.08));
+    float puff = exp(-dot(pd, pd) * (14.0 - puffCycle * 8.0))
+        * smoothstep(0.35, 0.85, puffN) * sin(puffCycle * 3.14159);
+    d += puff * 0.55 * quality;
+    // Occasional smoke ring expanding from the same source, very faint.
+    float ringCycle = fract(iTime * 0.028 + 0.4);
+    float ringR = 0.035 + ringCycle * 0.16;
+    float ringD = abs(length((uv - float2(0.62, 0.28)) * float2(aspect, 1.25)) - ringR);
+    float ring = exp(-ringD * ringD * 2600.0) * (1.0 - ringCycle)
+        * smoothstep(0.4, 0.9, puffN) * quality;
+    d += ring * 0.35;
     float alpha = clamp(d, 0.0, 1.0) * intensity;
     // Artwork match: purple haze + bud-green mist are always in the mix,
     // whatever the vibe accent is; the vibe tint rides on top.
@@ -209,6 +225,12 @@ half4 main(float2 fragCoord) {
     float3 lightBase = mix(float3(0.40, 0.60, 0.46), purpleHaze * 0.72, uv.x * 0.45);
     float3 lightSmoke = mix(lightBase, mix(tintA, tintB, uv.x), 0.22);
     float3 col = mix(darkSmoke, lightSmoke, lightMode);
+    // Lit-smoke look: near-white core where density is high, green/purple
+    // tint surviving at the wispy edges, plus a soft scattering glow.
+    float core = smoothstep(0.45, 1.05, d);
+    col = mix(col, float3(0.97, 0.99, 0.97), core * (1.0 - lightMode * 0.75) * 0.82);
+    float scatter = pow(clamp(d, 0.0, 1.0), 3.0) * 0.35;
+    col += mix(tintA, tintB, uv.x) * scatter;
     return half4(col * alpha, alpha);
 }
 """
