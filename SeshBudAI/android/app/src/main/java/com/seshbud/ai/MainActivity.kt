@@ -117,7 +117,7 @@ private val Panel: Color get() = GlassPanel
 private val MintBase = LeafGreenRaw
 private val accentState = mutableStateOf(MintBase)
 // Smoke intensity: "Full" / "Subtle" / "Off" (mirrors settings.smokeMode).
-private val smokeModeState = mutableStateOf("Full")
+internal val smokeModeState = mutableStateOf("Full")
 /** Dark text on accent-filled buttons, readable in every color mode. */
 private val OnAccent = Color(0xFF07130B)
 /** Accent, darkened in light mode so accent text stays readable. */

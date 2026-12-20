@@ -50,7 +50,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -450,6 +451,55 @@ private fun OrbSmokeOverlay(
     }
 }
 
+
+/**
+ * Unit cannabis-leaf silhouette (2.0.2): seven serrated leaflets fanning
+ * from one base point + stem. Built once at unit size (centre leaflet tip
+ * at y=-1) and scaled/rotated per particle, so twinkling leaves around
+ * the orb cost one drawPath each. Replaces the old trichome star sparkles
+ * at Juan's request ("flashing marijuana leaves").
+ */
+private fun cannabisLeafPath(): Path {
+    val path = Path()
+    val angles = floatArrayOf(-78f, -52f, -26f, 0f, 26f, 52f, 78f)
+    val lengths = floatArrayOf(0.52f, 0.72f, 0.90f, 1f, 0.90f, 0.72f, 0.52f)
+    for (i in angles.indices) {
+        val rad = Math.toRadians(angles[i].toDouble())
+        val dirX = kotlin.math.sin(rad).toFloat()          // fan sideways
+        val dirY = -kotlin.math.cos(rad).toFloat()         // tips point up
+        val perpX = -dirY; val perpY = dirX
+        val len = lengths[i]
+        val maxHalfWidth = 0.085f * (0.55f + 0.45f * len)
+        val teeth = 7
+        // Right serrated edge, base -> tip.
+        path.moveTo(0f, 0f)
+        for (t in 1..teeth) {
+            val f = t.toFloat() / teeth
+            val along = f * len
+            val profile = kotlin.math.sin(f * Math.PI).toFloat()
+            val tooth = if (t % 2 == 0) 0.62f else 1f      // saw-tooth edge
+            val hw = maxHalfWidth * profile * tooth
+            path.lineTo(dirX * along + perpX * hw, dirY * along + perpY * hw)
+        }
+        path.lineTo(dirX * len, dirY * len)                // pointed tip
+        // Left serrated edge, tip -> base.
+        for (t in teeth downTo 1) {
+            val f = t.toFloat() / teeth
+            val along = f * len
+            val profile = kotlin.math.sin(f * Math.PI).toFloat()
+            val tooth = if (t % 2 == 0) 0.62f else 1f
+            val hw = maxHalfWidth * profile * tooth
+            path.lineTo(dirX * along - perpX * hw, dirY * along - perpY * hw)
+        }
+        path.close()
+    }
+    // Stem below the fan.
+    path.moveTo(-0.022f, 0f); path.lineTo(0.022f, 0f)
+    path.lineTo(0.012f, 0.30f); path.lineTo(-0.012f, 0.30f)
+    path.close()
+    return path
+}
+
 /**
  * The Bud orb (1.9.0): Juan's reference artwork — glossy green glass orb
  * face, beanie with neon "SeshBud AI", purple headphones, blunt + smoke.
@@ -511,6 +561,8 @@ internal fun BudOrb(
         label = "orbTalk"
     )
     val orbTimeSec = rememberSmokeTime(active = true)
+    val leafPath = remember { cannabisLeafPath() }
+    val smokeMode = smokeModeState.value
     val smokeIntensity = (when {
         speaking -> 0.52f
         thinking -> 0.40f
@@ -530,7 +582,7 @@ internal fun BudOrb(
             .clickable { onTap() },
         contentAlignment = Alignment.Center
     ) {
-        // Glow halo + expanding rings + trichome sparkles, behind the art.
+        // Glow halo + expanding rings + flashing marijuana leaves, behind the art.
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val w = this.size.width
@@ -568,24 +620,53 @@ internal fun BudOrb(
                     )
                 }
             }
-            // Trichome sparkles in the corners, clear of the face.
-            val tw = 0.35f + 0.65f * kotlin.math.abs(sin(ringT * 6.28f * 2f))
-            fun sparkle(cx: Float, cy: Float, r: Float, alpha: Float) {
-                val c = ConceptGold.copy(alpha = alpha)
-                drawLine(c, Offset(cx - r, cy), Offset(cx + r, cy),
-                    strokeWidth = w * 0.014f, cap = StrokeCap.Round)
-                drawLine(c, Offset(cx, cy - r), Offset(cx, cy + r),
-                    strokeWidth = w * 0.014f, cap = StrokeCap.Round)
-                drawCircle(Color.White.copy(alpha = alpha), radius = r * 0.22f,
-                    center = Offset(cx, cy))
-            }
-            if (hero) {
-                sparkle(w * 0.055f, w * 0.10f, w * 0.045f, tw)
-                sparkle(w * 0.945f, w * 0.13f, w * 0.034f, 1f - tw * 0.6f)
-                sparkle(w * 0.92f, w * 0.90f, w * 0.030f, tw * 0.8f)
-            } else {
-                sparkle(w * 0.10f, w * 0.08f, w * 0.055f, tw)
-                sparkle(w * 0.92f, w * 0.18f, w * 0.040f, 1f - tw * 0.6f)
+            // Flashing marijuana leaves around the orb (2.0.2, Juan:
+            // "make them flashing marijuana leaves") — no star sparkles.
+            // Twinkle alpha/scale, gentle drift + sway, green/gold/purple
+            // tints. Follows the smoke setting: Off = none, Subtle =
+            // fewer + fainter, Full = all.
+            if (smokeMode != "Off") {
+                val subtleLeaves = smokeMode == "Subtle"
+                data class LeafSpec(val x: Float, val y: Float, val r: Float,
+                    val phase: Float, val rot: Float, val color: Color)
+                val specs = if (hero) listOf(
+                    LeafSpec(0.060f, 0.13f, 0.052f, 0.0f, -18f, LeafGreen),
+                    LeafSpec(0.940f, 0.16f, 0.042f, 1.7f, 22f, ConceptGold),
+                    LeafSpec(0.905f, 0.88f, 0.038f, 3.4f, 14f, PurpleHaze),
+                    LeafSpec(0.075f, 0.86f, 0.034f, 5.1f, -26f, BudGreen),
+                    LeafSpec(0.50f, 0.045f, 0.030f, 2.6f, 6f, LeafGreen),
+                    LeafSpec(0.025f, 0.50f, 0.028f, 4.2f, -38f, ConceptGold),
+                    LeafSpec(0.975f, 0.52f, 0.028f, 0.9f, 38f, LeafGreen)
+                ) else listOf(
+                    LeafSpec(0.10f, 0.12f, 0.070f, 0.0f, -16f, LeafGreen),
+                    LeafSpec(0.90f, 0.20f, 0.055f, 1.9f, 24f, ConceptGold),
+                    LeafSpec(0.88f, 0.86f, 0.048f, 3.8f, 12f, PurpleHaze),
+                    LeafSpec(0.12f, 0.88f, 0.044f, 5.4f, -24f, BudGreen)
+                )
+                val shown = if (subtleLeaves) specs.take(3) else specs
+                shown.forEach { spec ->
+                    val twinkle = 0.5f + 0.5f * sin(orbTimeSec * 2.6f + spec.phase)
+                    val flash = twinkle * twinkle
+                    val alpha = (0.18f + 0.82f * flash) *
+                        (if (subtleLeaves) 0.45f else 0.95f)
+                    val scale = spec.r * w * (0.78f + 0.38f * flash)
+                    val driftX = sin(orbTimeSec * 0.55f + spec.phase) * w * 0.008f
+                    val driftY = kotlin.math.cos(orbTimeSec * 0.42f + spec.phase * 1.3f) * w * 0.010f
+                    val sway = sin(orbTimeSec * 0.8f + spec.phase) * 14f
+                    // Soft glow behind the leaf at flash peak.
+                    drawCircle(
+                        color = spec.color.copy(alpha = alpha * 0.22f),
+                        radius = scale * 1.15f,
+                        center = Offset(w * spec.x + driftX, w * spec.y + driftY)
+                    )
+                    withTransform({
+                        translate(w * spec.x + driftX, w * spec.y + driftY)
+                        rotate(spec.rot + sway)
+                        scale(scale, scale)
+                    }) {
+                        drawPath(leafPath, color = spec.color.copy(alpha = alpha))
+                    }
+                }
             }
         }
         // The artwork, framed.
