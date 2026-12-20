@@ -966,8 +966,8 @@ internal fun ToolkitScreen(
 
     // --- box breathing (shared with wind-down) ---
     var breathing by remember { mutableStateOf(false) }
-    var breathPhaseIdx by remember { mutableStateOf(0) }
-    var breathCycles by remember { mutableStateOf(0) }
+    var breathPhaseIdx by remember { mutableIntStateOf(0) }
+    var breathCycles by remember { mutableIntStateOf(0) }
     val breathPhases = listOf("Breathe in…", "Hold…", "Breathe out…", "Hold…")
     LaunchedEffect(breathing) {
         if (!breathing) return@LaunchedEffect
@@ -1007,8 +1007,8 @@ internal fun ToolkitScreen(
 
     // --- strain battle ---
     var journal by remember { mutableStateOf(listOf<Triple<String, Int, String>>()) }
-    var battleA by remember { mutableStateOf(0) }
-    var battleB by remember { mutableStateOf(1) }
+    var battleA by remember { mutableIntStateOf(0) }
+    var battleB by remember { mutableIntStateOf(1) }
     LaunchedEffect(token) {
         try {
             val arr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
@@ -1032,9 +1032,9 @@ internal fun ToolkitScreen(
     }
 
     // --- sleepy wind-down ---
-    var windMinutes by remember { mutableStateOf(20) }
+    var windMinutes by remember { mutableIntStateOf(20) }
     var windEndMs by remember { mutableStateOf<Long?>(null) }
-    var windLeftMs by remember { mutableStateOf(0L) }
+    var windLeftMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(windEndMs) {
         val end = windEndMs ?: return@LaunchedEffect
         breathing = true

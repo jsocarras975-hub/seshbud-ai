@@ -177,6 +177,35 @@ export function computeSweetSpot(input: {
       : `Last 7 days of logged flower/vape/dab amounts (${round2(weeklyGrams)}g${assumedDoses ? `, incl. ${assumedDoses} dose(s) assumed at 0.5g` : ''}) × your average stash price of $${avgPricePerGram}/g. Edibles are not included.`
   };
 
+  // 30-day wellness averages over daily check-ins.
+  const monthAgo = now.getTime() - 30 * 86_400_000;
+  let moodSum = 0, sleepSum = 0, painSum = 0, wellnessDays = 0;
+  for (const c of checkins) {
+    const ts = new Date(dayKey(c.day) + 'T00:00:00Z').getTime();
+    if (!Number.isFinite(ts) || ts < monthAgo) continue;
+    const m = num(c.mood), sl = num(c.sleep), p = num(c.pain);
+    if (m === null || sl === null || p === null) continue;
+    moodSum += m; sleepSum += sl; painSum += p; wellnessDays += 1;
+  }
+  const wellnessAverages = {
+    days: wellnessDays,
+    mood: wellnessDays ? round1(moodSum / wellnessDays) : null,
+    sleep: wellnessDays ? round1(sleepSum / wellnessDays) : null,
+    pain: wellnessDays ? round1(painSum / wellnessDays) : null
+  };
+
+  // Stash runway estimate based on 7-day non-edible gram pace.
+  const totalGrams = round2(stash.reduce((sum, s) => sum + Math.max(0, num(s.grams) ?? 0), 0));
+  const dailyRateGrams = weeklyGrams > 0 ? round2(weeklyGrams / 7) : null;
+  const estimatedDaysLeft = weeklyGrams > 0
+    ? (totalGrams > 0 ? Math.round(totalGrams / (weeklyGrams / 7)) : 0)
+    : null;
+  const stashRunway = {
+    totalGrams,
+    dailyRateGrams,
+    estimatedDaysLeft
+  };
+
   const insights: string[] = [];
   if (!doses.length && !checkins.length && !strains.length) {
     insights.push('Log a few doses, check-ins, and strain ratings and your sweet spot will show up here.');
@@ -193,6 +222,12 @@ export function computeSweetSpot(input: {
     if (topTerpenes.length) insights.push(`Terpenes showing up most in your journal and stash: ${topTerpenes.slice(0, 3).map(t => t.name).join(', ')}.`);
     if (topStrains.length) insights.push(`Your highest-rated strain so far is ${topStrains[0].strain} (${topStrains[0].avgRating}/5 across ${topStrains[0].count} log${topStrains[0].count === 1 ? '' : 's'}).`);
     if (weeklySpend.estimated !== null) insights.push(`Estimated spend over the last 7 days: about $${weeklySpend.estimated}.`);
+    if (stashRunway.estimatedDaysLeft !== null && stashRunway.totalGrams > 0) {
+      insights.push(`At your 7-day pace (~${stashRunway.dailyRateGrams}g/day), your ${stashRunway.totalGrams}g stash has roughly ${stashRunway.estimatedDaysLeft} day${stashRunway.estimatedDaysLeft === 1 ? '' : 's'} of runway.`);
+    }
+    if (wellnessAverages.days >= 3) {
+      insights.push(`30-day check-in averages (${wellnessAverages.days} days): mood ${wellnessAverages.mood}/5, sleep ${wellnessAverages.sleep}/5, pain ${wellnessAverages.pain}/5.`);
+    }
     if (!insights.length) insights.push('Keep logging — a few more entries will sharpen these patterns.');
   }
 
@@ -210,6 +245,8 @@ export function computeSweetSpot(input: {
     topTerpenes,
     topStrains,
     weeklySpend,
+    wellnessAverages,
+    stashRunway,
     insights
   };
 }

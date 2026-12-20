@@ -203,45 +203,55 @@ internal fun SweetSpotCard(token: String?, api: WpApi, accent: Color) {
     LaunchedEffect(token) {
         try {
             val r = api("/v1/insights/sweet-spot", null, token, "GET")
-            val spot = r.optJSONObject("sweetSpot") ?: r.optJSONObject("sweet_spot") ?: r
-            fun num(vararg keys: String): Double? {
-                for (key in keys) {
-                    if (spot.has(key) && !spot.isNull(key)) {
-                        val v = spot.optDouble(key, Double.NaN)
-                        if (!v.isNaN()) return v
-                    }
-                }
-                return null
+            val idealMg = if (r.has("idealDoseMg") && !r.isNull("idealDoseMg"))
+                r.optDouble("idealDoseMg").takeIf { !it.isNaN() } else null
+            val idealG = if (r.has("idealAmountGrams") && !r.isNull("idealAmountGrams"))
+                r.optDouble("idealAmountGrams").takeIf { !it.isNaN() } else null
+            val timing = r.optJSONObject("bestTiming")
+            val hourBucket = timing?.optString("hourBucket", "")?.takeIf { it.isNotBlank() && it != "null" }
+            val topStrainObj = r.optJSONArray("topStrains")?.optJSONObject(0)
+            val topStrain = topStrainObj?.optString("strain", "")?.takeIf { it.isNotBlank() && it != "null" }
+            val insightsArr = r.optJSONArray("insights") ?: JSONArray()
+            val insights = (0 until insightsArr.length())
+                .mapNotNull { i -> insightsArr.optString(i, "").takeIf { it.isNotBlank() && it != "null" } }
+
+            val headParts = mutableListOf<String>()
+            idealMg?.let { headParts += "${trimNum(it)}mg edible" }
+            idealG?.let { headParts += "${trimNum(it)}g typical" }
+            topStrain?.let { headParts += it }
+            hourBucket?.let { headParts += it }
+            headline = when {
+                headParts.isNotEmpty() -> headParts.joinToString(" · ")
+                insights.isNotEmpty() -> insights.first()
+                else -> "Log a few doses, check-ins, and strain ratings to reveal your sweet spot."
             }
-            fun str(vararg keys: String): String? {
-                for (key in keys) {
-                    val v = spot.optString(key, "")
-                    if (v.isNotBlank() && v != "null") return v
-                }
-                return null
-            }
-            headline = str("headline", "summary", "message")
-                ?: V2Logic.sweetSpotHeadline(
-                    str("bestMethod", "best_method", "method"),
-                    num("minMg", "min_mg", "mgMin"),
-                    num("maxMg", "max_mg", "mgMax"),
-                    str("bestStrain", "best_strain", "strain"))
+
             val bits = mutableListOf<String>()
-            str("bestTime", "best_time", "timeOfDay")?.let { bits += "Best time: $it" }
-            num("confidence")?.let {
-                bits += "Confidence: ${(it * (if (it <= 1.0) 100 else 1)).toInt()}%"
+            r.optJSONObject("sampleCounts")?.let { sc ->
+                val d = sc.optInt("doses", 0)
+                val c = sc.optInt("checkins", 0)
+                val s = sc.optInt("strainLogs", 0)
+                if (d > 0 || c > 0 || s > 0) bits += "$d doses · $c check-ins · $s logs"
             }
-            num("sampleSize", "sample_size", "sessions")?.let {
-                bits += "From ${it.toInt()} logged seshes/check-ins"
+            r.optJSONObject("stashRunway")?.let { sr ->
+                val totalG = sr.optDouble("totalGrams", 0.0)
+                val daysLeft = if (sr.has("estimatedDaysLeft") && !sr.isNull("estimatedDaysLeft"))
+                    sr.optInt("estimatedDaysLeft") else null
+                if (totalG > 0.0) bits += V2Logic.runwayLabel(totalG, daysLeft)
+            }
+            r.optJSONObject("wellnessAverages")?.let { wa ->
+                val days = wa.optInt("days", 0)
+                if (days >= 1 && !wa.isNull("mood") && !wa.isNull("sleep")) {
+                    bits += "30d avg: mood ${trimNum(wa.optDouble("mood"))}/5 · sleep ${trimNum(wa.optDouble("sleep"))}/5"
+                }
+            }
+            r.optJSONObject("weeklySpend")?.let { ws ->
+                if (!ws.isNull("estimated")) {
+                    bits += "7d spend: ${V2Logic.formatMoney(ws.optDouble("estimated"))}"
+                }
             }
             detail = bits.joinToString(" · ")
-            val recs = r.optJSONArray("recommendations")
-                ?: spot.optJSONArray("recommendations") ?: JSONArray()
-            recommendations = (0 until recs.length()).map { i ->
-                val item = recs.opt(i)
-                if (item is JSONObject) item.optString("text", item.optString("label", ""))
-                else item?.toString() ?: ""
-            }.filter { it.isNotBlank() }.take(4)
+            recommendations = (if (headParts.isNotEmpty()) insights else insights.drop(1)).take(5)
         } catch (_: Exception) {
             headline = "Sweet Spot insights will appear once you've logged a few seshes."
         }
@@ -582,8 +592,8 @@ internal fun AppLockScreen(accent: Color, onUnlocked: () -> Unit) {
     val hasPin = remember { AppLockStore.hasPin(context) }
     val canBiometric = remember { biometricAvailable(context) }
     var prompted by remember { mutableStateOf(false) }
-    var failCount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-    var lockoutUntilMs by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
+    var failCount by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var lockoutUntilMs by androidx.compose.runtime.saveable.rememberSaveable { mutableLongStateOf(0L) }
     val discreet = remember { DiscreetMode.isDiscreet(context) }
     LaunchedEffect(Unit) {
         if (canBiometric && !prompted) {

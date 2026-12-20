@@ -48,8 +48,9 @@ personal data.
 
 ## Your controls
 
-- Export a JSON copy of your account data at any time (`GET /v1/me/export` or
-  the Export button in Profile/Settings on Android and Web).
+- Export a JSON copy of your account data (`GET /v1/me/export`) or CSV copies
+  of your doses, check-ins, journal, and stash (`GET /v1/me/export/csv`) at
+  any time from Profile/Settings.
 - Rename or delete conversations, and edit or delete individual memories, all
   memories, individual dose logs, or cloud gallery images at any time.
 - Delete your entire account from Profile. This permanently removes your

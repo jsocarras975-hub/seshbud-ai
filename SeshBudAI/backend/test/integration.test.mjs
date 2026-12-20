@@ -22,9 +22,10 @@ async function call(method, path, body, auth) {
     },
     body: body ? JSON.stringify(body) : undefined
   });
+  const text = await res.text();
   let json = {};
-  try { json = JSON.parse(await res.text()); } catch { /* 204 etc. */ }
-  return { status: res.status, json };
+  try { json = JSON.parse(text); } catch { /* 204 or csv etc. */ }
+  return { status: res.status, json, headers: res.headers, text };
 }
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7), Buffer.from([0xff, 0xd9])]).toString('base64');
@@ -373,6 +374,39 @@ test('insights empty state for a brand-new user (2.0.0)', async () => {
   assert.equal(insights.json.weeklySpend.estimated, null);
   assert.ok(insights.json.insights.length >= 1);
   assert.equal((await call('DELETE', '/v1/me', { password: 'password-1234' }, reg.json.token)).status, 204);
+});
+
+test('Wave 2/3: X-Request-Id, conversation rename, strict patches, CSV export, and analytics', async () => {
+  const health = await call('GET', '/health');
+  assert.ok(health.headers.get('x-request-id'));
+  const me = await call('GET', '/v1/me', null, freshToken);
+  assert.ok(me.headers.get('x-request-id'));
+
+  const created = await call('POST', '/v1/conversations', { title: 'Original' }, freshToken);
+  assert.equal(created.status, 201);
+  const convId = created.json.conversation.id;
+  const renamed = await call('PATCH', `/v1/conversations/${convId}`, { title: 'Renamed Chat' }, freshToken);
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.json.conversation.title, 'Renamed Chat');
+  assert.equal((await call('PATCH', `/v1/conversations/${convId}`, { title: '   ' }, freshToken)).status, 400);
+  assert.equal((await call('PATCH', `/v1/conversations/${convId}`, { title: 'a'.repeat(121) }, freshToken)).status, 400);
+  assert.equal((await call('PATCH', `/v1/conversations/${convId}`, { title: 'Ok', extra: true }, freshToken)).status, 400);
+  assert.equal((await call('PATCH', '/v1/conversations/00000000-0000-4000-8000-000000000000', { title: 'Ghost' }, freshToken)).status, 404);
+  assert.equal((await call('DELETE', `/v1/conversations/${convId}`, null, freshToken)).status, 204);
+
+  assert.equal((await call('PATCH', '/v1/me', { unexpectedField: 1 }, freshToken)).status, 400);
+  assert.equal((await call('PATCH', '/v1/stash/00000000-0000-4000-8000-000000000000', { unexpectedField: 1 }, freshToken)).status, 400);
+
+  const csv = await call('GET', '/v1/me/export/csv?type=doses', null, freshToken);
+  assert.equal(csv.status, 200);
+  assert.match(csv.headers.get('content-type') ?? '', /^text\/csv/i);
+  assert.match(csv.text, /^logged_at,method,strain_name,amount_label,mg,onset_feeling_at,onset_peak_at/);
+  assert.equal((await call('GET', '/v1/me/export/csv?type=invalid', null, freshToken)).status, 400);
+
+  const insights = await call('GET', '/v1/insights/sweet-spot', null, freshToken);
+  assert.equal(insights.status, 200);
+  assert.ok(insights.json.wellnessAverages && typeof insights.json.wellnessAverages.days === 'number');
+  assert.ok(insights.json.stashRunway && typeof insights.json.stashRunway.totalGrams === 'number');
 });
 
 test('account deletion immediately revokes its token', async () => {

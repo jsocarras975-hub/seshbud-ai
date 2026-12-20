@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "db:init": "node scripts/db-init.mjs",
-    "test:unit": "tsx --test test/security.test.ts test/actions.test.ts test/insights.test.ts",
+    "test:unit": "tsx --test test/security.test.ts test/actions.test.ts test/insights.test.ts test/csv.test.ts",
     "test:integration": "node --test test/integration.test.mjs",
     "test": "npm run test:unit"
   },

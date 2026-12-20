@@ -234,6 +234,13 @@ internal object V2Logic {
         else -> "${formatMoney(weeklySpend)} of ${formatMoney(weeklyBudget)} this week. On track 🌿"
     }
 
+    fun runwayLabel(totalGrams: Double, estimatedDaysLeft: Int?): String = when {
+        totalGrams <= 0.0 -> "Stash empty."
+        estimatedDaysLeft == null -> "%.1fg in stash — log a few doses to estimate runway.".format(java.util.Locale.US, totalGrams)
+        estimatedDaysLeft <= 0 -> "%.1fg left — running low.".format(java.util.Locale.US, totalGrams)
+        else -> "%.1fg left (~%d day%s runway)".format(java.util.Locale.US, totalGrams, estimatedDaysLeft, if (estimatedDaysLeft == 1) "" else "s")
+    }
+
     // --- offline queue --------------------------------------------------------
 
     data class QueuedDose(val localId: String, val bodyJson: String, val queuedAtMs: Long)

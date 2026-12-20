@@ -94,6 +94,11 @@ class V2LogicTest {
         assertTrue(V2Logic.budgetLabel(120.0, 100.0).contains("over"))
         assertTrue(V2Logic.budgetLabel(50.0, 100.0).contains("On track"))
         assertEquals("$12.50", V2Logic.formatMoney(12.5))
+        assertEquals("Stash empty.", V2Logic.runwayLabel(0.0, 0))
+        assertTrue(V2Logic.runwayLabel(7.0, null).contains("log a few doses"))
+        assertTrue(V2Logic.runwayLabel(3.5, 0).contains("running low"))
+        assertEquals("10.0g left (~14 days runway)", V2Logic.runwayLabel(10.0, 14))
+        assertEquals("1.5g left (~1 day runway)", V2Logic.runwayLabel(1.5, 1))
     }
 
     @Test fun offlineQueueMergeDedupesAndCaps() {

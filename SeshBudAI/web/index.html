@@ -66,6 +66,12 @@ footer{display:flex;flex-direction:column;gap:8px}
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
 .chip{flex:0 0 auto;font:inherit;font-size:13px;color:var(--mute);background:transparent;border:1px dashed var(--line);border-radius:999px;padding:6px 12px;cursor:pointer}
 .chip:hover{color:var(--text);border-color:var(--a)}
+.qchip{flex:0 0 auto;font:inherit;font-size:12px;color:var(--text);background:var(--panel);border:1px solid hsla(var(--h) 70% 50% / .4);border-radius:999px;padding:6px 12px;cursor:pointer;transition:.15s}
+.qchip:hover,.qchip:focus-visible{border-color:var(--a);color:var(--a);outline:none}
+.metric-row{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
+.metric-pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--a)}
+.sweet-list{margin:4px 0 0;padding-left:16px;font-size:12px;line-height:1.45;color:var(--text)}
+.sweet-list li{margin:2px 0}
 .bar2{display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:6px;backdrop-filter:blur(16px);align-items:flex-end}
 .bar2:focus-within{border-color:var(--a);box-shadow:0 0 24px -8px var(--a)}
 .bar2 textarea{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--text);font:inherit;font-size:16px;padding:10px 12px;resize:none;max-height:120px}
@@ -214,6 +220,12 @@ a{color:var(--a)}
   </main>
   <footer>
     <div class="chips" id="chips"></div>
+    <div class="chips" id="quickPrompts" aria-label="Quick prompts" style="margin-bottom:6px">
+      <button type="button" class="qchip" data-prompt="Suggest something from my stash for right now.">Suggest from my stash</button>
+      <button type="button" class="qchip" data-prompt="What does my sweet spot look like based on my logs?">What's my sweet spot?</button>
+      <button type="button" class="qchip" data-prompt="Log a 10mg edible">Log a 10mg edible</button>
+      <button type="button" class="qchip" data-prompt="Start a chill sesh">Start a chill sesh</button>
+    </div>
     <div class="bar2">
       <textarea id="in" rows="1" placeholder="Ask SeshBud anything…" aria-label="Message SeshBud" autocomplete="off"></textarea>
       <button class="send" id="go">Send</button>
@@ -622,6 +634,12 @@ a{color:var(--a)}
         <h4>Your data 📦</h4>
         <div class="sub">Download everything: profile, memories, chats, journal, stash, seshes, doses, check-ins.</div>
         <button class="btn small ghost" id="exportBtn">⬇ Export my data (JSON)</button>
+        <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">
+          <button type="button" class="btn small ghost" data-csv="doses">Doses CSV</button>
+          <button type="button" class="btn small ghost" data-csv="strains">Journal CSV</button>
+          <button type="button" class="btn small ghost" data-csv="stash">Stash CSV</button>
+          <button type="button" class="btn small ghost" data-csv="checkins">Check-ins CSV</button>
+        </div>
         <h4 style="margin-top:10px">Change password 🔑</h4>
         <input id="pwCurrent" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password">
         <input id="pwNew" type="password" autocomplete="new-password" placeholder="New password (10+ characters)" aria-label="New password">
@@ -751,6 +769,11 @@ addEventListener("online", () => { paintNet(); toast("Back online 🌿"); if (ty
 const chatEl = $("chat"), orb = $("orb"), statusEl = $("status");
 let chatAbort = null;
 function scrollChat() { chatEl.scrollTop = chatEl.scrollHeight; }
+function syncQuickPrompts() {
+  const qp = $("quickPrompts");
+  if (!qp) return;
+  qp.hidden = chatEl.querySelectorAll(".msg.me").length > 0;
+}
 function addMsg(text, who, meta) {
   const d = document.createElement("div");
   d.className = "msg " + who;
@@ -758,6 +781,7 @@ function addMsg(text, who, meta) {
   if (who === "bot" && text) attachCopyBtn(d, text);
   chatEl.appendChild(d); scrollChat();
   if (text) cacheChat();
+  syncQuickPrompts();
   return d;
 }
 function setStatus(s) { statusEl.textContent = s; }
@@ -1369,7 +1393,7 @@ function signOut(expired) {
       if (k.startsWith("sbw_") && k !== "sbw_theme" && k !== "sbw_age21") localStorage.removeItem(k);
     });
   } catch {}
-  if (chatEl) chatEl.innerHTML = "";
+  if (chatEl) { chatEl.innerHTML = ""; syncQuickPrompts(); }
   if (expired) toast("Session expired — sign in again. 🌿");
   showAuth();
 }
@@ -2375,6 +2399,31 @@ $("exportBtn").onclick = async () => {
   } catch (err) { toast(err.message); }
   $("exportBtn").disabled = false;
 };
+document.querySelectorAll("[data-csv]").forEach(btn => {
+  btn.onclick = async () => {
+    if (!token) { showAuth(); return; }
+    const type = btn.getAttribute("data-csv");
+    btn.disabled = true;
+    try {
+      const res = await fetch(API + "/v1/me/export/csv?type=" + encodeURIComponent(type), {
+        headers: { Authorization: "Bearer " + token }
+      });
+      if (res.status === 401) { signOut(true); throw new Error("Session expired. Sign in again."); }
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error || ("CSV export failed (" + res.status + ")"));
+      }
+      const blob = await res.blob();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "seshbud-" + type + "-" + new Date().toISOString().slice(0, 10) + ".csv";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast(type + " CSV downloaded 📄");
+    } catch (err) { toast(err.message); }
+    btn.disabled = false;
+  };
+});
 $("pwSave").onclick = async () => {
   const currentPassword = $("pwCurrent").value, newPassword = $("pwNew").value;
   if (newPassword.length < 10) { $("pwState").textContent = "New password needs at least 10 characters."; return; }
@@ -2443,7 +2492,7 @@ async function refreshHistory(qOverride) {
         if (!confirm("Delete this conversation?")) return;
         try {
           await api("/v1/conversations/" + c.id, { method: "DELETE" });
-          if (c.id === conversationId) { conversationId = null; store.del("conversationId"); chatEl.innerHTML = ""; }
+          if (c.id === conversationId) { conversationId = null; store.del("conversationId"); chatEl.innerHTML = ""; syncQuickPrompts(); }
           refreshHistory(); toast("Conversation deleted.");
         } catch (e) { toast(e.message); }
       };
@@ -2659,29 +2708,41 @@ async function refreshSweetSpot() {
   const el = $("sweetSpot"); if (!el || !token) return;
   try {
     const data = await api("/v1/insights/sweet-spot");
-    const bits = [];
-    if (data && Array.isArray(data.insights) && data.insights.length) {
-      bits.push(data.insights.join(" "));
-    } else if (data && typeof data === "object") {
-      if (data.idealDoseMg != null) bits.push("Edible sweet spot: " + data.idealDoseMg + "mg");
-      if (data.idealAmountGrams != null) bits.push("Typical amount: " + data.idealAmountGrams + "g");
-      if (data.bestTiming && data.bestTiming.hourBucket) {
-        bits.push("Best window: " + data.bestTiming.hourBucket +
-          (data.bestTiming.avgMood != null ? " (mood " + data.bestTiming.avgMood + "/5)" : ""));
-      }
-      if (Array.isArray(data.topStrains) && data.topStrains[0]) {
-        const s = data.topStrains[0];
-        bits.push("Top strain: " + s.strain + " (" + s.avgRating + "/5)");
-      }
-      if (Array.isArray(data.topTerpenes) && data.topTerpenes.length) {
-        bits.push("Terpenes: " + data.topTerpenes.map(t => typeof t === "string" ? t : t.name).filter(Boolean).slice(0, 3).join(", "));
-      }
-      if (data.weeklySpend && data.weeklySpend.estimated != null) {
-        bits.push("Est. 7-day spend: $" + Number(data.weeklySpend.estimated).toFixed(2));
-      }
+    el.innerHTML = "";
+    const pills = [];
+    if (data && data.idealDoseMg != null) pills.push("Edible: " + data.idealDoseMg + "mg");
+    if (data && data.idealAmountGrams != null) pills.push("Typical: " + data.idealAmountGrams + "g");
+    if (data && data.bestTiming && data.bestTiming.hourBucket) pills.push(data.bestTiming.hourBucket);
+    if (data && data.stashRunway && data.stashRunway.estimatedDaysLeft != null && data.stashRunway.totalGrams > 0) {
+      pills.push("~" + data.stashRunway.estimatedDaysLeft + "d runway");
     }
-    el.textContent = bits.length ? bits.join(" · ")
-      : "Not enough logged data yet — log doses, tap 🌱 Feeling / ✨ Peaking, and rate strains in your journal.";
+    if (data && data.wellnessAverages && data.wellnessAverages.days >= 1 && data.wellnessAverages.mood != null) {
+      pills.push("Mood " + data.wellnessAverages.mood + "/5 · Sleep " + (data.wellnessAverages.sleep ?? "—") + "/5");
+    }
+    if (pills.length) {
+      const row = document.createElement("div");
+      row.className = "metric-row";
+      pills.slice(0, 5).forEach(label => {
+        const span = document.createElement("span");
+        span.className = "metric-pill";
+        span.textContent = label;
+        row.appendChild(span);
+      });
+      el.appendChild(row);
+    }
+    const insights = (data && Array.isArray(data.insights)) ? data.insights.filter(Boolean) : [];
+    if (insights.length) {
+      const ul = document.createElement("ul");
+      ul.className = "sweet-list";
+      insights.forEach(line => {
+        const li = document.createElement("li");
+        li.textContent = String(line);
+        ul.appendChild(li);
+      });
+      el.appendChild(ul);
+    } else if (!pills.length) {
+      el.textContent = "Not enough logged data yet — log doses, tap 🌱 Feeling / ✨ Peaking, and rate strains in your journal.";
+    }
   } catch (err) {
     // Honest local fallback from cached journal while endpoint rolls out.
     const top = [...journal].sort((a, b) => (b.rating || 0) - (a.rating || 0))[0];
@@ -2794,7 +2855,11 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   });
 }
 
-/* ---------- go ---------- */
+/* ---------- quick prompts & go ---------- */
+document.querySelectorAll("#quickPrompts .qchip").forEach(btn => {
+  btn.onclick = () => sendChat(btn.getAttribute("data-prompt") || btn.textContent);
+});
+syncQuickPrompts();
 paintNet();
 boot(false);
 </script>

@@ -1,6 +1,10 @@
 # Changelog
 
-## 2.1.0 — Audit waves 1 & 2 hardening (Android versionCode 24, backend/web 2.1.0)
+## 2.1.0 — Audit waves 1, 2 & 3 hardening (Android versionCode 24, backend/web 2.1.0)
+- Wave 3: RFC 4180 formula-safe CSV export (GET /v1/me/export/csv, web
+  export buttons), Sweet Spot wellnessAverages + stashRunway (backend,
+  Android card parsing the real payload, web metric pills), quick-start
+  prompt chips, Compose primitive-state perf, csv/insights tests.
 - Wave 2: backend @fastify/jwt v10 + zod v4, PATCH /v1/conversations/:id
   rename (Android + Web), X-Request-Id header, insights unit tests; Web
   installable PWA (manifest, service worker, emerald/gold icon, CSP

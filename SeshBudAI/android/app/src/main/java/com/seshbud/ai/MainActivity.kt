@@ -578,7 +578,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var editingMemoryId by remember { mutableStateOf<String?>(null) }
     var editingStrainId by remember { mutableStateOf<String?>(null) }
     var showStash by rememberSaveable { mutableStateOf(false) }
-    var vibeIdx by remember { mutableStateOf(0) }
+    var vibeIdx by remember { mutableIntStateOf(0) }
     var tbreakTargetDays by remember { mutableStateOf<Int?>(null) }
     var tbreakStartedMs by remember { mutableStateOf<Long?>(null) }
     var latestMood by remember { mutableStateOf<Int?>(null) }
@@ -591,10 +591,10 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var doseMg by remember { mutableStateOf("") }
     var dosesToday by remember { mutableStateOf(listOf<DoseLog>()) }
     var daysSinceDose by remember { mutableStateOf<Int?>(null) }
-    var sessionsThisWeek by remember { mutableStateOf(0) }
-    var checkMood by remember { mutableStateOf(3) }
-    var checkSleep by remember { mutableStateOf(3) }
-    var checkPain by remember { mutableStateOf(3) }
+    var sessionsThisWeek by remember { mutableIntStateOf(0) }
+    var checkMood by remember { mutableIntStateOf(3) }
+    var checkSleep by remember { mutableIntStateOf(3) }
+    var checkPain by remember { mutableIntStateOf(3) }
     var checkNote by remember { mutableStateOf("") }
     var checkinSaved by remember { mutableStateOf(false) }
     var onsetDismissedFor by remember { mutableStateOf("") }
@@ -604,7 +604,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var strainName by remember { mutableStateOf("") }
     var strainEffects by remember { mutableStateOf("") }
     var strainNotes by remember { mutableStateOf("") }
-    var strainRating by remember { mutableStateOf(5) }
+    var strainRating by remember { mutableIntStateOf(5) }
     var autoMemory by remember { mutableStateOf(true) }
     var deepAnswers by remember { mutableStateOf(false) }
     var themeName by remember { mutableStateOf("Mint") }
@@ -613,7 +613,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var displayName by remember { mutableStateOf("") }
     var confirmSignOut by remember { mutableStateOf(false) }
-    var lastBackMs by rememberSaveable { mutableStateOf(0L) }
+    var lastBackMs by rememberSaveable { mutableLongStateOf(0L) }
     var speakReplies by remember { mutableStateOf(true) }
     var voiceStyle by remember { mutableStateOf("Warm") }
     var listening by remember { mutableStateOf(false) }
@@ -622,7 +622,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var voiceStatus by remember { mutableStateOf("") }
     // 2.0.0 state
     var actionStates by remember { mutableStateOf(mapOf<String, String>()) }
-    var queuedCount by remember { mutableStateOf(0) }
+    var queuedCount by remember { mutableIntStateOf(0) }
     var queueSyncing by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
     // Locked only when the lock was already on at cold start; turning it
@@ -636,14 +636,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var galleryQuery by remember { mutableStateOf("") }
     var tagEditItem by remember { mutableStateOf<GalleryImage?>(null) }
     var tagEditText by remember { mutableStateOf("") }
-    var journalReload by remember { mutableStateOf(0) }
+    var journalReload by remember { mutableIntStateOf(0) }
     var strainThc by remember { mutableStateOf("") }
     var strainCbd by remember { mutableStateOf("") }
     var strainTerpenes by remember { mutableStateOf("") }
     var strainPrice by remember { mutableStateOf("") }
     var cacheLoadedFor by remember { mutableStateOf("") }
     var partialTranscript by remember { mutableStateOf("") }
-    var lastPartialChangeMs by remember { mutableStateOf(0L) }
+    var lastPartialChangeMs by remember { mutableLongStateOf(0L) }
     var lastVoiceSent by remember { mutableStateOf("") }
     val context = LocalContext.current
     var ageConfirmed by remember {
@@ -3360,7 +3360,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             if (voiceStatus.isNotBlank()) Text(voiceStatus, color = Mint, fontSize = 10.sp)
             if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C), fontSize = 11.sp)
             val clipboard = LocalClipboardManager.current
-            var dotCount by remember { mutableStateOf(1) }
+            var dotCount by remember { mutableIntStateOf(1) }
             LaunchedEffect(busy) {
                 while (busy) { kotlinx.coroutines.delay(380); dotCount = dotCount % 3 + 1 }
             }

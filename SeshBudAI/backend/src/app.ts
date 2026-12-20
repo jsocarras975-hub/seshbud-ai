@@ -12,6 +12,7 @@ import { allowRate, decodeImage, IMAGE_EXTENSION } from './security.js';
 import { parseActions } from './actions.js';
 import { computeSweetSpot } from './insights.js';
 import { parseLabelExtraction, EMPTY_LABEL } from './labelScan.js';
+import { toCsv } from './csv.js';
 
 const app = Fastify({
   logger: true,
@@ -473,6 +474,68 @@ app.get('/v1/me/export', async (request, reply) => {
       galleryImages: galleryImages.rows.length >= CAP
     }
   };
+});
+
+app.get('/v1/me/export/csv', async (request, reply) => {
+  const query = z.object({
+    type: z.enum(['doses', 'checkins', 'strains', 'stash']).default('doses')
+  }).safeParse(request.query ?? {});
+  if (!query.success) return reply.code(400).send({ error: 'Invalid CSV export type' });
+  const userId = request.authUser.sub;
+  if (!await allowRateDb(`export:${userId}`, 10, 60 * 60_000)) return tooMany(reply, 'data exports');
+  const type = query.data.type;
+  let csv: string;
+  if (type === 'doses') {
+    const r = await pool.query(
+      'SELECT logged_at,method,strain_name,amount_label,mg,onset_feeling_at,onset_peak_at FROM dose_logs WHERE user_id=$1 ORDER BY logged_at DESC LIMIT 2000',
+      [userId]
+    );
+    csv = toCsv(
+      ['logged_at', 'method', 'strain_name', 'amount_label', 'mg', 'onset_feeling_at', 'onset_peak_at'],
+      (r.rows as any[]).map(d => [d.logged_at, d.method, d.strain_name, d.amount_label, d.mg === null ? null : Number(d.mg), d.onset_feeling_at, d.onset_peak_at])
+    );
+  } else if (type === 'checkins') {
+    const r = await pool.query(
+      'SELECT day,mood,sleep,pain,note FROM checkins WHERE user_id=$1 ORDER BY day DESC LIMIT 2000',
+      [userId]
+    );
+    csv = toCsv(
+      ['day', 'mood', 'sleep', 'pain', 'note'],
+      (r.rows as any[]).map(c => [c.day, c.mood, c.sleep, c.pain, c.note])
+    );
+  } else if (type === 'strains') {
+    const r = await pool.query(
+      'SELECT created_at,strain,rating,effects,thc_percent,cbd_percent,terpenes,price_per_gram,notes FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 2000',
+      [userId]
+    );
+    csv = toCsv(
+      ['created_at', 'strain', 'rating', 'effects', 'thc_percent', 'cbd_percent', 'terpenes', 'price_per_gram', 'notes'],
+      (r.rows as any[]).map(s => [
+        s.created_at, s.strain, s.rating, s.effects,
+        numOrNull(s.thc_percent), numOrNull(s.cbd_percent),
+        Array.isArray(s.terpenes) ? s.terpenes.join('; ') : '',
+        numOrNull(s.price_per_gram), s.notes
+      ])
+    );
+  } else {
+    const r = await pool.query(
+      'SELECT updated_at,strain_name,type,grams,thc_percent,cbd_percent,terpenes,price_per_gram,notes FROM stash_items WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 2000',
+      [userId]
+    );
+    csv = toCsv(
+      ['updated_at', 'strain_name', 'type', 'grams', 'thc_percent', 'cbd_percent', 'terpenes', 'price_per_gram', 'notes'],
+      (r.rows as any[]).map(s => [
+        s.updated_at, s.strain_name, s.type, numOrNull(s.grams),
+        numOrNull(s.thc_percent), numOrNull(s.cbd_percent),
+        Array.isArray(s.terpenes) ? s.terpenes.join('; ') : '',
+        numOrNull(s.price_per_gram), s.notes
+      ])
+    );
+  }
+  return reply
+    .header('Content-Type', 'text/csv; charset=utf-8')
+    .header('Content-Disposition', `attachment; filename="seshbud-${type}.csv"`)
+    .send(csv);
 });
 
 

@@ -73,13 +73,14 @@ Then sync Gradle and run the Android app configuration.
 - `POST /v1/scan/label` — dispensary label OCR/extraction.
 - `GET /v1/stash`, `POST /v1/stash`, `PATCH /v1/stash/:id`, `DELETE /v1/stash/:id` — stash inventory.
 - `GET /v1/strains`, `POST /v1/strains`, `PATCH /v1/strains/:id`, `DELETE /v1/strains/:id` — strain journal.
-- `PATCH /v1/doses/:id/onset` and `GET /v1/insights/sweet-spot` — personalized onset tracking and sweet-spot insights.
+- `PATCH /v1/doses/:id/onset` and `GET /v1/insights/sweet-spot` — personalized onset tracking and sweet-spot insights (including 30-day `wellnessAverages` and `stashRunway`).
 - `GET /v1/gallery`, `POST /v1/gallery`, `GET /v1/gallery/:id`, `PATCH /v1/gallery/:id/meta`, `DELETE /v1/gallery/:id` — private cloud vault gallery.
 - `GET /v1/me/export` — JSON export of user data.
+- `GET /v1/me/export/csv?type=doses|checkins|strains|stash` — RFC 4180 CSV export with formula-injection neutralization.
 
 ## SeshBud Web
 
-An installable single-file PWA companion web client lives in `web/` (`index.html`, `manifest.webmanifest`, `sw.js`, `icon.svg`) with security headers and CSP configured in `web/vercel.json`. It targets the deployed HTTPS API (`https://seshbud-api.vercel.app`) and supports streaming chat with Stop/Copy controls, history search & rename, keyboard shortcuts (`Escape`, `Ctrl/Cmd+K`), stash, journal, sweet-spot insights, gallery, image studio, label scan, offline dose queueing, and account management.
+An installable single-file PWA companion web client lives in `web/` (`index.html`, `manifest.webmanifest`, `sw.js`, `icon.svg`) with security headers and CSP configured in `web/vercel.json`. It targets the deployed HTTPS API (`https://seshbud-api.vercel.app`) and supports streaming chat with Stop/Copy controls, quick-start prompt chips, history search & rename, keyboard shortcuts (`Escape`, `Ctrl/Cmd+K`), stash, journal, Sweet Spot metric cards (dose, timing, stash runway, 30-day wellness averages), JSON/CSV data exports, gallery, image studio, label scan, offline dose queueing, and account management.
 
 ## Privacy and release checklist
 
