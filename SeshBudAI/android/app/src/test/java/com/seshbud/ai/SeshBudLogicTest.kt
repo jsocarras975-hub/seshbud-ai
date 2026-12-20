@@ -49,7 +49,7 @@ class SeshBudLogicTest {
         assertTrue(SeshBudLogic.onsetLevel(doses, t0) < atPeak)
         assertTrue(SeshBudLogic.onsetPhase(doses, t0 + 5 * 60_000L).contains("rising"))
         assertTrue(SeshBudLogic.onsetPhase(doses, t0 + 12 * 60_000L).contains("peaking"))
-        assertTrue(SeshBudLogic.onsetPhase(doses, t0 + 90 * 60_000L).contains("coming down"))
+        assertTrue(SeshBudLogic.onsetPhase(doses, t0 + 60 * 60_000L).contains("coming down"))
         assertTrue(SeshBudLogic.onsetPhase(emptyList(), t0).contains("Log a dose"))
         // Edibles peak much later than flower.
         val edible = listOf("edible" to t0)
