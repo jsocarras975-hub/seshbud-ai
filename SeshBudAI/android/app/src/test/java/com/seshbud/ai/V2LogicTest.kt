@@ -62,9 +62,9 @@ class V2LogicTest {
             "edible", listOf(5, 5, 5, 5, 5, 5), 90).coerceAtLeast(30))
         assertTrue(V2Logic.personalizedPeakMinutes(
             "dab", listOf(300), 10) <= 45)
-        assertEquals(45, V2Logic.onsetObservationMinutes(0L, 45 * 60_000L))
-        assertNull(V2Logic.onsetObservationMinutes(0L, 10_000L))
-        assertNull(V2Logic.onsetObservationMinutes(0L, 400 * 60_000L))
+        assertEquals(45, V2Logic.onsetObservationMinutes(1_000L, 1_000L + 45 * 60_000L))
+        assertNull(V2Logic.onsetObservationMinutes(1_000L, 11_000L))
+        assertNull(V2Logic.onsetObservationMinutes(1_000L, 1_000L + 400 * 60_000L))
     }
 
     @Test fun onsetLevelUsesPeakOverrides() {
