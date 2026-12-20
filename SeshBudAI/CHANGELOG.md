@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.8.2 — Quick Wins (audit Phase 1; Android versionCode 18, backend 1.8.2)
+- Android Back now closes sheets and returns to Chat from any sub-screen
+  instead of exiting; double-back on Chat exits with a toast.
+- Spoken replies run through cleanMarkdown — no asterisks/bullets aloud.
+- Exit removed from the chat bar; Sign out (with confirm) lives in the
+  More sheet and Profile.
+- Smoke background setting in Profile: Full / Subtle / Off, persisted;
+  battery saver or reduced-motion starts new installs on Subtle.
+- Edge-to-edge with status-bar padding; draft + open screen survive
+  rotation (rememberSaveable); streaming updates throttled to ~16/s;
+  header button relabeled "◐ Accent" (cycles accent themes, vibes override).
+- Bud orb redesigned as a glass smoke orb: swirling vibe-hued smoke and
+  trichome sparkle inside a glass sphere (rim light, specular shine,
+  refraction edge), detailed expressive face in the smoke (brows, lidded
+  blinking eyes with lashes, nose, blush; per-vibe + thinking/listening
+  expressions, mouth animates while TTS speaks).
+- Background noticeably smokier on Full: 40 layered puffs, curling wisps,
+  fog banks pooling at the bottom, trichome sparkle (Subtle/Off unchanged
+  in spirit — the toggle controls density).
+- Backend: prepareChat context reads run in parallel (Promise.all) for
+  faster first token; /health, /ready and / report version 1.8.2 from one
+  constant; memory-extraction model via GROQ_MEMORY_MODEL.
+
 ## 1.8.1 — Android: cleaner nav, richer home, more cannabisy (versionCode 17)
 - Cleaner nav: 5 main tabs (Chat, Sesh, Create, Stash, Toolkit) + More
   bottom sheet (Gallery, Journal, Memory, History, Profile), persistent

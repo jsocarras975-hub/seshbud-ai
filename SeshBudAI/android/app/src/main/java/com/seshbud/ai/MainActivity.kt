@@ -1,6 +1,10 @@
 package com.seshbud.ai
 
+import android.app.Activity
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Toast
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -12,11 +16,14 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.RecognitionListener
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import java.util.Locale
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
@@ -59,6 +66,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +106,8 @@ private val Night = ConceptBg
 private val Panel = GlassPanel
 private val MintBase = LeafGreen
 private val accentState = mutableStateOf(MintBase)
+// 1.8.2 smoke intensity: "Full" / "Subtle" / "Off", persisted in prefs.
+private val smokeModeState = mutableStateOf("Full")
 private val Mint: Color get() = accentState.value
 private val Themes = linkedMapOf(
     "Mint" to LeafGreen,
@@ -165,6 +175,21 @@ private object SecureTokenStore {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // Smoke default: honor the saved choice; if none was ever made and
+        // battery saver or reduced-motion (animator scale 0) is on, start
+        // Subtle instead of Full. An explicit Profile choice always wins.
+        val prefs = getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+        val savedSmoke = prefs.getString("smoke_mode", null)
+        smokeModeState.value = savedSmoke ?: run {
+            val powerSave = (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                ?.isPowerSaveMode == true
+            val reducedMotion = try {
+                Settings.Global.getFloat(contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+            } catch (_: Exception) { false }
+            if (powerSave || reducedMotion) "Subtle" else "Full"
+        }
         val activity = this
         setContent { SeshBudTheme { SeshBudApp(SecureTokenStore.get(activity), { token ->
             SecureTokenStore.put(activity, token)
@@ -177,8 +202,8 @@ private fun SeshBudTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = darkColorScheme(background = Night, surface = Panel, primary = Mint,
         onBackground = ConceptText, onSurface = ConceptText, secondary = Color(0xFFB9A0FF))) {
         Box(Modifier.fillMaxSize().background(Night)) {
-            SmokeBackground(Mint)
-            content()
+            SmokeBackground(Mint, smokeModeState.value)
+            Box(Modifier.fillMaxSize().statusBarsPadding()) { content() }
         }
     }
 }
@@ -356,23 +381,23 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var register by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable { mutableStateOf("") }
     var attachedImageBase64 by remember { mutableStateOf<String?>(null) }
     var attachedImageMime by remember { mutableStateOf("image/jpeg") }
     var generatedImage by remember { mutableStateOf<Bitmap?>(null) }
-    var imagePrompt by remember { mutableStateOf("") }
-    var showImageStudio by remember { mutableStateOf(false) }
-    var showGallery by remember { mutableStateOf(false) }
+    var imagePrompt by rememberSaveable { mutableStateOf("") }
+    var showImageStudio by rememberSaveable { mutableStateOf(false) }
+    var showGallery by rememberSaveable { mutableStateOf(false) }
     var galleryImages by remember { mutableStateOf(listOf<GalleryImage>()) }
     var selectedGalleryImage by remember { mutableStateOf<Bitmap?>(null) }
     var imageEditPrompt by remember { mutableStateOf("") }
     var persona by remember { mutableStateOf("classic") }
-    var showMemories by remember { mutableStateOf(false) }
-    var showJournal by remember { mutableStateOf(false) }
-    var showSesh by remember { mutableStateOf(false) }
+    var showMemories by rememberSaveable { mutableStateOf(false) }
+    var showJournal by rememberSaveable { mutableStateOf(false) }
+    var showSesh by rememberSaveable { mutableStateOf(false) }
     var showToolkit by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
-    var showStash by remember { mutableStateOf(false) }
+    var showStash by rememberSaveable { mutableStateOf(false) }
     var vibeIdx by remember { mutableStateOf(0) }
     var tbreakTargetDays by remember { mutableStateOf<Int?>(null) }
     var tbreakStartedMs by remember { mutableStateOf<Long?>(null) }
@@ -403,15 +428,17 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var autoMemory by remember { mutableStateOf(true) }
     var deepAnswers by remember { mutableStateOf(false) }
     var themeName by remember { mutableStateOf("Mint") }
-    var showHistory by remember { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
     var historySearch by remember { mutableStateOf("") }
-    var showProfile by remember { mutableStateOf(false) }
+    var showProfile by rememberSaveable { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var displayName by remember { mutableStateOf("") }
     var currentPassword by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var deletePassword by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmSignOut by remember { mutableStateOf(false) }
+    var lastBackMs by rememberSaveable { mutableStateOf(0L) }
     var speakReplies by remember { mutableStateOf(true) }
     var voiceStyle by remember { mutableStateOf("Warm") }
     var listening by remember { mutableStateOf(false) }
@@ -526,13 +553,22 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
     }
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    var speaking by remember { mutableStateOf(false) }
     DisposableEffect(context) {
         var engine: TextToSpeech? = null
         engine = TextToSpeech(context) { status ->
             if (status == TextToSpeech.SUCCESS) engine?.language = Locale.US
         }
+        // Drives the orb's speaking mouth (1.8.2 glass smoke orb).
+        engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) { speaking = true }
+            override fun onDone(utteranceId: String?) { speaking = false }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { speaking = false }
+            override fun onError(utteranceId: String?, errorCode: Int) { speaking = false }
+        })
         tts = engine
-        onDispose { engine?.stop(); engine?.shutdown(); tts = null }
+        onDispose { engine?.stop(); engine?.shutdown(); tts = null; speaking = false }
     }
     // Declared before the permission launcher so its callback can call it;
     // a local fun declared later is not visible inside the launcher lambda.
@@ -598,7 +634,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
     var conversationId by remember { mutableStateOf<String?>(null) }
     var conversations by remember { mutableStateOf(listOf<Pair<String,String>>()) }
-    var memoryDraft by remember { mutableStateOf("") }
+    var memoryDraft by rememberSaveable { mutableStateOf("") }
     var memories by remember { mutableStateOf(listOf<Pair<String,String>>()) }
     var lines by remember { mutableStateOf(listOf(ChatLine("Yo. I'm SeshBud. Fresh brain, fresh start. What's good?", true))) }
     val scope = rememberCoroutineScope()
@@ -655,9 +691,16 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 var learned = listOf<String>()
                 var replyText: String
                 try {
+                    var lastStreamUiMs = 0L
                     learned = streamChat(chatBody, token) { delta ->
                         streamed.append(delta)
-                        lines = lines.dropLast(1) + ChatLine(streamed.toString(), true)
+                        // Throttle list copies to ~16/s while streaming;
+                        // the final line is set once the stream completes.
+                        val nowMs = System.currentTimeMillis()
+                        if (nowMs - lastStreamUiMs >= 60) {
+                            lastStreamUiMs = nowMs
+                            lines = lines.dropLast(1) + ChatLine(streamed.toString(), true)
+                        }
                     }
                     replyText = streamed.toString()
                         .ifBlank { "My brain returned an empty snack wrapper. Try again." }
@@ -671,7 +714,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 val note = if (learned.isNotEmpty()) "🧠 Remembered: " + learned.joinToString("; ") else ""
                 lines = lines.dropLast(1) + ChatLine(replyText, true, note = note)
                 if (speakReplies) {
-                    tts?.speak(replyText, TextToSpeech.QUEUE_FLUSH, null, "seshbud-reply")
+                    tts?.speak(cleanMarkdown(replyText), TextToSpeech.QUEUE_FLUSH, null, "seshbud-reply")
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Connection failed"
@@ -850,6 +893,47 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         return
     }
 
+    // 1.8.2: system Back closes sheets / returns to Chat instead of
+    // exiting the app; on Chat itself, double-back exits.
+    BackHandler {
+        when {
+            showToolkit -> showToolkit = false
+            showMore -> showMore = false
+            showImageStudio || showGallery || showMemories || showJournal ||
+                showSesh || showStash || showHistory || showProfile -> clearScreens()
+            else -> {
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastBackMs < 2_000) {
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackMs = nowMs
+                    Toast.makeText(context, "Press Back again to exit",
+                        Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out?") },
+            text = { Text("You'll need your email and password to sign back in. " +
+                "Your account, memories, journal and stash stay saved.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = false
+                    showMore = false
+                    clearScreens()
+                    token = null
+                    clearToken()
+                }) { Text("Sign out", color = Color(0xFFFF9C9C)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSignOut = false }) { Text("Stay") }
+            }
+        )
+    }
+
     if (showMore) {
         ModalBottomSheet(onDismissRequest = { showMore = false },
             containerColor = Color(0xFF0A1F12), contentColor = ConceptText) {
@@ -876,6 +960,20 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             Spacer(Modifier.weight(1f))
                             Text("›", color = Mint, fontSize = 20.sp)
                         }
+                    }
+                }
+                Surface(color = GlassPanel, shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, GlassBorder),
+                    modifier = Modifier.fillMaxWidth()
+                        .combinedClickable(onClick = {
+                            showMore = false; confirmSignOut = true
+                        }, onLongClick = {})) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("🚪", fontSize = 20.sp)
+                        Spacer(Modifier.width(14.dp))
+                        Text("Sign out", color = Color(0xFFFF9C9C), fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -1227,7 +1325,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 navigationIcon = { TextButton(onClick = { showProfile = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
         }) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad).padding(20.dp)) {
+            Column(Modifier.fillMaxSize().padding(pad).padding(20.dp)
+                .verticalScroll(rememberScrollState())) {
                 Text("MAKE YOUR BUD YOURS", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(displayName, { displayName = it }, Modifier.fillMaxWidth(), label = { Text("Display name") }, singleLine = true)
@@ -1271,6 +1370,22 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         Box(Modifier.size(16.dp).background(color, CircleShape))
                         Spacer(Modifier.width(8.dp))
                         Text(name, color = Color.White)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Smoke background", color = Muted)
+                Text("Full drifts with trichome sparkle; Subtle is gentler on " +
+                    "battery; Off is plain deep-forest. Battery saver / reduced " +
+                    "motion starts new installs on Subtle.",
+                    color = Muted, fontSize = 11.sp)
+                listOf("Full", "Subtle", "Off").forEach { mode ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = smokeModeState.value == mode, onClick = {
+                            smokeModeState.value = mode
+                            context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+                                .edit().putString("smoke_mode", mode).apply()
+                        })
+                        Text(mode, color = Color.White)
                     }
                 }
                 Button(onClick = {
@@ -1352,6 +1467,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             TextButton(onClick = { showPrivacy = false }) { Text("Close") }
                         }
                     )
+                }
+                Spacer(Modifier.height(22.dp))
+                Divider(color = Muted.copy(alpha = 0.25f))
+                Spacer(Modifier.height(14.dp))
+                Text("ACCOUNT", color = Mint, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton(onClick = { confirmSignOut = true }, enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF9C9C))) {
+                    Text("🚪 Sign out")
                 }
                 Spacer(Modifier.height(22.dp))
                 Divider(color = Color(0xFF704747))
@@ -1878,9 +2001,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             lines = lines + ChatLine("", true)
                             val streamed = StringBuilder()
                             try {
+                                var lastStreamUiMs = 0L
                                 learned = streamChat(chatBody, token) { delta ->
                                     streamed.append(delta)
-                                    lines = lines.dropLast(1) + ChatLine(streamed.toString(), true)
+                                    val nowMs = System.currentTimeMillis()
+                                    if (nowMs - lastStreamUiMs >= 60) {
+                                        lastStreamUiMs = nowMs
+                                        lines = lines.dropLast(1) + ChatLine(streamed.toString(), true)
+                                    }
                                 }
                                 replyText = streamed.toString()
                                     .ifBlank { "My brain returned an empty snack wrapper. Try again." }
@@ -1900,7 +2028,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             val pitch = when (voiceStyle) { "Bright" -> 1.12f; "Slow" -> 0.92f; else -> 0.98f }
                             tts?.setSpeechRate(rate)
                             tts?.setPitch(pitch)
-                            tts?.speak(replyText, TextToSpeech.QUEUE_FLUSH, null, "seshbud-reply")
+                            tts?.speak(cleanMarkdown(replyText), TextToSpeech.QUEUE_FLUSH, null, "seshbud-reply")
                         }
                     } catch (e: Exception) { error = e.message ?: "Connection failed"; lines = lines + ChatLine("I couldn't reach my brain cloud. Check the API connection and try again.", true) }
                     busy = false
@@ -1938,14 +2066,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 Spacer(Modifier.width(8.dp))
                 GlassPillButton("🧰", Mint) { showToolkit = true }
                 Spacer(Modifier.width(8.dp))
-                GlassPillButton("◐", Mint) {
+                GlassPillButton("◐ Accent", Mint) {
                     val names = Themes.keys.toList()
                     val next = names[(names.indexOf(themeName) + 1).mod(names.size)]
                     themeName = next
                     accentState.value = Themes[next] ?: MintBase
                     context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
                         .edit().putString("theme", next).putBoolean("vibe_set", false).apply()
-                    voiceStatus = "Theme: $next"
+                    voiceStatus = "Accent theme: $next (vibe picks override it)"
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -1956,11 +2084,13 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             )
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 BudOrb(orbSize, Mint, active = busy, listening = listening,
+                    speaking = speaking,
                     expression = SeshBudLogic.vibeAt(vibeIdx).name,
                     onTap = { toggleVoice() })
                 Text(
                     when {
                         listening -> "listening… tap the orb to stop"
+                        speaking -> "speaking…"
                         busy -> "thinking…"
                         else -> SeshBudLogic.vibeAt(vibeIdx).name.lowercase() + " vibes"
                     },
@@ -2064,19 +2194,15 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
                 Spacer(Modifier.weight(1f))
                 Text(if (busy) "THINKING…" else "● CONNECTED", color = if (busy) Muted else Mint, fontSize = 9.sp)
-                TextButton(onClick = { token = null; clearToken() },
-                    contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("Exit", color = Muted, fontSize = 10.sp)
-                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("VOICE REPLIES", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 Switch(checked = speakReplies, onCheckedChange = {
                     speakReplies = it
-                    if (!it) tts?.stop()
+                    if (!it) { tts?.stop(); speaking = false }
                     savePrefs()
                 })
-                TextButton(onClick = { tts?.stop() }) { Text("Stop", color = Muted, fontSize = 10.sp) }
+                TextButton(onClick = { tts?.stop(); speaking = false }) { Text("Stop", color = Muted, fontSize = 10.sp) }
                 Text("Style", color = Muted, fontSize = 10.sp)
                 listOf("Warm", "Bright", "Slow").forEach { style ->
                     TextButton(onClick = {

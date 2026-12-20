@@ -97,6 +97,10 @@ const chatSchema = z.object({
   .refine(v => v.messages.reduce((sum, m) => sum + m.content.length, 0) <= 32_000, { message: 'Conversation payload is too large' });
 const memorySchema = z.object({ content: z.string().trim().min(1).max(2000), category: z.enum(['preference','profile','goal','other']).default('other') });
 
+// Single source of truth for the backend release; /health, /ready and /
+// all report it so the deployed version is never a stale literal.
+const VERSION = '1.8.2';
+
 const personas: Record<string, string> = {
   classic: 'You are SeshBud, a funny, candid, warm AI companion. Be conversational, clever, and direct. Never pretend to be human or a medical professional. Do not encourage illegal activity or impaired driving. For health concerns, give cautious general information and encourage appropriate professional care.',
   comedian: 'You are SeshBud in comedian mode: quick wit, playful roasts when welcome, absurd metaphors, and genuinely useful answers. Never punch down or sacrifice safety for a joke.',
@@ -107,12 +111,12 @@ const personas: Record<string, string> = {
 app.get('/', async () => ({
   ok: true,
   service: 'seshbud-api',
-  version: '1.7.0',
+  version: VERSION,
   message: 'SeshBudAI backend API. This is not a website; the Android app talks to /v1/* endpoints.',
   endpoints: { health: '/health', ready: '/ready' },
 }));
 app.get('/favicon.ico', async (_request, reply) => reply.code(204).send());
-app.get('/health', async () => ({ ok: true, service: 'seshbud-api', version: '1.7.0' }));
+app.get('/health', async () => ({ ok: true, service: 'seshbud-api', version: VERSION }));
 
 // Readiness reports capability flags only. Never return credentials, connection
 // strings, or provider errors. It has no side effects (cleanup runs on a timer,
@@ -131,7 +135,7 @@ app.get('/ready', async (_request, reply) => {
     cloudGallery: Boolean(s3Bucket && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY)
   };
   const ready = readyCache.database && providers.groq;
-  return reply.code(ready ? 200 : 503).send({ ready, database: readyCache.database, providers, version: '1.7.0' });
+  return reply.code(ready ? 200 : 503).send({ ready, database: readyCache.database, providers, version: VERSION });
 });
 
 // Retry durable cloud-object cleanup jobs. Jobs are claimed with a 5-minute
@@ -416,7 +420,8 @@ async function extractLearnedMemories(userId: string, userMessage: string, key: 
       signal: AbortSignal.timeout(8000),
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'openai/gpt-oss-20b', temperature: 0, max_tokens: 800, reasoning_effort: 'low',
+        model: process.env.GROQ_MEMORY_MODEL ?? process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b',
+        temperature: 0, max_tokens: 800, reasoning_effort: 'low',
         messages: [
           { role: 'system', content: 'Extract durable personal facts or preferences the user states about themselves (likes, dislikes, habits, favorites, goals, constraints). Ignore questions, one-off requests, small talk, and anything generic or temporary. Reply with ONLY a JSON array of at most 2 short strings, each a standalone fact like "Prefers indica strains in the evening". If there is nothing durable, reply with [].' },
           { role: 'user', content: userMessage.slice(0, 2000) }
@@ -474,13 +479,28 @@ async function prepareChat(request: any, parsed: z.infer<typeof chatSchema>): Pr
   }
   const key = process.env.GROQ_API_KEY;
   if (!key) return { ok: false, status: 503, body: { error: 'AI service is not configured yet' } };
-  const prefs = await pool.query('SELECT auto_memory, deep_answers FROM users WHERE id=$1', [userId]);
+  // 1.8.2: every context read below is independent (all keyed by userId /
+  // conversationId), so run them concurrently instead of sequentially —
+  // cuts time-to-first-token by several DB round trips per chat turn.
+  // Ownership (404) and missing-key (503) checks above keep their order.
+  const latestUserMessage = parsed.messages[parsed.messages.length - 1];
+  const [prefs, memories, journal, storedHistory, seshContext, stash] = await Promise.all([
+    pool.query('SELECT auto_memory, deep_answers FROM users WHERE id=$1', [userId]),
+    pool.query('SELECT content FROM memories WHERE user_id=$1 ORDER BY created_at DESC LIMIT 12', [userId]),
+    pool.query('SELECT strain,effects,rating,notes FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 8', [userId]),
+    parsed.conversationId
+      ? pool.query(
+          'SELECT role, content FROM conversation_messages WHERE conversation_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 20',
+          [parsed.conversationId, userId])
+      : Promise.resolve(null),
+    buildSeshContext(userId).catch(() => ''),
+    pool.query(
+      'SELECT strain_name, grams, type FROM stash_items WHERE user_id=$1 AND grams > 0 ORDER BY updated_at DESC LIMIT 12', [userId]
+    ).catch(() => ({ rows: [] as any[] }))
+  ]);
   const autoMemory = prefs.rows[0]?.auto_memory !== false;
   const deepAnswers = prefs.rows[0]?.deep_answers === true;
-  const memories = await pool.query('SELECT content FROM memories WHERE user_id=$1 ORDER BY created_at DESC LIMIT 12', [userId]);
   const memoryContext = memories.rows.length ? '\nUser-approved memories (use only when relevant; do not infer extra personal facts):\n' + memories.rows.map((r: {content:string}) => `- ${r.content}`).join('\n') : '';
-  const journal = await pool.query(
-    'SELECT strain,effects,rating,notes FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 8', [userId]);
   const journalContext = journal.rows.length
     ? "\nUser's strain journal (their own logged experiences; use it when recommending strains or effects):\n" +
       (journal.rows as Array<{strain:string;effects:string;rating:number;notes:string}>)
@@ -489,17 +509,9 @@ async function prepareChat(request: any, parsed: z.infer<typeof chatSchema>): Pr
   // Never trust client-supplied assistant turns: with a conversation, history
   // comes from the database; without one, only the user's own messages are
   // forwarded. This stops fabricated "the assistant already agreed" history.
-  const latestUserMessage = parsed.messages[parsed.messages.length - 1];
-  let history: Array<{ role: string; content: string }>;
-  if (parsed.conversationId) {
-    const stored = await pool.query(
-      'SELECT role, content FROM conversation_messages WHERE conversation_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 20',
-      [parsed.conversationId, userId]
-    );
-    history = (stored.rows as Array<{ role: string; content: string }>).reverse();
-  } else {
-    history = parsed.messages.filter(m => m.role === 'user').slice(0, -1);
-  }
+  const history: Array<{ role: string; content: string }> = storedHistory
+    ? (storedHistory.rows as Array<{ role: string; content: string }>).reverse()
+    : parsed.messages.filter(m => m.role === 'user').slice(0, -1);
   const chatMessages: any[] = [...history, latestUserMessage].map((message, index, all) => {
     if (index === all.length - 1 && parsed.imageData) {
       return { role: 'user', content: [
@@ -509,10 +521,6 @@ async function prepareChat(request: any, parsed: z.infer<typeof chatSchema>): Pr
     }
     return { role: message.role, content: message.content };
   });
-  const seshContext = await buildSeshContext(userId).catch(() => '');
-  const stash = await pool.query(
-    'SELECT strain_name, grams, type FROM stash_items WHERE user_id=$1 AND grams > 0 ORDER BY updated_at DESC LIMIT 12', [userId]
-  ).catch(() => ({ rows: [] as any[] }));
   const stashContext = stash.rows.length
     ? '\nCurrent stash (what they actually have on hand; prefer suggesting from stash + journal):\n' +
       (stash.rows as any[]).map(s => `- ${s.strain_name} (${s.type}, ${Number(s.grams)}g left)`).join('\n')

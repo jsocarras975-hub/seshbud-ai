@@ -33,6 +33,7 @@ const NOT_IMAGE = Buffer.from('this is definitely not an image at all........').
 before(async () => {
   const health = await call('GET', '/health');
   assert.equal(health.status, 200, 'API must be running for integration tests');
+  assert.equal(health.json.version, '1.8.2', '/health reports the backend release');
 });
 
 test('register, then authenticated request works', async () => {
