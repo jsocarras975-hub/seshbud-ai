@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
   voice_replies BOOLEAN NOT NULL DEFAULT true,
   auto_memory BOOLEAN NOT NULL DEFAULT true,
   deep_answers BOOLEAN NOT NULL DEFAULT false,
+  settings JSONB NOT NULL DEFAULT '{}'::jsonb,
   token_version INTEGER NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -159,3 +160,10 @@ CREATE TABLE IF NOT EXISTS stash_items (
 CREATE INDEX IF NOT EXISTS stash_items_user_idx ON stash_items(user_id, updated_at DESC);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS tbreak_target_days INTEGER CHECK (tbreak_target_days IS NULL OR (tbreak_target_days BETWEEN 1 AND 365));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS tbreak_started_at TIMESTAMPTZ;
+
+-- Settings + profile (1.9.0): per-user JSONB settings blob (custom
+-- instructions, response length, context-source toggles, appearance,
+-- voice, sesh defaults, reminders). Validated in the API layer; the DB
+-- only guarantees an object-shaped default. Run db:init before deploying
+-- a backend that reads this column.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}'::jsonb;

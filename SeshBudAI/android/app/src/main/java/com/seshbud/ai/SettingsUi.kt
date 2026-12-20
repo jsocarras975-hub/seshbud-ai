@@ -1,0 +1,821 @@
+package com.seshbud.ai
+
+/**
+ * 1.9.0 — settings model + searchable Settings hub + markdown renderer +
+ * segmented control. Settings persist locally (prefs JSON) and sync to the
+ * backend via PATCH /v1/me { settings: {...} } (debounced in MainActivity);
+ * loaded from GET /v1/me user.settings at startup.
+ */
+
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.json.JSONObject
+
+internal data class ContextSources(
+    val stash: Boolean = true, val journal: Boolean = true,
+    val sesh: Boolean = true, val checkins: Boolean = true,
+    val memories: Boolean = true
+)
+
+internal data class SeshSettings(
+    val customInstructions: String = "",
+    val responseLength: String = "balanced",          // brief|balanced|detailed
+    val contextSources: ContextSources = ContextSources(),
+    val colorMode: String = "dark",                   // dark|oled|light|system
+    val accentMode: String = "followVibe",            // followVibe|fixed
+    val fixedAccent: String = "leaf",
+    val smokeMode: String = "full",                   // full|subtle|off
+    val textScale: Float = 1f,
+    val voiceName: String = "",
+    val voiceSpeed: Float = 1f,
+    val voicePitch: Float = 1f,
+    val cleanMarkdownTts: Boolean = true,
+    val handsFree: Boolean = false,
+    val defaultMethod: String = "flower",
+    val doseIncrementGrams: Double = 0.5,
+    val doseIncrementMg: Double = 10.0,
+    val autoDeductStash: Boolean = false,
+    val edibleTimerMinutes: Int = 120,
+    val checkinPromptHour: Int = 20,
+    val hydrationReminders: Boolean = false,
+    val windDownReminders: Boolean = false,
+    val discreetMode: Boolean = false
+)
+
+internal val settingsState = mutableStateOf(SeshSettings())
+
+/** Fixed-accent choices (id, label, raw color). Cannabisy, no blue. */
+internal val FixedAccents = listOf(
+    Triple("leaf", "Leaf", Color(0xFF7CF29A)),
+    Triple("bud", "Bud", Color(0xFF2E9E57)),
+    Triple("purpleHaze", "Purple Haze", Color(0xFFC4A6FF)),
+    Triple("pistil", "Pistil", Color(0xFFFF9E4F)),
+    Triple("gold", "Gold", Color(0xFFF5C542)),
+    Triple("pink", "Pink", Color(0xFFFF8FCE))
+)
+internal fun fixedAccentColor(id: String): Color =
+    FixedAccents.firstOrNull { it.first == id }?.third ?: LeafGreenRaw
+
+internal fun SeshSettings.toJson(): JSONObject = JSONObject()
+    .put("customInstructions", customInstructions)
+    .put("responseLength", responseLength)
+    .put("contextSources", JSONObject()
+        .put("stash", contextSources.stash).put("journal", contextSources.journal)
+        .put("sesh", contextSources.sesh).put("checkins", contextSources.checkins)
+        .put("memories", contextSources.memories))
+    .put("colorMode", colorMode).put("accentMode", accentMode)
+    .put("fixedAccent", fixedAccent).put("smokeMode", smokeMode)
+    .put("textScale", textScale.toDouble()).put("voiceName", voiceName)
+    .put("voiceSpeed", voiceSpeed.toDouble()).put("voicePitch", voicePitch.toDouble())
+    .put("cleanMarkdownTts", cleanMarkdownTts).put("handsFree", handsFree)
+    .put("defaultMethod", defaultMethod)
+    .put("doseIncrementGrams", doseIncrementGrams)
+    .put("doseIncrementMg", doseIncrementMg)
+    .put("autoDeductStash", autoDeductStash)
+    .put("edibleTimerMinutes", edibleTimerMinutes)
+    .put("checkinPromptHour", checkinPromptHour)
+    .put("hydrationReminders", hydrationReminders)
+    .put("windDownReminders", windDownReminders)
+    .put("discreetMode", discreetMode)
+
+/** Tolerant parse: accepts camelCase or snake_case, missing = defaults. */
+internal fun settingsFromJson(obj: JSONObject?, base: SeshSettings = SeshSettings()): SeshSettings {
+    if (obj == null) return base
+    fun str(camel: String, snake: String, fallback: String): String =
+        obj.optString(camel, obj.optString(snake, fallback)).ifBlank { fallback }
+    fun bool(camel: String, snake: String, fallback: Boolean): Boolean =
+        if (obj.has(camel)) obj.optBoolean(camel, fallback)
+        else if (obj.has(snake)) obj.optBoolean(snake, fallback) else fallback
+    fun dbl(camel: String, snake: String, fallback: Double): Double =
+        if (obj.has(camel)) obj.optDouble(camel, fallback)
+        else if (obj.has(snake)) obj.optDouble(snake, fallback) else fallback
+    fun int(camel: String, snake: String, fallback: Int): Int =
+        if (obj.has(camel)) obj.optInt(camel, fallback)
+        else if (obj.has(snake)) obj.optInt(snake, fallback) else fallback
+    val cs = obj.optJSONObject("contextSources") ?: obj.optJSONObject("context_sources")
+    return base.copy(
+        customInstructions = obj.optString("customInstructions",
+            obj.optString("custom_instructions", base.customInstructions))
+            .takeUnless { it == "null" } ?: base.customInstructions,
+        responseLength = str("responseLength", "response_length", base.responseLength),
+        contextSources = if (cs == null) base.contextSources else ContextSources(
+            stash = cs.optBoolean("stash", base.contextSources.stash),
+            journal = cs.optBoolean("journal", base.contextSources.journal),
+            sesh = cs.optBoolean("sesh", base.contextSources.sesh),
+            checkins = cs.optBoolean("checkins", base.contextSources.checkins),
+            memories = cs.optBoolean("memories", base.contextSources.memories)),
+        colorMode = str("colorMode", "color_mode", base.colorMode),
+        accentMode = str("accentMode", "accent_mode", base.accentMode),
+        fixedAccent = str("fixedAccent", "fixed_accent", base.fixedAccent),
+        smokeMode = str("smokeMode", "smoke_mode", base.smokeMode),
+        textScale = dbl("textScale", "text_scale", base.textScale.toDouble())
+            .toFloat().coerceIn(0.85f, 1.3f),
+        voiceName = obj.optString("voiceName", obj.optString("voice_name", base.voiceName))
+            .takeUnless { it == "null" } ?: base.voiceName,
+        voiceSpeed = dbl("voiceSpeed", "voice_speed", base.voiceSpeed.toDouble())
+            .toFloat().coerceIn(0.5f, 1.5f),
+        voicePitch = dbl("voicePitch", "voice_pitch", base.voicePitch.toDouble())
+            .toFloat().coerceIn(0.5f, 1.5f),
+        cleanMarkdownTts = bool("cleanMarkdownTts", "clean_markdown_tts", base.cleanMarkdownTts),
+        handsFree = bool("handsFree", "hands_free", base.handsFree),
+        defaultMethod = str("defaultMethod", "default_method", base.defaultMethod),
+        doseIncrementGrams = dbl("doseIncrementGrams", "dose_increment_grams",
+            base.doseIncrementGrams).coerceIn(0.1, 2.0),
+        doseIncrementMg = dbl("doseIncrementMg", "dose_increment_mg",
+            base.doseIncrementMg).coerceIn(1.0, 100.0),
+        autoDeductStash = bool("autoDeductStash", "auto_deduct_stash", base.autoDeductStash),
+        edibleTimerMinutes = int("edibleTimerMinutes", "edible_timer_minutes",
+            base.edibleTimerMinutes).coerceIn(15, 360),
+        checkinPromptHour = int("checkinPromptHour", "checkin_prompt_hour",
+            base.checkinPromptHour).coerceIn(0, 23),
+        hydrationReminders = bool("hydrationReminders", "hydration_reminders",
+            base.hydrationReminders),
+        windDownReminders = bool("windDownReminders", "wind_down_reminders",
+            base.windDownReminders),
+        discreetMode = bool("discreetMode", "discreet_mode", base.discreetMode)
+    )
+}
+
+internal fun loadLocalSettings(context: Context): SeshSettings? = try {
+    val raw = context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+        .getString("settings_json", null)
+    if (raw.isNullOrBlank()) null else settingsFromJson(JSONObject(raw))
+} catch (_: Exception) { null }
+
+internal fun saveLocalSettings(context: Context, settings: SeshSettings) {
+    try {
+        context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE).edit()
+            .putString("settings_json", settings.toJson().toString())
+            .putString("smoke_mode", when (settings.smokeMode) {
+                "subtle" -> "Subtle"; "off" -> "Off"; else -> "Full"
+            })
+            .apply()
+    } catch (_: Exception) { /* local persistence is best-effort */ }
+}
+
+// --- Segmented control (Stash|Journal, Create|Vault) ----------------------
+@Composable
+internal fun SegmentedRow(
+    options: List<String>, selected: String, accent: Color,
+    onSelect: (String) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(999.dp))
+            .background(GlassPanel)
+            .border(1.dp, GlassBorder, RoundedCornerShape(999.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            Surface(
+                color = if (isSelected) accent.copy(alpha = 0.30f) else Color.Transparent,
+                shape = RoundedCornerShape(999.dp),
+                border = if (isSelected) BorderStroke(1.dp, accent.copy(alpha = 0.8f)) else null,
+                modifier = Modifier.weight(1f).clickable { onSelect(option) }
+            ) {
+                Text(option, color = if (isSelected) accent else ConceptText,
+                    fontSize = 13.sp, maxLines = 1,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
+}
+
+// --- Markdown rendering ----------------------------------------------------
+/** Inline **bold**, *italic*, `code`, [text](url) -> AnnotatedString. */
+private fun inlineMarkdown(raw: String, accent: Color): AnnotatedString =
+    buildAnnotatedString {
+        var rest = raw
+        while (rest.isNotEmpty()) {
+            val boldAt = rest.indexOf("**")
+            val codeAt = rest.indexOf('`')
+            val linkAt = rest.indexOf('[')
+            var italicAt = -1
+            var scan = 0
+            while (scan < rest.length) {
+                val star = rest.indexOf('*', scan)
+                if (star < 0) break
+                if (star + 1 < rest.length && rest[star + 1] == '*') { scan = star + 2; continue }
+                italicAt = star; break
+            }
+            val candidates = listOf(boldAt, codeAt, linkAt, italicAt).filter { it >= 0 }
+            if (candidates.isEmpty()) { append(rest); break }
+            val at = candidates.min()
+            append(rest.substring(0, at))
+            rest = rest.substring(at)
+            when {
+                rest.startsWith("**") -> {
+                    val end = rest.indexOf("**", 2)
+                    if (end < 0) { append(rest.replace("**", "")); break }
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(inlineMarkdown(rest.substring(2, end), accent))
+                    }
+                    rest = rest.substring(end + 2)
+                }
+                rest.startsWith("`") -> {
+                    val end = rest.indexOf('`', 1)
+                    if (end < 0) { append(rest.replace("`", "")); break }
+                    withStyle(SpanStyle(fontFamily = FontFamily.Monospace,
+                        background = accent.copy(alpha = 0.16f))) {
+                        append(rest.substring(1, end))
+                    }
+                    rest = rest.substring(end + 1)
+                }
+                rest.startsWith("[") -> {
+                    val close = rest.indexOf("](")
+                    val endParen = if (close >= 0) rest.indexOf(')', close + 2) else -1
+                    if (close < 0 || endParen < 0) { append("["); rest = rest.substring(1) }
+                    else {
+                        val label = rest.substring(1, close)
+                        val url = rest.substring(close + 2, endParen)
+                        pushStringAnnotation("URL", url)
+                        withStyle(SpanStyle(color = accent,
+                            textDecoration = TextDecoration.Underline)) { append(label) }
+                        pop()
+                        rest = rest.substring(endParen + 1)
+                    }
+                }
+                rest.startsWith("*") -> {
+                    val end = rest.indexOf('*', 1)
+                    if (end < 0) { append(rest.replace("*", "")); break }
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                        append(inlineMarkdown(rest.substring(1, end), accent))
+                    }
+                    rest = rest.substring(end + 1)
+                }
+                else -> { append(rest.first().toString()); rest = rest.substring(1) }
+            }
+        }
+    }
+
+/**
+ * Fuller markdown for chat bubbles: headings, bullets, numbered lists,
+ * blockquotes, fenced code, tables (flattened), inline bold/italic/code/
+ * clickable links.
+ */
+@Composable
+internal fun MarkdownText(raw: String, color: Color, accent: Color, fontSizeSp: Float = 14f) {
+    val lines = remember(raw) { raw.lines() }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        var i = 0
+        while (i < lines.size) {
+            val line = lines[i]
+            val trimmed = line.trim()
+            when {
+                trimmed.isBlank() -> Spacer(Modifier.height(4.dp))
+                trimmed.startsWith("```") -> {
+                    val code = StringBuilder()
+                    i++
+                    while (i < lines.size && !lines[i].trim().startsWith("```")) {
+                        code.appendLine(lines[i]); i++
+                    }
+                    Surface(color = GlassPanel, shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GlassBorder),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(code.toString().trimEnd(), color = color,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = (fontSizeSp - 1f).sp,
+                            modifier = Modifier.padding(10.dp)
+                                .horizontalScroll(rememberScrollState()))
+                    }
+                }
+                trimmed.matches(Regex("\\|?[\\s:|-]+\\|?")) && trimmed.contains("-") -> Unit
+                trimmed.startsWith("#") -> {
+                    val level = trimmed.takeWhile { it == '#' }.length.coerceIn(1, 6)
+                    val text = trimmed.drop(level).trim()
+                    MarkdownLine(text, color, accent,
+                        fontSizeSp + (4 - level).coerceAtLeast(0) * 1.5f, bold = true)
+                }
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") ||
+                    trimmed.startsWith("• ") -> {
+                    Row {
+                        Text("•  ", color = accent, fontSize = fontSizeSp.sp,
+                            fontWeight = FontWeight.Bold)
+                        MarkdownLine(trimmed.substring(2), color, accent, fontSizeSp,
+                            modifier = Modifier.weight(1f))
+                    }
+                }
+                trimmed.matches(Regex("^\\d+[.)]\\s+.*")) -> {
+                    val marker = trimmed.substringBefore(' ')
+                    Row {
+                        Text("$marker ", color = accent, fontSize = fontSizeSp.sp,
+                            fontWeight = FontWeight.Bold)
+                        MarkdownLine(trimmed.substringAfter(' '), color, accent, fontSizeSp,
+                            modifier = Modifier.weight(1f))
+                    }
+                }
+                trimmed.startsWith("> ") -> {
+                    Row {
+                        Box(Modifier.width(3.dp).heightIn(min = 18.dp)
+                            .background(accent.copy(alpha = 0.6f), RoundedCornerShape(2.dp)))
+                        Spacer(Modifier.width(8.dp))
+                        MarkdownLine(trimmed.substring(2), color, accent, fontSizeSp,
+                            italic = true, modifier = Modifier.weight(1f))
+                    }
+                }
+                trimmed == "---" || trimmed == "***" ->
+                    HorizontalDivider(color = GlassBorder)
+                trimmed.startsWith("|") -> {
+                    val cells = trimmed.trim('|').split('|').map { it.trim() }
+                        .filter { it.isNotBlank() }
+                    MarkdownLine(cells.joinToString("  ·  "), color, accent, fontSizeSp)
+                }
+                else -> MarkdownLine(trimmed, color, accent, fontSizeSp)
+            }
+            i++
+        }
+    }
+}
+
+@Composable
+private fun MarkdownLine(
+    text: String, color: Color, accent: Color, fontSizeSp: Float,
+    bold: Boolean = false, italic: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val annotated = remember(text, accent) { inlineMarkdown(text, accent) }
+    ClickableText(
+        modifier = modifier,
+        text = annotated,
+        style = TextStyle(color = color, fontSize = fontSizeSp.sp,
+            lineHeight = (fontSizeSp * 1.45f).sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal),
+        onClick = { offset ->
+            annotated.getStringAnnotations("URL", offset, offset)
+                .firstOrNull()?.let { openUrl(context, it.item) }
+        }
+    )
+}
+
+// --- Settings hub ----------------------------------------------------------
+@Composable
+private fun SettingsSection(
+    title: String, emoji: String, keywords: String, query: String,
+    accent: Color, scale: Float, content: @Composable ColumnScope.() -> Unit
+) {
+    val q = query.trim().lowercase()
+    if (q.isNotEmpty() && !title.lowercase().contains(q) &&
+        !keywords.lowercase().contains(q)) return
+    Surface(color = GlassPanel, shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, GlassBorder), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("$emoji  $title", color = accent, fontSize = (15f * scale).sp,
+                fontWeight = FontWeight.Black)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    label: String, desc: String, checked: Boolean, scale: Float,
+    enabled: Boolean = true, onChange: (Boolean) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = if (enabled) ConceptText else ConceptMuted,
+                fontSize = (14f * scale).sp)
+            if (desc.isNotBlank()) Text(desc, color = ConceptMuted,
+                fontSize = (11f * scale).sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    }
+}
+
+@Composable
+private fun ChipRow(
+    label: String, options: List<Pair<String, String>>, selected: String,
+    scale: Float, onSelect: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = ConceptMuted, fontSize = (12f * scale).sp,
+            fontWeight = FontWeight.Bold)
+        Row(Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (value, text) ->
+                FilterChip(selected = selected == value, onClick = { onSelect(value) },
+                    label = { Text(text, fontSize = (12f * scale).sp) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(
+    label: String, valueLabel: String, value: Float, range: ClosedFloatingPointRange<Float>,
+    scale: Float, steps: Int = 0, onChange: (Float) -> Unit
+) {
+    Column {
+        Row {
+            Text(label, color = ConceptText, fontSize = (14f * scale).sp,
+                modifier = Modifier.weight(1f))
+            Text(valueLabel, color = ConceptMuted, fontSize = (12f * scale).sp)
+        }
+        Slider(value = value, onValueChange = onChange, valueRange = range, steps = steps)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsScreen(
+    accent: Color,
+    settings: SeshSettings, onSettings: (SeshSettings) -> Unit,
+    persona: String, onPersona: (String) -> Unit,
+    deepAnswers: Boolean, onDeepAnswers: (Boolean) -> Unit,
+    autoMemory: Boolean, onAutoMemory: (Boolean) -> Unit,
+    speakReplies: Boolean, onSpeakReplies: (Boolean) -> Unit,
+    displayName: String, onDisplayName: (String) -> Unit,
+    voiceNames: List<String>, onTestVoice: () -> Unit,
+    onManageMemories: () -> Unit,
+    onExport: () -> Unit,
+    onChangePassword: (String, String) -> Unit,
+    onSignOut: () -> Unit,
+    onDeleteAccount: (String) -> Unit,
+    diagnostics: String, onDiagnostics: () -> Unit,
+    busy: Boolean, status: String, error: String,
+    onBack: () -> Unit,
+    bottomBar: @Composable () -> Unit
+) {
+    val scale = settings.textScale
+    var query by remember { mutableStateOf("") }
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deletePassword by remember { mutableStateOf("") }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var voiceMenuOpen by remember { mutableStateOf(false) }
+    Scaffold(containerColor = Color.Transparent,
+        bottomBar = { Column(Modifier.navigationBarsPadding()) { bottomBar() } },
+        topBar = {
+            TopAppBar(title = { Text("Settings", color = ConceptText) },
+                navigationIcon = {
+                    TextButton(onClick = onBack) { Text("Back", color = accent) }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = ConceptBg))
+        }) { pad ->
+        Column(
+            Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("MAKE YOUR BUD YOURS", color = accent, fontSize = 10.sp,
+                fontWeight = FontWeight.Bold)
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(),
+                label = { Text("🔎 Search settings") }, singleLine = true,
+                shape = RoundedCornerShape(999.dp))
+            if (status.isNotBlank()) Text(status, color = accent,
+                fontSize = (12f * scale).sp)
+            if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C),
+                fontSize = (12f * scale).sp)
+
+            SettingsSection("AI & Brain", "🧠",
+                "persona personality custom instructions response length deep answers " +
+                    "auto memory memories context stash journal sesh checkins display name",
+                query, accent, scale) {
+                OutlinedTextField(displayName, onDisplayName, Modifier.fillMaxWidth(),
+                    label = { Text("Display name") }, singleLine = true)
+                ChipRow("Personality",
+                    listOf("classic" to "Classic", "comedian" to "Comedian",
+                        "chill" to "Chill", "coach" to "Coach"),
+                    persona, scale, onPersona)
+                OutlinedTextField(settings.customInstructions,
+                    { onSettings(settings.copy(customInstructions = it)) },
+                    Modifier.fillMaxWidth(), minLines = 2,
+                    label = { Text("Custom instructions for SeshBud") },
+                    placeholder = { Text("e.g. Keep it short, call me boss, no lectures") })
+                ChipRow("Response length",
+                    listOf("brief" to "Brief", "balanced" to "Balanced",
+                        "detailed" to "Detailed"),
+                    settings.responseLength, scale) {
+                    onSettings(settings.copy(responseLength = it))
+                }
+                SwitchRow("Deep answers", "Bigger brain, slower replies.",
+                    deepAnswers, scale) { onDeepAnswers(it) }
+                SwitchRow("Auto-memory",
+                    "SeshBud learns preferences from chat. Review them anytime.",
+                    autoMemory, scale) { onAutoMemory(it) }
+                OutlinedButton(onClick = onManageMemories) {
+                    Text("🧠 Manage memories", color = accent)
+                }
+                Text("What SeshBud can see in chat", color = ConceptMuted,
+                    fontSize = (12f * scale).sp, fontWeight = FontWeight.Bold)
+                val cs = settings.contextSources
+                SwitchRow("Stash", "", cs.stash, scale) {
+                    onSettings(settings.copy(contextSources = cs.copy(stash = it))) }
+                SwitchRow("Strain journal", "", cs.journal, scale) {
+                    onSettings(settings.copy(contextSources = cs.copy(journal = it))) }
+                SwitchRow("Sesh & doses", "", cs.sesh, scale) {
+                    onSettings(settings.copy(contextSources = cs.copy(sesh = it))) }
+                SwitchRow("Check-ins", "", cs.checkins, scale) {
+                    onSettings(settings.copy(contextSources = cs.copy(checkins = it))) }
+                SwitchRow("Memories", "", cs.memories, scale) {
+                    onSettings(settings.copy(contextSources = cs.copy(memories = it))) }
+            }
+
+            SettingsSection("Voice & Audio", "🔊",
+                "voice spoken replies tts speed pitch hands free clean markdown test",
+                query, accent, scale) {
+                SwitchRow("Spoken replies", "SeshBud reads replies out loud.",
+                    speakReplies, scale) { onSpeakReplies(it) }
+                SwitchRow("Clean markdown for speech",
+                    "Strip **, #, links etc. before speaking.",
+                    settings.cleanMarkdownTts, scale) {
+                    onSettings(settings.copy(cleanMarkdownTts = it)) }
+                if (voiceNames.isNotEmpty()) {
+                    Text("Voice", color = ConceptMuted, fontSize = (12f * scale).sp,
+                        fontWeight = FontWeight.Bold)
+                    Box {
+                        OutlinedButton(onClick = { voiceMenuOpen = true }) {
+                            Text(settings.voiceName.ifBlank { "System default" },
+                                color = accent, maxLines = 1)
+                        }
+                        DropdownMenu(voiceMenuOpen, { voiceMenuOpen = false }) {
+                            DropdownMenuItem(text = { Text("System default") },
+                                onClick = {
+                                    voiceMenuOpen = false
+                                    onSettings(settings.copy(voiceName = ""))
+                                })
+                            voiceNames.take(60).forEach { name ->
+                                DropdownMenuItem(text = { Text(name) }, onClick = {
+                                    voiceMenuOpen = false
+                                    onSettings(settings.copy(voiceName = name))
+                                })
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(settings.voiceName,
+                        { onSettings(settings.copy(voiceName = it)) },
+                        Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Voice name (blank = system default)") })
+                }
+                SliderRow("Speech speed", "%.2fx".format(settings.voiceSpeed),
+                    settings.voiceSpeed, 0.5f..1.5f, scale) {
+                    onSettings(settings.copy(voiceSpeed = it)) }
+                SliderRow("Voice pitch", "%.2fx".format(settings.voicePitch),
+                    settings.voicePitch, 0.5f..1.5f, scale) {
+                    onSettings(settings.copy(voicePitch = it)) }
+                OutlinedButton(onClick = onTestVoice) {
+                    Text("▶ Test voice", color = accent)
+                }
+                SwitchRow("Hands-free",
+                    "Voice capture keeps listening between phrases instead of " +
+                        "stopping after one. Tap the orb to start/stop.",
+                    settings.handsFree, scale) {
+                    onSettings(settings.copy(handsFree = it)) }
+            }
+
+            SettingsSection("Appearance & Motion", "🎨",
+                "color mode dark oled light system accent smoke text size theme motion",
+                query, accent, scale) {
+                ChipRow("Color mode",
+                    listOf("dark" to "🌿 Dark", "oled" to "⚫ OLED",
+                        "light" to "☀️ Light", "system" to "📱 System"),
+                    settings.colorMode, scale) {
+                    onSettings(settings.copy(colorMode = it)) }
+                ChipRow("Accent",
+                    listOf("followVibe" to "Follow vibe", "fixed" to "Fixed"),
+                    settings.accentMode, scale) {
+                    onSettings(settings.copy(accentMode = it)) }
+                if (settings.accentMode == "fixed") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        FixedAccents.forEach { (id, label, color) ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    Modifier.size(34.dp).clip(CircleShape)
+                                        .background(color)
+                                        .border(
+                                            if (settings.fixedAccent == id) 3.dp else 1.dp,
+                                            if (settings.fixedAccent == id) ConceptText
+                                            else GlassBorder, CircleShape)
+                                        .clickable {
+                                            onSettings(settings.copy(fixedAccent = id))
+                                        })
+                                Text(label, color = ConceptMuted, fontSize = 9.sp,
+                                    maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                ChipRow("Smoke background",
+                    listOf("full" to "Full", "subtle" to "Subtle", "off" to "Off"),
+                    settings.smokeMode, scale) {
+                    onSettings(settings.copy(smokeMode = it)) }
+                Text("Real wispy smoke, drifting up like someone's smoking. " +
+                    "Subtle is gentler on battery.",
+                    color = ConceptMuted, fontSize = (11f * scale).sp)
+                SliderRow("Text size", "${(settings.textScale * 100).toInt()}%",
+                    settings.textScale, 0.85f..1.3f, scale) {
+                    onSettings(settings.copy(textScale = it)) }
+            }
+
+            SettingsSection("Sesh, Stash & Alerts", "🌿",
+                "default method dose increment auto deduct edible timer checkin " +
+                    "hydration wind down reminders alerts",
+                query, accent, scale) {
+                ChipRow("Default method",
+                    listOf("flower", "vape", "edible", "dab", "other")
+                        .map { it to it.replaceFirstChar { c -> c.uppercase() } },
+                    settings.defaultMethod, scale) {
+                    onSettings(settings.copy(defaultMethod = it)) }
+                SliderRow("Dose increment (grams)",
+                    "%.1fg".format(settings.doseIncrementGrams),
+                    settings.doseIncrementGrams.toFloat(), 0.1f..2.0f, scale, steps = 18) {
+                    onSettings(settings.copy(
+                        doseIncrementGrams = (it * 10).toInt() / 10.0)) }
+                SliderRow("Dose increment (mg)",
+                    "${settings.doseIncrementMg.toInt()}mg",
+                    settings.doseIncrementMg.toFloat(), 1f..50f, scale, steps = 48) {
+                    onSettings(settings.copy(doseIncrementMg = it.toInt().toDouble())) }
+                SwitchRow("Auto-deduct from stash",
+                    "Pre-select a stash item when logging a dose so grams come off it.",
+                    settings.autoDeductStash, scale) {
+                    onSettings(settings.copy(autoDeductStash = it)) }
+                SliderRow("Edible wait timer default",
+                    "${settings.edibleTimerMinutes} min",
+                    settings.edibleTimerMinutes.toFloat(), 15f..360f, scale, steps = 22) {
+                    onSettings(settings.copy(edibleTimerMinutes = it.toInt())) }
+                SliderRow("Daily check-in prompt hour",
+                    "%02d:00".format(settings.checkinPromptHour),
+                    settings.checkinPromptHour.toFloat(), 0f..23f, scale, steps = 22) {
+                    onSettings(settings.copy(checkinPromptHour = it.toInt())) }
+                SwitchRow("Hydration reminders",
+                    "Preference saved; reminder scheduling lands in 2.0.",
+                    settings.hydrationReminders, scale) {
+                    onSettings(settings.copy(hydrationReminders = it)) }
+                SwitchRow("Wind-down reminders",
+                    "Preference saved; reminder scheduling lands in 2.0.",
+                    settings.windDownReminders, scale) {
+                    onSettings(settings.copy(windDownReminders = it)) }
+            }
+
+            SettingsSection("Privacy, Security & Data", "🔒",
+                "export data password sign out delete account diagnostics privacy " +
+                    "terms legal biometric discreet security",
+                query, accent, scale) {
+                OutlinedButton(onClick = onExport, enabled = !busy) {
+                    Text("⬇ Export my data (JSON)", color = accent)
+                }
+                Text("Downloads everything on your account and opens the share sheet.",
+                    color = ConceptMuted, fontSize = (11f * scale).sp)
+                HorizontalDivider(color = GlassBorder)
+                Text("Change password", color = ConceptText,
+                    fontSize = (14f * scale).sp, fontWeight = FontWeight.Bold)
+                Text("Changing your password also signs out your other sessions.",
+                    color = ConceptMuted, fontSize = (11f * scale).sp)
+                OutlinedTextField(currentPassword, { currentPassword = it },
+                    Modifier.fillMaxWidth(), label = { Text("Current password") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                OutlinedTextField(newPassword, { newPassword = it },
+                    Modifier.fillMaxWidth(),
+                    label = { Text("New password, 10+ characters") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                Button(onClick = {
+                    onChangePassword(currentPassword, newPassword)
+                    currentPassword = ""; newPassword = ""
+                }, enabled = !busy && currentPassword.isNotBlank() &&
+                    newPassword.length >= 10,
+                    colors = ButtonDefaults.buttonColors(containerColor = accent,
+                        contentColor = Color(0xFF07130B))) {
+                    Text("Update password (signs out other sessions)")
+                }
+                HorizontalDivider(color = GlassBorder)
+                SwitchRow("Biometric lock", "Coming in 2.0", false, scale,
+                    enabled = false) {}
+                SwitchRow("Discreet mode", "Coming in 2.0", settings.discreetMode,
+                    scale, enabled = false) {}
+                OutlinedButton(onClick = onDiagnostics, enabled = !busy) {
+                    Text("🩺 Diagnostics (/ready)", color = accent)
+                }
+                if (diagnostics.isNotBlank()) {
+                    Surface(color = GlassPanel, shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GlassBorder),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text(diagnostics, color = ConceptMuted,
+                            fontFamily = FontFamily.Monospace, fontSize = 11.sp,
+                            modifier = Modifier.padding(10.dp))
+                    }
+                }
+                OutlinedButton(onClick = { showPrivacy = true }) {
+                    Text("Read privacy & terms summary", color = accent)
+                }
+                OutlinedButton(onClick = onSignOut, enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFFFF9C9C))) {
+                    Text("🚪 Sign out")
+                }
+                HorizontalDivider(color = Color(0xFF704747))
+                Text("Delete account", color = Color(0xFFFF9C9C),
+                    fontSize = (14f * scale).sp, fontWeight = FontWeight.Bold)
+                Text("Permanently deletes your account, conversations, memories, " +
+                    "journal, sesh logs and stash. This cannot be undone.",
+                    color = ConceptMuted, fontSize = (12f * scale).sp)
+                OutlinedButton(onClick = { confirmDelete = true }, enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFFFF9C9C))) {
+                    Text("Delete my account")
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+    if (showPrivacy) {
+        AlertDialog(
+            onDismissRequest = { showPrivacy = false },
+            title = { Text("Privacy & Terms") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("SeshBud AI is for adults 21 and older.\n\n" +
+                        "What we store: your email, a hashed password, profile and " +
+                        "settings preferences, conversations, memories (including " +
+                        "auto-memory, which you can switch off), strain journal, sesh " +
+                        "sessions, dose logs, check-ins, stash entries, T-break plans, " +
+                        "and cloud gallery images.\n\n" +
+                        "What we never do: sell your data or ship AI provider keys in " +
+                        "the app.\n\n" +
+                        "AI replies are generated by third-party models through our " +
+                        "server and may be wrong. SeshBud is not a medical, legal, or " +
+                        "financial professional. Never drive impaired.\n\n" +
+                        "Export everything above from Settings, or delete individual " +
+                        "memories, all memories, cloud images, or your entire account " +
+                        "at any time.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacy = false }) { Text("Close") }
+            }
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false; deletePassword = "" },
+            title = { Text("Permanently delete account?") },
+            text = {
+                Column {
+                    Text("This permanently erases your account, chat history, and " +
+                        "saved memories.")
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(deletePassword, { deletePassword = it },
+                        label = { Text("Enter your password to confirm") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDeleteAccount(deletePassword)
+                    deletePassword = ""
+                }, enabled = !busy && deletePassword.isNotBlank()) {
+                    Text("Delete permanently", color = Color(0xFFFF7777))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false; deletePassword = "" }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}

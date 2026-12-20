@@ -1,8 +1,8 @@
 package com.seshbud.ai
 
 /**
- * 1.8.0 — concept UI kit. Recreates Juan's SeshBud concept look natively:
- * drifting smoke, big glowing Bud orb, glass panels, gradient logo,
+ * Concept UI kit. Recreates Juan's SeshBud concept look natively:
+ * drifting smoke, Bud orb artwork (1.9.0), glass panels, gradient logo,
  * sesh clock pill. Palette green/purple/gold only — no blue.
  */
 
@@ -15,12 +15,17 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,18 +36,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -52,153 +65,379 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.random.Random
 
-// 1.8.1 cannabisy palette: deep forest, bud/leaf greens, purple haze,
-// pistil orange-gold. No blue anywhere.
-internal val ConceptBg = Color(0xFF07130B)
-internal val GlassPanel = Color(0x2416311E)
-internal val GlassBorder = Color(0x407FB069)
-internal val ConceptText = Color(0xFFF0F7E8)
-internal val ConceptMuted = Color(0xFFA8C3A0)
+// Cannabisy palette: deep forest, bud/leaf greens, purple haze, pistil
+// orange-gold. No blue anywhere. 1.9.0: the surface/text tokens below are
+// backed by paletteState so Dark / OLED / Light / System actually apply
+// everywhere the tokens are read during composition, without threading a
+// palette parameter through every screen.
+internal data class SeshPalette(
+    val bg: Color, val panel: Color, val border: Color,
+    val text: Color, val muted: Color, val leaf: Color,
+    val sheet: Color, val isLight: Boolean
+)
+internal val DarkPalette = SeshPalette(
+    bg = Color(0xFF07130B), panel = Color(0x2416311E), border = Color(0x407FB069),
+    text = Color(0xFFF0F7E8), muted = Color(0xFFA8C3A0), leaf = Color(0xFF7CF29A),
+    sheet = Color(0xFF0A1F12), isLight = false)
+internal val OledPalette = SeshPalette(
+    bg = Color(0xFF000000), panel = Color(0x1F10261A), border = Color(0x407FB069),
+    text = Color(0xFFF0F7E8), muted = Color(0xFFA8C3A0), leaf = Color(0xFF7CF29A),
+    sheet = Color(0xFF000000), isLight = false)
+internal val LightPalette = SeshPalette(
+    bg = Color(0xFFF2F7E9), panel = Color(0xB3FFFFFF), border = Color(0x592E9E57),
+    text = Color(0xFF14261A), muted = Color(0xFF4A6B52), leaf = Color(0xFF1E7A3C),
+    sheet = Color(0xFFF7FBF0), isLight = true)
+internal val paletteState = mutableStateOf(DarkPalette)
+internal fun paletteFor(colorMode: String, systemDark: Boolean): SeshPalette = when (colorMode) {
+    "oled" -> OledPalette
+    "light" -> LightPalette
+    "system" -> if (systemDark) DarkPalette else LightPalette
+    else -> DarkPalette
+}
+internal val ConceptBg: Color get() = paletteState.value.bg
+internal val GlassPanel: Color get() = paletteState.value.panel
+internal val GlassBorder: Color get() = paletteState.value.border
+internal val ConceptText: Color get() = paletteState.value.text
+internal val ConceptMuted: Color get() = paletteState.value.muted
+internal val SheetColor: Color get() = paletteState.value.sheet
 internal val ConceptGold = Color(0xFFF5C542)
-internal val LeafGreen = Color(0xFF7CF29A)
+internal val LeafGreen: Color get() = paletteState.value.leaf
+/** Raw (dark-mode) leaf, for accent identity comparisons / fixed accents. */
+internal val LeafGreenRaw = Color(0xFF7CF29A)
 internal val BudGreen = Color(0xFF2E9E57)
 internal val DeepBud = Color(0xFF14532D)
 internal val PistilOrange = Color(0xFFFF9E4F)
+internal val PurpleHaze = PurpleHaze
 
 /** Secondary accent = hue rotated toward purple/gold family, never blue. */
 internal fun accentPartner(accent: Color): Color = when {
-    accent == LeafGreen -> Color(0xFFB9A0FF) // chill leaf green -> purple haze
+    accent == LeafGreenRaw || accent == LeafGreen -> PurpleHaze // chill leaf green -> purple haze
     accent == Color(0xFFC4A6FF) -> Color(0xFFFF8FCE) // creative purple haze -> pink
     accent == PistilOrange -> ConceptGold // munchies pistil orange -> gold
     accent == Color(0xFFA78BFA) -> LeafGreen // sleepy deep purple -> leaf
     accent == Color(0xFFFF8FCE) -> Color(0xFFC4A6FF) // social pink-purple -> purple
-    else -> Color(0xFFB9A0FF)
+    else -> PurpleHaze
 }
 
-private data class SmokePuff(
-    val xFrac: Float, val yFrac: Float, val radiusFrac: Float,
-    val speed: Float, val sway: Float, val phase: Float
-)
-
 /**
- * Full-screen drifting smoke (1.8.2: extra smoky). Layered large puffs,
- * curling wisps rising, soft fog banks pooling at the bottom, trichome
- * sparkle — all vibe-hued. mode: "Full" (40 puffs + wisps + fog + sparkle),
- * "Subtle" (12 faint puffs + light fog, battery/reduced-motion friendly),
- * "Off" (nothing). Alphas stay moderate so glass panels/text above read.
+ * Real smoke (1.9.0): thin wispy trails rising and curling like someone
+ * smoking in a dark room — NOT fog blobs. API 33+: AGSL RuntimeShader with
+ * domain-warped fbm; narrow gaussian plume columns whose centers sway and
+ * warp more with height, widen + erode + dissipate as they rise, 3 depth
+ * layers (different speed/scale/alpha), white-green/purple vibe tint.
+ * API <33 fallback: procedurally generated value-noise alpha bitmap tiles
+ * (plume-shaped, blurred by downscale/upscale) scrolling upward in
+ * parallax layers. No hard-edged shapes anywhere.
+ * Modes: Full / Subtle (lower alpha, slower, 2 layers) / Off.
+ * Time only advances while the lifecycle is RESUMED.
  */
+private const val SMOKE_AGSL = """
+uniform float iTime;
+uniform float2 iResolution;
+uniform float3 tintA;
+uniform float3 tintB;
+uniform float intensity;
+uniform float lightMode;
+uniform float quality;
+
+float hash(float2 p) {
+    return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
+}
+float vnoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + float2(1.0, 0.0)), u.x),
+               mix(hash(i + float2(0.0, 1.0)), hash(i + float2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(float2 p) {
+    float v = 0.0;
+    float a = 0.55;
+    for (int i = 0; i < 4; i++) {
+        v += a * vnoise(p);
+        p = float2(p.x * 1.6 - p.y * 1.2, p.x * 1.2 + p.y * 1.6) + float2(3.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+// One depth layer: 3 thin plume columns rising from the bottom.
+float plumeLayer(float2 uv, float seed, float speed, float scale, float baseWidth) {
+    float h = 1.0 - uv.y;                       // height above bottom
+    float rise = iTime * speed;
+    // Domain warp grows with height: trails curl and break apart up top.
+    float2 np = float2(uv.x * scale + seed * 17.0, h * scale * 0.9 - rise);
+    float warp = fbm(np);
+    float detail = fbm(np * 2.35 + float2(warp * 2.4, -rise * 0.6));
+    float density = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float baseX = fract(seed * 0.37 + fi * 0.381966);
+        float sway = sin(h * 5.2 - iTime * (0.35 + speed) + seed * 9.0 + fi * 2.4)
+            * 0.045 * h;
+        float cx = baseX + sway + (warp - 0.5) * 0.34 * h;
+        float width = baseWidth * (0.55 + h * 1.9);   // thins out / spreads
+        float d = (uv.x - cx) / width;
+        float column = exp(-d * d * 2.6);
+        density += column;
+    }
+    // Erosion: fine fbm eats the trail, more with height -> dissipation.
+    float erode = smoothstep(0.18, 0.92, detail + (1.0 - h) * 0.42 - h * 0.18);
+    float heightFade = smoothstep(0.0, 0.10, h) * exp(-h * 1.35);
+    return pow(clamp(density, 0.0, 1.2), 1.5) * erode * heightFade;
+}
+half4 main(float2 fragCoord) {
+    float2 uv = fragCoord / iResolution;
+    float aspect = iResolution.x / iResolution.y;
+    float2 auv = float2(uv.x * aspect, uv.y);
+    float d = 0.0;
+    d += plumeLayer(auv, 0.13, 0.055, 3.1, 0.030) * 0.85;   // near, thin, slow
+    d += plumeLayer(auv, 0.57, 0.085, 4.6, 0.022) * 0.60;   // mid
+    if (quality > 0.5) {
+        d += plumeLayer(auv, 0.91, 0.13, 6.8, 0.015) * 0.42; // far, fine, faster
+    }
+    // Whisper of ambient haze so the room itself feels smoky (very low).
+    float haze = fbm(float2(auv.x * 2.2, (1.0 - uv.y) * 2.0 - iTime * 0.03));
+    d += haze * haze * 0.10 * (1.0 - uv.y * 0.6);
+    float alpha = clamp(d, 0.0, 1.0) * intensity;
+    // Artwork match: purple haze + bud-green mist are always in the mix,
+    // whatever the vibe accent is; the vibe tint rides on top.
+    float3 purpleHaze = float3(0.73, 0.63, 1.0);
+    float3 darkBase = mix(float3(0.70, 0.95, 0.79), purpleHaze, 0.22 + uv.x * 0.58);
+    float3 darkSmoke = mix(darkBase, mix(tintA, tintB, uv.x), 0.38);
+    float3 lightBase = mix(float3(0.40, 0.60, 0.46), purpleHaze * 0.72, uv.x * 0.45);
+    float3 lightSmoke = mix(lightBase, mix(tintA, tintB, uv.x), 0.22);
+    float3 col = mix(darkSmoke, lightSmoke, lightMode);
+    return half4(col * alpha, alpha);
+}
+"""
+
+/** Frame clock that only advances while RESUMED (pauses in background). */
+@Composable
+private fun rememberSmokeTime(active: Boolean): Float {
+    var timeSec by remember { mutableFloatStateOf(0f) }
+    var resumed by remember { mutableStateOf(true) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    DisposableEffect(context) {
+        val owner = context as? androidx.lifecycle.LifecycleOwner
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            resumed = event == androidx.lifecycle.Lifecycle.Event.ON_RESUME ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_START
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_PAUSE ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_STOP) resumed = false
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
+    }
+    LaunchedEffect(active, resumed) {
+        if (!active || !resumed) return@LaunchedEffect
+        var lastMs = -1L
+        while (true) {
+            withFrameMillis { frameMs ->
+                if (lastMs >= 0L) {
+                    timeSec += ((frameMs - lastMs).coerceIn(0L, 100L)) / 1000f
+                }
+                lastMs = frameMs
+            }
+        }
+    }
+    return timeSec
+}
+
+// --- Procedural noise tile for the pre-API-33 fallback --------------------
+private fun smokeHash(x: Int, y: Int, seed: Int): Float {
+    var n = x * 374761393 + y * 668265263 + seed * 1442695041
+    n = (n xor (n shr 13)) * 1274126177
+    return ((n xor (n shr 16)) and 0xFFFF) / 65535f
+}
+private fun smokeNoise(x: Float, y: Float, seed: Int): Float {
+    val xi = kotlin.math.floor(x).toInt(); val yi = kotlin.math.floor(y).toInt()
+    val xf = x - xi; val yf = y - yi
+    val u = xf * xf * (3f - 2f * xf); val v = yf * yf * (3f - 2f * yf)
+    val a = smokeHash(xi, yi, seed); val b = smokeHash(xi + 1, yi, seed)
+    val c = smokeHash(xi, yi + 1, seed); val d = smokeHash(xi + 1, yi + 1, seed)
+    return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v
+}
+private fun smokeFbm(x: Float, y: Float, seed: Int): Float {
+    var value = 0f; var amp = 0.55f; var fx = x; var fy = y
+    repeat(4) {
+        value += amp * smokeNoise(fx, fy, seed)
+        val nx = fx * 1.6f - fy * 1.2f + 3.7f; fy = fx * 1.2f + fy * 1.6f + 9.2f; fx = nx
+        amp *= 0.5f
+    }
+    return value
+}
+/**
+ * Plume-shaped smoke alpha tile (white RGB, density in alpha), vertically
+ * tileable enough for scrolling; blurred via downscale->upscale so there
+ * are no hard edges. Generated once at 192x384.
+ */
+private fun makeSmokeTile(seed: Int): android.graphics.Bitmap {
+    val w = 192; val h = 384
+    val pixels = IntArray(w * h)
+    val centers = floatArrayOf(0.22f, 0.55f, 0.84f)
+    for (py in 0 until h) {
+        val heightFrac = 1f - py.toFloat() / h          // 1 at top of tile
+        for (px in 0 until w) {
+            val xFrac = px.toFloat() / w
+            val warp = smokeFbm(xFrac * 3.1f + seed * 7f, heightFrac * 2.8f, seed)
+            val detail = smokeFbm(xFrac * 7.3f + warp * 2.4f, heightFrac * 6.2f, seed + 31)
+            var density = 0f
+            for ((i, baseX) in centers.withIndex()) {
+                val cx = baseX + (warp - 0.5f) * 0.30f +
+                    sin(heightFrac * 5.2f + seed + i * 2.4f) * 0.04f
+                val width = 0.035f + heightFrac * 0.075f
+                val d = (xFrac - cx) / width
+                density += kotlin.math.exp(-d * d * 2.6f)
+            }
+            val erode = ((detail + (1f - heightFrac) * 0.40f - 0.20f) / 0.72f)
+                .coerceIn(0f, 1f)
+            val a = (kotlin.math.min(density, 1.2f).let { it * it } * erode *
+                kotlin.math.exp(-heightFrac * 1.1f) * 255f).toInt().coerceIn(0, 255)
+            pixels[py * w + px] = (a shl 24) or 0x00FFFFFF
+        }
+    }
+    val raw = android.graphics.Bitmap.createBitmap(pixels, w, h,
+        android.graphics.Bitmap.Config.ARGB_8888)
+    val small = android.graphics.Bitmap.createScaledBitmap(raw, w / 3, h / 3, true)
+    val blurred = android.graphics.Bitmap.createScaledBitmap(small, w, h, true)
+    if (small !== blurred) small.recycle()
+    raw.recycle()
+    return blurred
+}
+
+@android.annotation.SuppressLint("NewApi")
 @Composable
 internal fun SmokeBackground(accent: Color, mode: String = "Full") {
     if (mode == "Off") return
     val subtle = mode == "Subtle"
     val animatedAccent by animateColorAsState(accent, tween(700), label = "smokeAccent")
     val partner = accentPartner(animatedAccent)
-    val puffs = remember(subtle) {
-        val rng = Random(420)
-        List(if (subtle) 12 else 40) {
-            SmokePuff(
-                xFrac = rng.nextFloat(),
-                yFrac = rng.nextFloat(),
-                radiusFrac = 0.20f + rng.nextFloat() * 0.36f,
-                speed = 0.008f + rng.nextFloat() * 0.02f,
-                sway = 0.02f + rng.nextFloat() * 0.05f,
-                phase = rng.nextFloat() * 6.28f
+    val light = paletteState.value.isLight
+    val timeSec = rememberSmokeTime(active = true)
+    val intensity = (if (subtle) 0.30f else 0.62f) * (if (light) 0.55f else 1f)
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        val shader = remember { android.graphics.RuntimeShader(SMOKE_AGSL) }
+        Canvas(Modifier.fillMaxSize()) {
+            shader.setFloatUniform("iTime", timeSec * if (subtle) 0.6f else 1f)
+            shader.setFloatUniform("iResolution", size.width, size.height)
+            shader.setFloatUniform("tintA", animatedAccent.red, animatedAccent.green,
+                animatedAccent.blue)
+            shader.setFloatUniform("tintB", partner.red, partner.green, partner.blue)
+            shader.setFloatUniform("intensity", intensity)
+            shader.setFloatUniform("lightMode", if (light) 1f else 0f)
+            shader.setFloatUniform("quality", if (subtle) 0f else 1f)
+            drawRect(brush = androidx.compose.ui.graphics.ShaderBrush(shader))
+        }
+    } else {
+        // Fallback: parallax noise tiles rising, tinted, low alpha.
+        val tileA = remember { makeSmokeTile(13) }
+        val tileB = remember { makeSmokeTile(57) }
+        val imgA = remember(tileA) { tileA.asImageBitmap() }
+        val imgB = remember(tileB) { tileB.asImageBitmap() }
+        Canvas(Modifier.fillMaxSize()) {
+            val layers = listOf(
+                Triple(imgA, 0.018f, intensity * 0.85f),
+                Triple(imgB, 0.032f, intensity * 0.55f)
             )
+            layers.forEachIndexed { index, (img, speed, alpha) ->
+                val tileH = size.height * 1.15f
+                val offsetY = ((timeSec * speed) % 1f) * tileH
+                val swayX = sin(timeSec * 0.11f + index * 2.1f) * size.width * 0.02f
+                var y = -tileH + offsetY
+                while (y < size.height) {
+                    drawImage(
+                        image = img,
+                        dstOffset = androidx.compose.ui.unit.IntOffset(
+                            swayX.toInt(), y.toInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(
+                            size.width.toInt(), tileH.toInt()),
+                        alpha = alpha.coerceIn(0f, 1f),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
+                            if (index == 0) lerp(animatedAccent, LeafGreenRaw, 0.20f)
+                            else lerp(partner, PurpleHaze, 0.45f)),
+                        filterQuality = androidx.compose.ui.graphics.FilterQuality.High
+                    )
+                    y += tileH
+                }
+            }
         }
     }
-    val transition = rememberInfiniteTransition(label = "smoke")
-    val t by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(if (subtle) 140_000 else 60_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "smokeT"
-    )
-    Canvas(Modifier.fillMaxSize()) {
-        // Fog banks pooling at the bottom (and a faint one up top).
-        val fogAlpha = if (subtle) 0.06f else 0.20f
-        for (i in 0..4) {
-            val fx = size.width * (0.08f + i * 0.22f + sin(t * 6.28f + i * 1.7f) * 0.03f)
-            val fy = size.height * (1.02f - (i % 2) * 0.05f)
-            val fr = size.minDimension * (0.42f + (i % 3) * 0.10f)
-            val fc = if (i % 2 == 0) animatedAccent else partner
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(fc.copy(alpha = fogAlpha), fc.copy(alpha = 0f)),
-                    center = Offset(fx, fy), radius = fr
-                ),
-                radius = fr, center = Offset(fx, fy)
-            )
+}
+
+
+/**
+ * Animated real-smoke wisps overlaid on the Bud artwork: the same plume
+ * shader (API 33+) / noise tiles (<33) as SmokeBackground, clipped by the
+ * parent shape, at low alpha so the face stays clear. Intensity rises
+ * while listening / thinking / speaking.
+ */
+@android.annotation.SuppressLint("NewApi")
+@Composable
+private fun OrbSmokeOverlay(
+    accent: Color,
+    partner: Color,
+    intensity: Float,
+    timeSec: Float,
+    highQuality: Boolean
+) {
+    val light = paletteState.value.isLight
+    if (android.os.Build.VERSION.SDK_INT >= 33) {
+        val shader = remember { android.graphics.RuntimeShader(SMOKE_AGSL) }
+        Canvas(Modifier.fillMaxSize()) {
+            shader.setFloatUniform("iTime", timeSec)
+            shader.setFloatUniform("iResolution", size.width, size.height)
+            shader.setFloatUniform("tintA", accent.red, accent.green, accent.blue)
+            shader.setFloatUniform("tintB", partner.red, partner.green, partner.blue)
+            shader.setFloatUniform("intensity", intensity)
+            shader.setFloatUniform("lightMode", if (light) 1f else 0f)
+            shader.setFloatUniform("quality", if (highQuality) 1f else 0f)
+            drawRect(brush = androidx.compose.ui.graphics.ShaderBrush(shader))
         }
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(partner.copy(alpha = fogAlpha * 0.55f), partner.copy(alpha = 0f)),
-                center = Offset(size.width * 0.82f, -size.height * 0.04f),
-                radius = size.minDimension * 0.55f
-            ),
-            radius = size.minDimension * 0.55f,
-            center = Offset(size.width * 0.82f, -size.height * 0.04f)
-        )
-        // Layered drifting puffs.
-        puffs.forEachIndexed { i, p ->
-            val rise = (p.yFrac + t * p.speed * 60f) % 1.25f
-            val y = size.height * (1.12f - rise)
-            val x = size.width * (p.xFrac + sin(t * 6.28f + p.phase) * p.sway)
-            val r = size.minDimension * p.radiusFrac
-            val color = if (i % 3 == 0) partner else animatedAccent
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = if (subtle) 0.08f else 0.22f), color.copy(alpha = 0f)),
-                    center = Offset(x, y), radius = r
-                ),
-                radius = r, center = Offset(x, y)
+    } else {
+        val tileA = remember { makeSmokeTile(91) }
+        val tileB = remember { makeSmokeTile(37) }
+        val imgA = remember(tileA) { tileA.asImageBitmap() }
+        val imgB = remember(tileB) { tileB.asImageBitmap() }
+        Canvas(Modifier.fillMaxSize()) {
+            val layers = listOf(
+                Triple(imgA, 0.030f, intensity * 0.85f),
+                Triple(imgB, 0.048f, intensity * 0.55f)
             )
-        }
-        if (!subtle) {
-            // Curling wisps: thick soft arcs spiraling as they rise.
-            for (i in 0..11) {
-                val seed = i * 0.618f
-                val rise = (seed + t * (0.35f + (i % 4) * 0.09f)) % 1.2f
-                val cx = size.width * ((seed * 1.37f) % 1f) +
-                    sin(t * 12.56f + i * 2.1f) * size.width * 0.03f
-                val cy = size.height * (1.10f - rise)
-                val wr = size.minDimension * (0.10f + (i % 3) * 0.045f)
-                val wc = if (i % 3 == 0) partner else animatedAccent
-                drawArc(
-                    color = wc.copy(alpha = 0.10f),
-                    startAngle = (t * 360f * (if (i % 2 == 0) 1f else -1f) + i * 47f) % 360f,
-                    sweepAngle = 150f, useCenter = false,
-                    topLeft = Offset(cx - wr, cy - wr),
-                    size = androidx.compose.ui.geometry.Size(wr * 2, wr * 2),
-                    style = Stroke(width = wr * 0.55f, cap = StrokeCap.Round)
-                )
-            }
-            // Trichome sparkle: tiny glitter dots twinkling in the smoke.
-            puffs.forEachIndexed { i, p ->
-                val tw = 0.25f + 0.75f * kotlin.math.abs(sin(t * 40f + p.phase * 3f))
-                val sx = size.width * ((p.xFrac * 1.37f + 0.11f) % 1f)
-                val sy = size.height * ((p.yFrac * 1.61f + t * p.speed * 30f) % 1f)
-                drawCircle(
-                    color = (if (i % 4 == 0) ConceptGold else Color.White)
-                        .copy(alpha = 0.35f * tw),
-                    radius = 1.6f + (i % 3),
-                    center = Offset(sx, sy)
-                )
+            layers.forEachIndexed { index, (img, speed, alpha) ->
+                val tileH = size.height * 1.6f
+                val offsetY = ((timeSec * speed) % 1f) * tileH
+                var y = -tileH + offsetY
+                while (y < size.height) {
+                    drawImage(
+                        image = img,
+                        dstOffset = androidx.compose.ui.unit.IntOffset(0, y.toInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(
+                            size.width.toInt(), tileH.toInt()),
+                        alpha = alpha.coerceIn(0f, 1f),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
+                            if (index == 0) lerp(accent, LeafGreenRaw, 0.20f)
+                            else lerp(partner, PurpleHaze, 0.45f)),
+                        filterQuality = androidx.compose.ui.graphics.FilterQuality.High
+                    )
+                    y += tileH
+                }
             }
         }
     }
 }
 
 /**
- * The Bud orb (1.8.2 redesign): a glass sphere filled with swirling
- * vibe-hued smoke, trichome sparkle suspended inside, and a detailed
- * expressive face formed in the smoke — brows, lidded blinking eyes with
- * lashes, nose hint, blush, animated mouth. Glass cues: rim highlight,
- * specular shine, refraction edge glow, bottom crescent. Expressions per
- * vibe plus thinking / listening / speaking (mouth animates with TTS).
- * Tap = voice toggle. Single Canvas, capped particles.
+ * The Bud orb (1.9.0): Juan's reference artwork — glossy green glass orb
+ * face, beanie with neon "SeshBud AI", purple headphones, blunt + smoke.
+ * Hero sizes (>= 110dp, age gate / login / fresh chat) show the wide
+ * orb_hero crop in a rounded-corner frame centered in the square box;
+ * small sizes (compact chat header) show the tight orb_face crop in a
+ * circle. Both breathe, glow with accent rings (gold while listening),
+ * carry animated smoke wisps over the art, and express state via overlay
+ * only (vibe tint wash, sleepy dim + Zzz, thinking dots, speaking smoke
+ * + bounce) so the face is never obscured. Tap = voice toggle.
  */
 @Composable
 internal fun BudOrb(
@@ -211,58 +450,57 @@ internal fun BudOrb(
     expression: String = "Chill",
     speaking: Boolean = false
 ) {
+    val hero = size >= 110.dp
+    val sleepy = expression == "Sleepy" && !active && !listening && !speaking
+    val thinking = active && !listening && !speaking
     val animatedAccent by animateColorAsState(accent, tween(700), label = "orbAccent")
     val partner = accentPartner(animatedAccent)
+    val ringColor = if (listening) ConceptGold else animatedAccent
     val transition = rememberInfiniteTransition(label = "orb")
     val breathe by transition.animateFloat(
         initialValue = 1f,
-        targetValue = if (active || listening || speaking) 1.12f else 1.045f,
+        targetValue = when {
+            speaking -> if (hero) 1.030f else 1.060f
+            active || listening -> if (hero) 1.040f else 1.080f
+            sleepy -> 1.010f
+            else -> if (hero) 1.018f else 1.035f
+        },
         animationSpec = infiniteRepeatable(
-            tween(if (active || listening || speaking) 450 else 2500), RepeatMode.Reverse
+            tween(if (active || listening || speaking) 550 else 2600), RepeatMode.Reverse
         ), label = "orbBreathe"
     )
+    // Expanding glow rings; faster while thinking.
     val ringT by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(
+            tween(if (thinking) 1600 else 4000, easing = LinearEasing), RepeatMode.Restart),
         label = "orbRing"
     )
-    // Slow swirl driving the smoke inside the glass.
-    val swirlT by transition.animateFloat(
+    // Ring/border pulse for listening + speaking.
+    val pulseT by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(14_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "orbSwirl"
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "orbPulse"
     )
-    // Blink cycle: lids close briefly near the end of each ~4.2s loop.
-    val blinkT by transition.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
-        label = "orbBlink"
-    )
-    // Mouth flap while TTS is speaking.
+    // Speaking bounce flap.
     val talkT by transition.animateFloat(
         initialValue = 0f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(190), RepeatMode.Reverse),
         label = "orbTalk"
     )
-    // Deterministic smoke blobs + suspended trichomes (capped counts).
-    val blobs = remember {
-        val rng = Random(777)
-        List(14) {
-            floatArrayOf(
-                rng.nextFloat() * 6.28f,          // base angle
-                0.15f + rng.nextFloat() * 0.55f,  // orbit radius frac
-                0.34f + rng.nextFloat() * 0.34f,  // blob radius frac
-                0.5f + rng.nextFloat(),           // swirl speed factor
-                if (rng.nextBoolean()) 1f else -1f
-            )
-        }
-    }
-    val trichomes = remember {
-        val rng = Random(31337)
-        List(18) {
-            floatArrayOf(rng.nextFloat() * 6.28f, 0.2f + rng.nextFloat() * 0.68f,
-                rng.nextFloat() * 6.28f)
-        }
+    val orbTimeSec = rememberSmokeTime(active = true)
+    val smokeIntensity = (when {
+        speaking -> 0.52f
+        thinking -> 0.40f
+        listening -> 0.34f
+        sleepy -> 0.12f
+        else -> 0.20f
+    }) * (if (hero) 1f else 0.6f)
+    val frameShape = if (hero) RoundedCornerShape(size * 0.14f) else CircleShape
+    val borderAlpha = when {
+        listening || speaking -> 0.55f + 0.45f * pulseT
+        thinking -> 0.65f + 0.35f * pulseT
+        else -> 0.55f
     }
     Box(
         modifier.size(size)
@@ -270,356 +508,140 @@ internal fun BudOrb(
             .clickable { onTap() },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.fillMaxSize().graphicsLayer(scaleX = breathe, scaleY = breathe)) {
+        // Glow halo + expanding rings + trichome sparkles, behind the art.
+        Canvas(Modifier.fillMaxSize()) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
-            val orbR = this.size.minDimension * 0.34f
-            val swirl = swirlT * 6.2832f
-            // Expanding rings outside the glass.
-            listOf(ringT, (ringT + 0.5f) % 1f).forEach { rt ->
-                drawCircle(
-                    color = (if (listening) ConceptGold else animatedAccent)
-                        .copy(alpha = 0.45f * (1f - rt)),
-                    radius = orbR * (1.05f + rt * 0.55f),
-                    center = center,
-                    style = Stroke(width = 2.5f)
-                )
-            }
-            // Outer glow halo.
+            val w = this.size.width
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(animatedAccent.copy(alpha = 0.55f), Color.Transparent),
-                    center = center, radius = orbR * 1.9f
+                    colors = listOf(
+                        ringColor.copy(alpha = if (listening || speaking) 0.50f else 0.36f),
+                        Color.Transparent),
+                    center = center, radius = w * 0.56f
                 ),
-                radius = orbR * 1.9f, center = center
+                radius = w * 0.56f, center = center
             )
-            // ---- Inside the glass (clipped to the sphere) ----
-            val sphere = Path().apply {
-                addOval(androidx.compose.ui.geometry.Rect(
-                    center.x - orbR, center.y - orbR, center.x + orbR, center.y + orbR))
+            listOf(ringT, (ringT + 0.5f) % 1f).forEach { rt ->
+                val ringAlpha = (if (listening || speaking) 0.55f else 0.40f) * (1f - rt)
+                if (hero) {
+                    val imgW = w * 0.94f
+                    val imgH = imgW / 1.473f
+                    val expand = rt * w * 0.055f
+                    val corner = w * 0.14f + expand
+                    drawRoundRect(
+                        color = ringColor.copy(alpha = ringAlpha),
+                        topLeft = Offset(center.x - imgW / 2f - expand,
+                            center.y - imgH / 2f - expand),
+                        size = androidx.compose.ui.geometry.Size(
+                            imgW + expand * 2f, imgH + expand * 2f),
+                        cornerRadius = CornerRadius(corner, corner),
+                        style = Stroke(width = 2.5f)
+                    )
+                } else {
+                    drawCircle(
+                        color = ringColor.copy(alpha = ringAlpha),
+                        radius = w * (0.43f + rt * 0.065f),
+                        center = center,
+                        style = Stroke(width = 2.5f)
+                    )
+                }
             }
-            clipPath(sphere) {
-                // Deep bud-green depths.
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF1D4A2E), Color(0xFF0C2417), Color(0xFF05130B)),
-                        center = Offset(center.x - orbR * 0.3f, center.y - orbR * 0.35f),
-                        radius = orbR * 1.6f
-                    ),
-                    radius = orbR, center = center
-                )
-                // Swirling smoke blobs, vibe-hued.
-                blobs.forEachIndexed { i, b ->
-                    val ang = b[0] + swirl * b[3] * b[4] * 0.45f
-                    val bx = center.x + cos(ang) * orbR * b[1]
-                    val by = center.y + sin(ang) * orbR * b[1] * 0.92f -
-                        sin(swirl * 2f + b[0]) * orbR * 0.05f
-                    val br = orbR * b[2]
-                    val bc = when (i % 4) {
-                        0 -> partner
-                        1 -> LeafGreen
-                        2 -> animatedAccent
-                        else -> ConceptGold
-                    }
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(bc.copy(alpha = 0.30f), bc.copy(alpha = 0f)),
-                            center = Offset(bx, by), radius = br
-                        ),
-                        radius = br, center = Offset(bx, by)
-                    )
-                }
-                // Smoke curls: soft rotating arcs inside the sphere.
-                for (i in 0..4) {
-                    val cr = orbR * (0.42f + i * 0.13f)
-                    val cc = if (i % 2 == 0) animatedAccent else partner
-                    drawArc(
-                        color = cc.copy(alpha = 0.13f),
-                        startAngle = (swirlT * 360f * (if (i % 2 == 0) 1f else -0.7f) + i * 72f) % 360f,
-                        sweepAngle = 130f, useCenter = false,
-                        topLeft = Offset(center.x - cr, center.y - cr),
-                        size = androidx.compose.ui.geometry.Size(cr * 2, cr * 2),
-                        style = Stroke(width = orbR * 0.16f, cap = StrokeCap.Round)
-                    )
-                }
-                // Trichome sparkle suspended in the smoke.
-                trichomes.forEachIndexed { i, tr ->
-                    val ang = tr[0] + swirl * 0.30f
-                    val tx = center.x + cos(ang) * orbR * tr[1]
-                    val ty = center.y + sin(ang) * orbR * tr[1]
-                    val tw = 0.3f + 0.7f * kotlin.math.abs(sin(swirl * 3f + tr[2]))
-                    drawCircle(
-                        color = (if (i % 3 == 0) ConceptGold else Color.White)
-                            .copy(alpha = 0.55f * tw),
-                        radius = orbR * 0.022f + 1f,
-                        center = Offset(tx, ty)
-                    )
-                }
-                // ---- The face, formed in the smoke ----
-                val ink = Color(0xFF04120A).copy(alpha = 0.82f)
-                val glowInk = Color(0xFFE9FFE9).copy(alpha = 0.55f)
-                val eyeY = center.y - orbR * 0.10f
-                val eyeDx = orbR * 0.38f
-                val eyeW = orbR * 0.21f
-                val strokeW = orbR * 0.075f
-                val blink = when {
-                    blinkT < 0.90f -> 0f
-                    blinkT < 0.95f -> (blinkT - 0.90f) / 0.05f
-                    else -> 1f - (blinkT - 0.95f) / 0.05f
-                }
-                // Expression parameters: lid cover, brow lift/tilt, iris lift.
-                val lidCover: Float
-                val browLift: Float
-                val browTilt: Float
-                val irisLift: Float
-                when {
-                    listening -> { lidCover = 0f; browLift = 0.16f; browTilt = 0f; irisLift = 0f }
-                    active -> { lidCover = 0.08f; browLift = 0.10f; browTilt = 0.10f; irisLift = -0.35f }
-                    expression == "Sleepy" -> { lidCover = 0.88f; browLift = -0.06f; browTilt = -0.08f; irisLift = 0.2f }
-                    expression == "Munchies" -> { lidCover = 0f; browLift = 0.14f; browTilt = 0f; irisLift = 0f }
-                    expression == "Creative" -> { lidCover = 0f; browLift = 0.20f; browTilt = 0.06f; irisLift = -0.1f }
-                    expression == "Social" -> { lidCover = 0.05f; browLift = 0.12f; browTilt = 0f; irisLift = 0f }
-                    else -> { lidCover = 0.45f; browLift = 0.03f; browTilt = 0f; irisLift = 0.05f } // Chill half-lid
-                }
-                val openAmt = (1f - lidCover) * (1f - blink)
-                fun brow(ex: Float, side: Float) {
-                    val by = eyeY - orbR * (0.34f + browLift)
-                    val tilt = browTilt * side * orbR
-                    val path = Path().apply {
-                        moveTo(ex - eyeW * 1.05f, by + tilt)
-                        quadraticBezierTo(ex, by - orbR * 0.13f, ex + eyeW * 1.05f, by - tilt)
-                    }
-                    drawPath(path, glowInk.copy(alpha = 0.35f),
-                        style = Stroke(width = strokeW * 2.1f, cap = StrokeCap.Round))
-                    drawPath(path, ink, style = Stroke(width = strokeW, cap = StrokeCap.Round))
-                }
-                fun eye(ex: Float, side: Float) {
-                    val eh = eyeW * (0.18f + 0.82f * openAmt)
-                    if (expression == "Social" && !active && !listening) {
-                        // Heart eyes.
-                        val hs = orbR * 0.21f * (0.35f + 0.65f * openAmt)
-                        val heart = Path().apply {
-                            moveTo(ex, eyeY + hs * 0.95f)
-                            cubicTo(ex - hs * 1.55f, eyeY - hs * 0.2f,
-                                ex - hs * 0.7f, eyeY - hs * 1.35f, ex, eyeY - hs * 0.45f)
-                            cubicTo(ex + hs * 0.7f, eyeY - hs * 1.35f,
-                                ex + hs * 1.55f, eyeY - hs * 0.2f, ex, eyeY + hs * 0.95f)
-                            close()
-                        }
-                        drawPath(heart, Color(0xFFFF6FA5).copy(alpha = 0.30f),
-                            style = Stroke(width = strokeW * 2.4f))
-                        drawPath(heart, Color(0xFFFF6FA5))
-                        return
-                    }
-                    // Almond eye white (smoke-pale), iris, pupil, highlight.
-                    val almond = Path().apply {
-                        moveTo(ex - eyeW, eyeY)
-                        quadraticBezierTo(ex, eyeY - eh * 1.5f, ex + eyeW, eyeY)
-                        quadraticBezierTo(ex, eyeY + eh * 1.5f, ex - eyeW, eyeY)
-                        close()
-                    }
-                    drawPath(almond, Color(0xFFF4FFF2).copy(alpha = 0.92f))
-                    if (openAmt > 0.12f) {
-                        val irisR = eyeW * 0.52f * openAmt
-                        val ix = ex
-                        val iy = eyeY + irisLift * eyeW
-                        if (expression == "Creative" && !active && !listening) {
-                            // Sparkle-star pupils.
-                            val sr = irisR * 1.25f
-                            drawLine(ConceptGold, Offset(ix - sr, iy), Offset(ix + sr, iy),
-                                strokeWidth = strokeW * 0.8f, cap = StrokeCap.Round)
-                            drawLine(ConceptGold, Offset(ix, iy - sr), Offset(ix, iy + sr),
-                                strokeWidth = strokeW * 0.8f, cap = StrokeCap.Round)
-                            drawCircle(ink, radius = irisR * 0.42f, center = Offset(ix, iy))
-                        } else {
-                            drawCircle(animatedAccent, radius = irisR, center = Offset(ix, iy))
-                            drawCircle(ink, radius = irisR * 0.55f, center = Offset(ix, iy))
-                        }
-                        drawCircle(Color.White.copy(alpha = 0.95f), radius = irisR * 0.28f,
-                            center = Offset(ix + irisR * 0.35f, iy - irisR * 0.35f))
-                    }
-                    // Upper lid line + lashes, lower lid whisper.
-                    val lid = Path().apply {
-                        moveTo(ex - eyeW, eyeY)
-                        quadraticBezierTo(ex, eyeY - eh * 1.5f, ex + eyeW, eyeY)
-                    }
-                    drawPath(lid, ink, style = Stroke(width = strokeW, cap = StrokeCap.Round))
-                    for (l in -1..1) {
-                        val lx = ex + l * eyeW * 0.62f + side * eyeW * 0.10f
-                        val ly = eyeY - eh * (1.18f - kotlin.math.abs(l) * 0.28f)
-                        drawLine(ink, Offset(lx, ly),
-                            Offset(lx + side * orbR * 0.035f, ly - orbR * 0.075f),
-                            strokeWidth = strokeW * 0.7f, cap = StrokeCap.Round)
-                    }
-                    val lower = Path().apply {
-                        moveTo(ex - eyeW * 0.8f, eyeY + eh * 0.55f)
-                        quadraticBezierTo(ex, eyeY + eh * 1.45f, ex + eyeW * 0.8f, eyeY + eh * 0.55f)
-                    }
-                    drawPath(lower, ink.copy(alpha = 0.35f),
-                        style = Stroke(width = strokeW * 0.55f, cap = StrokeCap.Round))
-                }
-                brow(center.x - eyeDx, -1f); brow(center.x + eyeDx, 1f)
-                eye(center.x - eyeDx, -1f); eye(center.x + eyeDx, 1f)
-                // Nose hint: soft curve + nostril dots.
-                val nose = Path().apply {
-                    moveTo(center.x + orbR * 0.03f, eyeY + orbR * 0.16f)
-                    quadraticBezierTo(center.x - orbR * 0.05f, center.y + orbR * 0.20f,
-                        center.x + orbR * 0.06f, center.y + orbR * 0.24f)
-                }
-                drawPath(nose, ink.copy(alpha = 0.45f),
-                    style = Stroke(width = strokeW * 0.7f, cap = StrokeCap.Round))
-                drawCircle(ink.copy(alpha = 0.4f), radius = orbR * 0.022f,
-                    center = Offset(center.x - orbR * 0.055f, center.y + orbR * 0.255f))
-                drawCircle(ink.copy(alpha = 0.4f), radius = orbR * 0.022f,
-                    center = Offset(center.x + orbR * 0.075f, center.y + orbR * 0.255f))
-                // Blush in the smoke.
-                val blushA = when (expression) {
-                    "Social" -> 0.34f; "Munchies" -> 0.28f; "Sleepy" -> 0.18f; else -> 0.14f
-                }
-                listOf(-1f, 1f).forEach { side ->
-                    val bx = center.x + side * orbR * 0.56f
-                    val by = center.y + orbR * 0.26f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xFFFF9EBB).copy(alpha = blushA),
-                                Color(0xFFFF9EBB).copy(alpha = 0f)),
-                            center = Offset(bx, by), radius = orbR * 0.24f
-                        ),
-                        radius = orbR * 0.24f, center = Offset(bx, by)
-                    )
-                }
-                // Mouth.
-                val mouthY = center.y + orbR * 0.46f
-                fun smileArc(width: Float, depth: Float, top: Float = 0f) {
-                    drawArc(
-                        color = ink, startAngle = 22f, sweepAngle = 136f, useCenter = false,
-                        topLeft = Offset(center.x - orbR * width, mouthY - orbR * depth + orbR * top),
-                        size = androidx.compose.ui.geometry.Size(orbR * width * 2, orbR * depth * 2),
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round)
-                    )
-                }
-                fun openMouth(width: Float, height: Float, tongue: Boolean) {
-                    drawOval(
-                        color = ink,
-                        topLeft = Offset(center.x - orbR * width, mouthY - orbR * height * 0.4f),
-                        size = androidx.compose.ui.geometry.Size(orbR * width * 2, orbR * height)
-                    )
-                    if (tongue) {
-                        drawOval(
-                            color = Color(0xFFFF8FAB),
-                            topLeft = Offset(center.x - orbR * width * 0.55f,
-                                mouthY + orbR * height * 0.18f),
-                            size = androidx.compose.ui.geometry.Size(
-                                orbR * width * 1.1f, orbR * height * 0.5f)
-                        )
-                    }
-                }
-                when {
-                    speaking -> openMouth(0.20f, 0.10f + talkT * 0.24f, tongue = talkT > 0.45f)
-                    listening -> openMouth(0.13f, 0.20f, tongue = false)
-                    active -> {
-                        // Thinking: wavy flat mouth.
-                        val wave = Path().apply {
-                            moveTo(center.x - orbR * 0.20f, mouthY)
-                            quadraticBezierTo(center.x - orbR * 0.07f, mouthY - orbR * 0.07f,
-                                center.x, mouthY)
-                            quadraticBezierTo(center.x + orbR * 0.07f, mouthY + orbR * 0.07f,
-                                center.x + orbR * 0.20f, mouthY)
-                        }
-                        drawPath(wave, ink, style = Stroke(width = strokeW, cap = StrokeCap.Round))
-                    }
-                    expression == "Sleepy" -> openMouth(0.11f, 0.16f, tongue = false)
-                    expression == "Munchies" -> {
-                        // Wide grin with tongue + teeth hint.
-                        drawArc(
-                            color = ink, startAngle = 12f, sweepAngle = 156f, useCenter = true,
-                            topLeft = Offset(center.x - orbR * 0.42f, mouthY - orbR * 0.34f),
-                            size = androidx.compose.ui.geometry.Size(orbR * 0.84f, orbR * 0.78f)
-                        )
-                        drawOval(
-                            color = Color(0xFFFF8FAB),
-                            topLeft = Offset(center.x - orbR * 0.24f, mouthY + orbR * 0.10f),
-                            size = androidx.compose.ui.geometry.Size(orbR * 0.48f, orbR * 0.30f)
-                        )
-                        drawArc(
-                            color = Color.White.copy(alpha = 0.9f), startAngle = 25f,
-                            sweepAngle = 130f, useCenter = false,
-                            topLeft = Offset(center.x - orbR * 0.40f, mouthY - orbR * 0.32f),
-                            size = androidx.compose.ui.geometry.Size(orbR * 0.80f, orbR * 0.72f),
-                            style = Stroke(width = strokeW * 0.8f, cap = StrokeCap.Round)
-                        )
-                    }
-                    expression == "Social" -> { smileArc(0.40f, 0.34f); smileArc(0.30f, 0.24f, 0.05f) }
-                    expression == "Creative" -> smileArc(0.36f, 0.30f)
-                    else -> smileArc(0.32f, 0.26f) // Chill content smile
-                }
-                // Bottom crescent refraction inside the glass.
-                drawArc(
-                    color = partner.copy(alpha = 0.20f), startAngle = 35f, sweepAngle = 110f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - orbR * 0.88f, center.y - orbR * 0.88f),
-                    size = androidx.compose.ui.geometry.Size(orbR * 1.76f, orbR * 1.76f),
-                    style = Stroke(width = orbR * 0.13f, cap = StrokeCap.Round)
-                )
-                // Specular shine: tilted soft ellipse + hot dot, top-left.
-                rotate(-32f, pivot = Offset(center.x - orbR * 0.42f, center.y - orbR * 0.52f)) {
-                    drawOval(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = 0.50f),
-                                Color.White.copy(alpha = 0f)),
-                            center = Offset(center.x - orbR * 0.42f, center.y - orbR * 0.52f),
-                            radius = orbR * 0.42f
-                        ),
-                        topLeft = Offset(center.x - orbR * 0.78f, center.y - orbR * 0.72f),
-                        size = androidx.compose.ui.geometry.Size(orbR * 0.72f, orbR * 0.40f)
-                    )
-                }
-                drawCircle(Color.White.copy(alpha = 0.85f), radius = orbR * 0.045f,
-                    center = Offset(center.x - orbR * 0.50f, center.y - orbR * 0.60f))
-            }
-            // ---- Glass rim (outside clip): refraction edge + rim light ----
-            drawCircle(
-                color = animatedAccent.copy(alpha = 0.28f), radius = orbR,
-                center = center, style = Stroke(width = orbR * 0.07f)
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.16f), radius = orbR * 0.985f,
-                center = center, style = Stroke(width = 1.6f)
-            )
-            // Bright rim arc top-left, partner rim arc bottom-right.
-            drawArc(
-                color = Color.White.copy(alpha = 0.75f), startAngle = 150f, sweepAngle = 95f,
-                useCenter = false,
-                topLeft = Offset(center.x - orbR, center.y - orbR),
-                size = androidx.compose.ui.geometry.Size(orbR * 2, orbR * 2),
-                style = Stroke(width = 3f, cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = partner.copy(alpha = 0.55f), startAngle = -25f, sweepAngle = 80f,
-                useCenter = false,
-                topLeft = Offset(center.x - orbR, center.y - orbR),
-                size = androidx.compose.ui.geometry.Size(orbR * 2, orbR * 2),
-                style = Stroke(width = 2.5f, cap = StrokeCap.Round)
-            )
-            // Trichome sparkles drifting around the orb.
+            // Trichome sparkles in the corners, clear of the face.
             val tw = 0.35f + 0.65f * kotlin.math.abs(sin(ringT * 6.28f * 2f))
             fun sparkle(cx: Float, cy: Float, r: Float, alpha: Float) {
                 val c = ConceptGold.copy(alpha = alpha)
                 drawLine(c, Offset(cx - r, cy), Offset(cx + r, cy),
-                    strokeWidth = orbR * 0.045f, cap = StrokeCap.Round)
+                    strokeWidth = w * 0.014f, cap = StrokeCap.Round)
                 drawLine(c, Offset(cx, cy - r), Offset(cx, cy + r),
-                    strokeWidth = orbR * 0.045f, cap = StrokeCap.Round)
+                    strokeWidth = w * 0.014f, cap = StrokeCap.Round)
                 drawCircle(Color.White.copy(alpha = alpha), radius = r * 0.22f,
                     center = Offset(cx, cy))
             }
-            sparkle(center.x - orbR * 1.25f, center.y - orbR * 0.95f, orbR * 0.16f, tw)
-            sparkle(center.x + orbR * 1.3f, center.y - orbR * 0.55f, orbR * 0.12f, 1f - tw * 0.6f)
-            sparkle(center.x + orbR * 1.15f, center.y + orbR * 0.85f, orbR * 0.10f, tw * 0.8f)
+            if (hero) {
+                sparkle(w * 0.055f, w * 0.10f, w * 0.045f, tw)
+                sparkle(w * 0.945f, w * 0.13f, w * 0.034f, 1f - tw * 0.6f)
+                sparkle(w * 0.92f, w * 0.90f, w * 0.030f, tw * 0.8f)
+            } else {
+                sparkle(w * 0.10f, w * 0.08f, w * 0.055f, tw)
+                sparkle(w * 0.92f, w * 0.18f, w * 0.040f, 1f - tw * 0.6f)
+            }
         }
-        if (expression == "Sleepy" && !active && !listening && !speaking) {
+        // The artwork, framed.
+        Box(
+            Modifier
+                .then(
+                    if (hero) Modifier.fillMaxWidth(0.94f).aspectRatio(915f / 545f)
+                    else Modifier.fillMaxSize(0.86f)
+                )
+                .graphicsLayer {
+                    val s = breathe + if (speaking) talkT * 0.010f else 0f
+                    scaleX = s
+                    scaleY = s
+                    translationY = if (speaking) -talkT * 5f else 0f
+                }
+                .clip(frameShape)
+                .border(
+                    width = if (hero) 1.5.dp else 2.dp,
+                    color = ringColor.copy(alpha = borderAlpha),
+                    shape = frameShape
+                )
+        ) {
+            Image(
+                painter = painterResource(
+                    if (hero) R.drawable.orb_hero else R.drawable.orb_face),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = if (sleepy) 0.85f else 1f
+            )
+            // Vibe tint wash — very subtle, edges-weighted by the gradient.
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.linearGradient(
+                        listOf(
+                            animatedAccent.copy(alpha = 0.10f),
+                            Color.Transparent,
+                            partner.copy(alpha = 0.10f)
+                        )
+                    )
+                )
+            )
+            if (sleepy) {
+                Box(Modifier.fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.30f)))
+            }
+            OrbSmokeOverlay(
+                accent = animatedAccent,
+                partner = partner,
+                intensity = smokeIntensity,
+                timeSec = orbTimeSec,
+                highQuality = hero
+            )
+            if (thinking) {
+                Row(
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = if (hero) 8.dp else 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    repeat(3) { i ->
+                        val phase = (pulseT + i * 0.22f) % 1f
+                        val dotScale = 0.7f + 0.5f * sin(phase * 3.14159f)
+                        Box(
+                            Modifier.size(if (hero) 7.dp else 5.dp)
+                                .graphicsLayer { scaleX = dotScale; scaleY = dotScale }
+                                .clip(CircleShape)
+                                .background(ConceptGold.copy(
+                                    alpha = 0.35f + 0.65f * sin(phase * 3.14159f)))
+                        )
+                    }
+                }
+            }
+        }
+        if (sleepy) {
             Text("Z z", color = ConceptGold, fontWeight = FontWeight.Black,
-                fontSize = (size.value * 0.13f).sp,
+                fontSize = maxOf(size.value * 0.13f, 11f).sp,
                 modifier = Modifier.align(Alignment.TopEnd)
-                    .padding(end = size * 0.06f, top = size * 0.02f))
+                    .padding(end = size * 0.04f, top = size * 0.01f))
         }
     }
 }

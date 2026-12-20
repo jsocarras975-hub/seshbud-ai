@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.9.0 — UI Overhaul + Web Parity + Real Smoke (audit Phase 2; Android versionCode 19, backend/web 1.9.0)
+- REAL smoke background: AGSL RuntimeShader (API 33+) domain-warped fbm
+  shaping thin wispy plume trails curling up from the bottom and
+  dissipating — like someone smoking in a dark room — purple+green tinted,
+  layered depth; procedural noise-tile fallback pre-33. Full/Subtle/Off.
+- Hero orb is Juan's artwork: glossy green glass orb face, heavy-lidded
+  bloodshot eyes, smirk with lit blunt, beanie + purple headphones, with
+  animated smoke-wisp overlay, breathing/glow rings, tap-to-talk; compact
+  header orb is a tight face crop. Launcher icon/logo updated to the art.
+- Settings hub (searchable, grouped): AI & Brain, Voice & Audio,
+  Appearance & Motion, Sesh/Stash/Alerts, Privacy/Security/Data; synced
+  via users.settings JSONB + PATCH /v1/me. Backend honors context-source
+  toggles, custom instructions, response length in chat.
+- Themes: Dark / OLED black / Light / System; accent follow-vibe or fixed;
+  text scale. Nav: Chat/Sesh/Stash&Journal/Studio/Toolkit, History drawer,
+  single-row header, vibe+persona sheet. Chat: full markdown, Stop
+  Generating, Copy/Regenerate/Speak/Save-to-Memory, collapsible orb.
+- Web parity: settings/profile, password change, account deletion, history
+  switcher, memory + journal CRUD, image editing, data export; WebGL
+  wispy-smoke background + glass orb. Backend: GET /v1/me/export,
+  PATCH memories/strains.
+
 ## 1.8.2 — Quick Wins (audit Phase 1; Android versionCode 18, backend 1.8.2)
 - Android Back now closes sheets and returns to Chat from any sub-screen
   instead of exiting; double-back on Chat exits with a toast.

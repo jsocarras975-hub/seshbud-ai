@@ -66,9 +66,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal val WpNight = ConceptBg
-internal val WpPanel = GlassPanel
-internal val WpMuted = ConceptMuted
+internal val WpNight: Color get() = ConceptBg
+internal val WpPanel: Color get() = GlassPanel
+internal val WpMuted: Color get() = ConceptMuted
 internal val WpGold = Color(0xFFF5C542)
 internal val WpRed = Color(0xFFFF9C9C)
 
@@ -188,7 +188,7 @@ internal fun OnsetCurveCard(doses: List<Pair<String, Long>>, accent: Color) {
         while (true) { delay(30_000); nowMs = System.currentTimeMillis() }
     }
     WpCard {
-        Text("Onset curve (estimate)", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("Onset curve (estimate)", color = ConceptText, fontWeight = FontWeight.Bold)
         Canvas(Modifier.fillMaxWidth().height(130.dp)) {
             val start = nowMs - 3 * 3600_000L
             val end = nowMs + 2 * 3600_000L
@@ -253,7 +253,7 @@ internal fun ToleranceCard(token: String?, api: WpApi, sessionsThisWeek: Int, ac
         } catch (_: Exception) { /* meter is best-effort */ }
     }
     WpCard {
-        Text("Tolerance meter", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("Tolerance meter", color = ConceptText, fontWeight = FontWeight.Bold)
         val value = pct
         if (value == null) {
             Text("Loading your last 30 days…", color = WpMuted, fontSize = 12.sp)
@@ -267,7 +267,7 @@ internal fun ToleranceCard(token: String?, api: WpApi, sessionsThisWeek: Int, ac
             LinearProgressIndicator(
                 progress = { value / 100f },
                 modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)),
-                color = accent, trackColor = Color(0xFF2A3830)
+                color = accent, trackColor = GlassBorder
             )
             if (detail.isNotBlank()) Text(detail, color = WpMuted, fontSize = 11.sp)
         }
@@ -286,7 +286,7 @@ internal fun TbreakCard(
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     WpCard {
-        Text("T-break planner 💪", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("T-break planner 💪", color = ConceptText, fontWeight = FontWeight.Bold)
         Text(SeshBudLogic.tbreakLabel(targetDays, startedAtMs, System.currentTimeMillis()),
             color = WpMuted, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -307,7 +307,7 @@ internal fun TbreakCard(
                     } catch (e: Exception) { onStatus(e.message ?: "Couldn't start T-break") }
                     busy = false
                 }
-            }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+            }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                 Text("Start", maxLines = 1)
             }
             if (targetDays != null) {
@@ -335,6 +335,8 @@ internal fun TbreakCard(
 internal fun StashScreen(
     token: String?, api: WpApi, accent: Color,
     onBack: () -> Unit, onStatus: (String) -> Unit,
+    segmented: @Composable () -> Unit = {},
+    doseIncrementGrams: Double = 0.5,
     bottomBar: @Composable () -> Unit = {}
 ) {
     var items by remember { mutableStateOf(listOf<StashItem>()) }
@@ -357,7 +359,7 @@ internal fun StashScreen(
     LaunchedEffect(token) { refresh() }
 
     Scaffold(containerColor = Color.Transparent, bottomBar = bottomBar, topBar = {
-        TopAppBar(title = { Text("Stash Tracker 🌿", color = Color.White) },
+        TopAppBar(title = { Text("Stash Tracker 🌿", color = ConceptText) },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back", color = accent) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = WpNight))
     }) { pad ->
@@ -365,6 +367,7 @@ internal fun StashScreen(
             Modifier.fillMaxSize().padding(pad).padding(18.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            segmented()
             WpSectionTitle("WHAT YOU HAVE ON HAND", accent)
             Text("SeshBud sees your stash in chat and suggests from what you actually have.",
                 color = WpMuted, fontSize = 12.sp)
@@ -374,7 +377,7 @@ internal fun StashScreen(
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(item.strain, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(item.strain, color = ConceptText, fontWeight = FontWeight.Bold)
                                 Text(item.type + if (item.notes.isNotBlank()) " · ${item.notes}" else "",
                                     color = WpMuted, fontSize = 11.sp)
                             }
@@ -387,27 +390,27 @@ internal fun StashScreen(
                                 busy = true
                                 scope.launch {
                                     try {
-                                        val next = maxOf(0.0, ((item.grams - 0.5) * 100).roundToInt() / 100.0)
+                                        val next = maxOf(0.0, ((item.grams - doseIncrementGrams) * 100).roundToInt() / 100.0)
                                         api("/v1/stash/${item.id}", JSONObject().put("grams", next), token, "PATCH")
                                         refresh()
                                     } catch (e: Exception) { status = e.message ?: "Update failed" }
                                     busy = false
                                 }
                             }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("−0.5g", color = accent, fontSize = 12.sp)
+                                Text("−${"%.1f".format(doseIncrementGrams)}g", color = accent, fontSize = 12.sp)
                             }
                             OutlinedButton(enabled = !busy, onClick = {
                                 busy = true
                                 scope.launch {
                                     try {
-                                        val next = ((item.grams + 0.5) * 100).roundToInt() / 100.0
+                                        val next = ((item.grams + doseIncrementGrams) * 100).roundToInt() / 100.0
                                         api("/v1/stash/${item.id}", JSONObject().put("grams", next), token, "PATCH")
                                         refresh()
                                     } catch (e: Exception) { status = e.message ?: "Update failed" }
                                     busy = false
                                 }
                             }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("+0.5g", color = accent, fontSize = 12.sp)
+                                Text("+${"%.1f".format(doseIncrementGrams)}g", color = accent, fontSize = 12.sp)
                             }
                             Spacer(Modifier.weight(1f))
                             TextButton(onClick = {
@@ -432,7 +435,7 @@ internal fun StashScreen(
             }
             Spacer(Modifier.height(6.dp))
             Text(if (editing != null) "Edit stash item" else "Add to stash",
-                color = Color.White, fontWeight = FontWeight.Bold)
+                color = ConceptText, fontWeight = FontWeight.Bold)
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
                 label = { Text("Strain name") }, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -467,7 +470,7 @@ internal fun StashScreen(
                         } catch (e: Exception) { status = e.message ?: "Save failed" }
                         busy = false
                     }
-                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                     Text(if (editing != null) "Save changes" else "Add to stash")
                 }
                 if (editing != null) {
@@ -552,6 +555,7 @@ internal fun renderSeshCard(
 internal fun ToolkitScreen(
     token: String?, api: WpApi, accent: Color, vibe: SeshBudLogic.Vibe,
     activeStrain: String, seshDurationLabel: String, latestMood: Int?,
+    edibleDefaultMinutes: Int = 120,
     onBack: () -> Unit,
     onChatVerdict: (String) -> Unit,
     onArtGenerated: (Bitmap, String) -> Unit,
@@ -563,9 +567,13 @@ internal fun ToolkitScreen(
     var status by remember { mutableStateOf("") }
 
     // --- edible timer ---
-    var edibleMinutes by remember { mutableStateOf("120") }
+    var edibleMinutes by remember(edibleDefaultMinutes) {
+        mutableStateOf(edibleDefaultMinutes.toString())
+    }
     var edibleEndMs by remember { mutableStateOf<Long?>(null) }
-    var edibleLeftSec by remember { mutableStateOf(7200L) }
+    var edibleLeftSec by remember(edibleDefaultMinutes) {
+        mutableStateOf(edibleDefaultMinutes * 60L)
+    }
     val notifPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { /* best-effort */ }
     LaunchedEffect(edibleEndMs) {
@@ -690,7 +698,7 @@ internal fun ToolkitScreen(
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(containerColor = Color.Transparent, topBar = {
-            TopAppBar(title = { Text("Toolkit 🧰", color = Color.White) },
+            TopAppBar(title = { Text("Toolkit 🧰", color = ConceptText) },
                 navigationIcon = { TextButton(onClick = onBack) { Text("Back", color = accent) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = WpNight))
         }) { pad ->
@@ -703,14 +711,14 @@ internal fun ToolkitScreen(
 
                 // Edible wait timer
                 WpCard {
-                    Text("Edible wait timer 🍬", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Edible wait timer 🍬", color = ConceptText, fontWeight = FontWeight.Bold)
                     Text(fmtClock(edibleLeftSec), color = accent, fontSize = 36.sp, fontWeight = FontWeight.Black)
                     if (edibleEndMs != null) {
-                        val total = (edibleMinutes.toLongOrNull() ?: 120L) * 60
+                        val total = (edibleMinutes.toLongOrNull() ?: edibleDefaultMinutes.toLong()) * 60
                         LinearProgressIndicator(
                             progress = { if (total > 0) 1f - edibleLeftSec.toFloat() / total else 0f },
                             modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                            color = accent, trackColor = Color(0xFF2A3830))
+                            color = accent, trackColor = GlassBorder)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -721,9 +729,9 @@ internal fun ToolkitScreen(
                         Button(onClick = {
                             if (edibleEndMs != null) {
                                 edibleEndMs = null
-                                edibleLeftSec = (edibleMinutes.toLongOrNull() ?: 120L) * 60
+                                edibleLeftSec = (edibleMinutes.toLongOrNull() ?: edibleDefaultMinutes.toLong()) * 60
                             } else {
-                                val mins = (edibleMinutes.toLongOrNull() ?: 120L).coerceIn(1, 720)
+                                val mins = (edibleMinutes.toLongOrNull() ?: edibleDefaultMinutes.toLong()).coerceIn(1, 720)
                                 edibleMinutes = mins.toString()
                                 if (Build.VERSION.SDK_INT >= 33 &&
                                     ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
@@ -733,7 +741,7 @@ internal fun ToolkitScreen(
                                 edibleLeftSec = mins * 60
                                 edibleEndMs = System.currentTimeMillis() + mins * 60_000
                             }
-                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                             Text(if (edibleEndMs != null) "Cancel" else "Start wait")
                         }
                     }
@@ -743,7 +751,7 @@ internal fun ToolkitScreen(
 
                 // Munchie roulette deluxe
                 WpCard {
-                    Text("Munchie roulette deluxe 🎰", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Munchie roulette deluxe 🎰", color = ConceptText, fontWeight = FontWeight.Bold)
                     Text(rouletteOut, color = accent, fontSize = 26.sp, fontWeight = FontWeight.Black)
                     Button(enabled = !spinning, onClick = {
                         val pool = favorites.ifEmpty { DefaultSnacks }
@@ -757,7 +765,7 @@ internal fun ToolkitScreen(
                             spinning = false
                             status = "Roulette says: $rouletteOut. No arguments. 🍽️"
                         }
-                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                         Text(if (spinning) "Spinning…" else "Spin")
                     }
                     val pick = roulettePick
@@ -782,7 +790,7 @@ internal fun ToolkitScreen(
                     Text("Your favorites", color = WpMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     favorites.forEachIndexed { index, fav ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(fav, color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text(fav, color = ConceptText, fontSize = 13.sp, modifier = Modifier.weight(1f))
                             TextButton(onClick = {
                                 saveFavorites(favorites.filterIndexed { i, _ -> i != index })
                             }) { Text("✕", color = WpRed, fontSize = 12.sp) }
@@ -795,7 +803,7 @@ internal fun ToolkitScreen(
                         Button(enabled = favInput.isNotBlank(), onClick = {
                             saveFavorites(favorites + favInput.trim())
                             favInput = ""
-                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                             Text("Add")
                         }
                     }
@@ -803,7 +811,7 @@ internal fun ToolkitScreen(
 
                 // Box breathing
                 WpCard {
-                    Text("Box breathing 🫁", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Box breathing 🫁", color = ConceptText, fontWeight = FontWeight.Bold)
                     Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
                         Box(
                             Modifier.size(72.dp)
@@ -812,17 +820,17 @@ internal fun ToolkitScreen(
                         )
                     }
                     Text(if (breathing) breathPhases[breathPhaseIdx] else "4 · 4 · 4 · 4 — tap start",
-                        color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        color = ConceptText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Text("Cycles: $breathCycles", color = WpMuted, fontSize = 11.sp)
                     Button(onClick = { breathing = !breathing },
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                         Text(if (breathing) "Stop breathing" else "Start breathing")
                     }
                 }
 
                 // Sleepy wind-down
                 WpCard {
-                    Text("Sleepy wind-down 🌙", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Sleepy wind-down 🌙", color = ConceptText, fontWeight = FontWeight.Bold)
                     Text("Dims the screen slowly, starts box breathing, counts down to lights out. Best with the Sleepy vibe.",
                         color = WpMuted, fontSize = 11.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -835,14 +843,14 @@ internal fun ToolkitScreen(
                         windLeftMs = windMinutes * 60_000L
                         windEndMs = System.currentTimeMillis() + windMinutes * 60_000L
                         status = "Wind-down started 🌙"
-                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                         Text("Start wind-down")
                     }
                 }
 
                 // Vibe playlists
                 WpCard {
-                    Text("Vibe playlists 🎧", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Vibe playlists 🎧", color = ConceptText, fontWeight = FontWeight.Bold)
                     Text(when {
                         latestMood != null && latestMood <= 2 ->
                             "Mood's been low ($latestMood/5) — a mellow playlist might help. Paste a Spotify/YouTube link per vibe."
@@ -855,7 +863,7 @@ internal fun ToolkitScreen(
                             mutableStateOf(playlists[v.name] ?: "")
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${v.emoji} ${v.name}", color = Color.White, fontSize = 13.sp,
+                            Text("${v.emoji} ${v.name}", color = ConceptText, fontSize = 13.sp,
                                 fontWeight = if (v.name == vibe.name) FontWeight.Bold else FontWeight.Normal)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -869,7 +877,7 @@ internal fun ToolkitScreen(
                                         savePlaylist(v.name, url)
                                         status = "${v.name} playlist saved 🎧"
                                     }
-                                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight),
+                                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B)),
                                     contentPadding = PaddingValues(horizontal = 10.dp)) {
                                     Text("Save", fontSize = 12.sp)
                                 }
@@ -885,13 +893,13 @@ internal fun ToolkitScreen(
 
                 // Sesh card
                 WpCard {
-                    Text("Sesh card 🌿", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Sesh card 🌿", color = ConceptText, fontWeight = FontWeight.Bold)
                     Text("A shareable card with your strain, vibe and sesh time.",
                         color = WpMuted, fontSize = 11.sp)
                     Button(onClick = {
                         val strain = activeStrain.ifBlank { stashStrain }.ifBlank { "Mystery strain" }
                         cardBitmap = renderSeshCard(vibe, strain, seshDurationLabel)
-                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                         Text("Make my sesh card")
                     }
                     cardBitmap?.let { bitmap ->
@@ -913,7 +921,7 @@ internal fun ToolkitScreen(
 
                 // Strain battle
                 WpCard {
-                    Text("Strain battle ⚔️", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Strain battle ⚔️", color = ConceptText, fontWeight = FontWeight.Bold)
                     if (journal.size < 2) {
                         Text("Log at least two strains in your Journal to battle them here.",
                             color = WpMuted, fontSize = 12.sp)
@@ -933,7 +941,7 @@ internal fun ToolkitScreen(
                         }
                         Text("${a.first}: ${a.second}/5${if (a.third.isNotBlank()) " — ${a.third}" else ""}  ⚔️  " +
                             "${b.first}: ${b.second}/5${if (b.third.isNotBlank()) " — ${b.third}" else ""}",
-                            color = Color.White, fontSize = 12.sp)
+                            color = ConceptText, fontSize = 12.sp)
                         Button(onClick = {
                             onChatVerdict(
                                 "Strain battle! ${a.first} (I rated it ${a.second}/5" +
@@ -941,7 +949,7 @@ internal fun ToolkitScreen(
                                     ") vs ${b.first} (${b.second}/5" +
                                     (if (b.third.isNotBlank()) ", effects: ${b.third}" else "") +
                                     "). For a ${vibe.name.lowercase()} vibe tonight, who wins and why? Keep it fun.")
-                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                             Text("Ask SeshBud for the verdict")
                         }
                     }
@@ -949,7 +957,7 @@ internal fun ToolkitScreen(
 
                 // Daily themed art
                 WpCard {
-                    Text("Daily themed art ✨", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("Daily themed art ✨", color = ConceptText, fontWeight = FontWeight.Bold)
                     Text("One tap: poster art from your ${vibe.name.lowercase()} vibe" +
                         (if (activeStrain.isNotBlank() || stashStrain.isNotBlank())
                             " + ${activeStrain.ifBlank { stashStrain }}" else "") +
@@ -977,7 +985,7 @@ internal fun ToolkitScreen(
                             } catch (e: Exception) { status = e.message ?: "Art generation failed" }
                             artBusy = false
                         }
-                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = WpNight)) {
+                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                         Text(if (artBusy) "Painting… 🎨" else "✨ Make today's art")
                     }
                     artBitmap?.let { bitmap ->
@@ -1016,7 +1024,7 @@ internal fun ToolkitScreen(
                     )
                     Text(if (windLeftMs <= 0) "Lights out. Sleep well. 🌙"
                         else breathPhases[breathPhaseIdx],
-                        color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        color = ConceptText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Text(fmtClock(windLeftMs / 1000), color = WpGold,
                         fontSize = 34.sp, fontWeight = FontWeight.Black)
                     Text("Dimming slowly… breathe with the orb.", color = WpMuted, fontSize = 12.sp)

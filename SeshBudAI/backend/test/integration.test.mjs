@@ -33,7 +33,7 @@ const NOT_IMAGE = Buffer.from('this is definitely not an image at all........').
 before(async () => {
   const health = await call('GET', '/health');
   assert.equal(health.status, 200, 'API must be running for integration tests');
-  assert.equal(health.json.version, '1.8.2', '/health reports the backend release');
+  assert.equal(health.json.version, '1.9.0', '/health reports the backend release');
 });
 
 test('register, then authenticated request works', async () => {
@@ -159,6 +159,87 @@ test('image edit without a provider configured is an honest 503', async () => {
   const r = await call('POST', '/v1/images/edit',
     { prompt: 'make it purple', imageData: JPEG, imageMime: 'image/jpeg' }, freshToken);
   assert.equal(r.status, 503);
+});
+
+test('settings PATCH merges, deep-merges contextSources, and GET returns them (1.9.0)', async () => {
+  const first = await call('PATCH', '/v1/me', {
+    displayName: 'CI Bud',
+    settings: {
+      customInstructions: 'Keep it playful',
+      responseLength: 'brief',
+      contextSources: { stash: false, journal: true },
+      colorMode: 'oled',
+      smokeMode: 'subtle',
+      defaultMethod: 'vape',
+      edibleTimerMinutes: 90
+    }
+  }, freshToken);
+  assert.equal(first.status, 200);
+  assert.equal(first.json.user.display_name, 'CI Bud');
+  assert.equal(first.json.user.settings.customInstructions, 'Keep it playful');
+  assert.equal(first.json.user.settings.contextSources.stash, false);
+
+  // Second PATCH touches one nested toggle + one new key: everything else
+  // from the first PATCH must survive (merge, not replace).
+  const second = await call('PATCH', '/v1/me', {
+    settings: { contextSources: { memories: false }, textScale: 1.1 }
+  }, freshToken);
+  assert.equal(second.status, 200);
+  const s = second.json.user.settings;
+  assert.equal(s.customInstructions, 'Keep it playful');
+  assert.equal(s.responseLength, 'brief');
+  assert.equal(s.colorMode, 'oled');
+  assert.equal(s.textScale, 1.1);
+  assert.deepEqual(s.contextSources, { stash: false, journal: true, memories: false });
+
+  const me = await call('GET', '/v1/me', null, freshToken);
+  assert.deepEqual(me.json.user.settings, s);
+
+  // Validation: unknown keys, bad enums, out-of-range numbers, empty patch.
+  assert.equal((await call('PATCH', '/v1/me', { settings: { bogusKey: 1 } }, freshToken)).status, 400);
+  assert.equal((await call('PATCH', '/v1/me', { settings: { responseLength: 'novel' } }, freshToken)).status, 400);
+  assert.equal((await call('PATCH', '/v1/me', { settings: {} }, freshToken)).status, 400);
+});
+
+test('memory and strain PATCH edit in place with ownership checks (1.9.0)', async () => {
+  const memory = await call('POST', '/v1/memories', { content: 'likes sativa', category: 'preference' }, freshToken);
+  assert.equal(memory.status, 201);
+  const mid = memory.json.memory.id;
+  const edited = await call('PATCH', `/v1/memories/${mid}`, { content: 'likes indica at night' }, freshToken);
+  assert.equal(edited.status, 200);
+  assert.equal(edited.json.memory.content, 'likes indica at night');
+  assert.equal(edited.json.memory.category, 'preference'); // untouched field survives
+  assert.equal((await call('PATCH', '/v1/memories/00000000-0000-4000-8000-000000000000',
+    { content: 'nope' }, freshToken)).status, 404);
+
+  const strain = await call('POST', '/v1/strains',
+    { strain: 'CI Kush', effects: 'giggly', rating: 4, notes: 'first try' }, freshToken);
+  assert.equal(strain.status, 201);
+  const sid = strain.json.strain.id;
+  const reRated = await call('PATCH', `/v1/strains/${sid}`, { rating: 5 }, freshToken);
+  assert.equal(reRated.status, 200);
+  assert.equal(reRated.json.strain.rating, 5);
+  assert.equal(reRated.json.strain.effects, 'giggly'); // partial: no default reset
+  assert.equal(reRated.json.strain.notes, 'first try');
+  assert.equal((await call('PATCH', `/v1/strains/${sid}`, { rating: 9 }, freshToken)).status, 400);
+});
+
+test('data export returns the user\'s data without secrets (1.9.0)', async () => {
+  const r = await call('GET', '/v1/me/export', null, freshToken);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.user.email, email);
+  assert.equal(r.json.user.password_hash, undefined);
+  assert.equal(r.json.user.token_version, undefined);
+  assert.equal(r.json.user.settings.responseLength, 'brief');
+  assert.ok(Array.isArray(r.json.memories) && r.json.memories.some(m => m.content === 'likes indica at night'));
+  assert.ok(Array.isArray(r.json.strains) && r.json.strains.some(s => s.strain === 'CI Kush' && s.rating === 5));
+  assert.ok(Array.isArray(r.json.conversations));
+  assert.ok(Array.isArray(r.json.messages));
+  assert.ok(Array.isArray(r.json.stash));
+  assert.ok(Array.isArray(r.json.seshSessions) && r.json.seshSessions.length >= 1);
+  assert.ok(Array.isArray(r.json.doses) && r.json.doses.length >= 1);
+  assert.ok(Array.isArray(r.json.checkins) && r.json.checkins.length >= 1);
+  assert.equal(r.json.truncated.memories, false);
 });
 
 test('account deletion immediately revokes its token', async () => {

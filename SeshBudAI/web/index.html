@@ -11,11 +11,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%BF%3C/text%3E%3C/svg%3E">
 <style>
-:root{--h:140;--bg:#0b0f0c;--panel:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--text:#eef5ef;--mute:#9fb0a3;--a:hsl(var(--h) 80% 60%);--a2:hsl(calc(var(--h) + 55) 85% 62%);--gold:#f5c542;--danger:#ff7a7a}
-:root[data-theme="light"]{--bg:#f1f6f1;--panel:rgba(0,0,0,.05);--line:rgba(0,0,0,.14);--text:#122017;--mute:#4f6355;--a:hsl(var(--h) 70% 34%);--a2:hsl(calc(var(--h) + 55) 70% 40%)}
+:root{--h:140;--bg:#0b0f0c;--panel:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--text:#eef5ef;--mute:#9fb0a3;--a:hsl(var(--h) 80% 60%);--a2:hsl(calc(var(--h) + 140) 85% 62%);--gold:#f5c542;--danger:#ff7a7a}
+:root[data-theme="light"]{--bg:#f1f6f1;--panel:rgba(0,0,0,.05);--line:rgba(0,0,0,.14);--text:#122017;--mute:#4f6355;--a:hsl(var(--h) 70% 34%);--a2:hsl(calc(var(--h) + 140) 70% 40%)}
+:root[data-theme="oled"]{--bg:#000;--panel:rgba(255,255,255,.045);--line:rgba(255,255,255,.1)}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font-family:ui-rounded,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;transition:background .6s}
 #smoke{position:fixed;inset:0;width:100%;height:100%;z-index:0}
+.app>*{min-width:0}footer,main{min-width:0}.bar2{width:100%}
 .app{position:relative;z-index:1;height:100dvh;max-width:980px;margin:0 auto;display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px calc(10px + env(safe-area-inset-bottom,0px))}
 header{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .logo{font-weight:800;font-size:22px;letter-spacing:-.5px;white-space:nowrap}
@@ -32,7 +34,14 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .vibe[aria-pressed="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:#06100a;border-color:transparent;font-weight:700;box-shadow:0 0 22px -4px var(--a)}
 main{display:flex;flex-direction:column;min-height:0;position:relative}
 .orbwrap{display:flex;flex-direction:column;align-items:center;padding:4px 0 2px}
-.orb{width:84px;height:84px;border-radius:50%;position:relative;border:0;cursor:pointer;background:radial-gradient(circle at 35% 30%,#fff9,transparent 35%),radial-gradient(circle,var(--a),var(--a2) 70%,transparent 72%);filter:drop-shadow(0 0 28px var(--a));animation:breathe 5s ease-in-out infinite}
+.orb{width:92px;height:92px;border-radius:50%;position:relative;border:0;cursor:pointer;background:transparent;padding:0;filter:drop-shadow(0 0 28px var(--a));animation:breathe 5s ease-in-out infinite}
+.orbGlass{position:absolute;inset:0;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 88%,hsl(var(--h) 85% 42%/.85),transparent 62%),radial-gradient(circle at 72% 22%,hsl(calc(var(--h) + 140) 80% 55%/.55),transparent 58%),radial-gradient(circle at 50% 45%,hsl(var(--h) 70% 30%/.9),hsl(calc(var(--h) + 140) 70% 15%) 78%);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35),inset -10px -14px 26px rgba(0,0,0,.45),inset 8px 10px 22px rgba(255,255,255,.14)}
+.orbGlass canvas{position:absolute;inset:0;width:100%;height:100%}
+.orbFace{position:absolute;inset:6% 8%;width:84%;height:88%;pointer-events:none}
+.orbFace .eye{transform-box:fill-box;transform-origin:center;transition:transform .12s}
+.orbFace.blink .eye{transform:scaleY(.08)}
+.orbShine{position:absolute;left:14%;top:7%;width:38%;height:24%;border-radius:50%;background:radial-gradient(ellipse at center,rgba(255,255,255,.85),rgba(255,255,255,0) 70%);transform:rotate(-24deg);pointer-events:none}
+.orbShine2{position:absolute;right:13%;bottom:9%;width:20%;height:11%;border-radius:50%;background:radial-gradient(ellipse at center,rgba(255,255,255,.35),rgba(255,255,255,0) 70%);transform:rotate(-24deg);pointer-events:none}
 .orb::before,.orb::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:1.5px solid var(--a);opacity:.5;animation:ring 4s ease-out infinite;pointer-events:none}
 .orb::after{animation-delay:2s}
 .orb.think{animation-duration:.9s}
@@ -73,8 +82,8 @@ footer{display:flex;flex-direction:column;gap:8px}
 .linkbtn{background:none;border:0;color:var(--a);font:inherit;cursor:pointer;padding:4px}
 .drawer{position:fixed;left:0;right:0;bottom:0;z-index:10;max-width:980px;margin:0 auto;background:var(--bg);border:1px solid var(--line);border-radius:24px 24px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));transform:translateY(105%);transition:transform .4s cubic-bezier(.2,.9,.3,1);box-shadow:0 -20px 60px -24px var(--a);max-height:88dvh;display:flex;flex-direction:column}
 .drawer.open{transform:none}
-.dh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.dh{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.tabs{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
 .tab{flex:0 0 auto;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
 .tab[aria-selected="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:#06100a;font-weight:700;border-color:transparent}
 .pane{overflow-y:auto;min-height:0;padding-bottom:6px}
@@ -110,6 +119,18 @@ canvas.curve{width:100%;height:130px;display:block}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(20px);z-index:30;background:var(--bg);border:1px solid var(--a);color:var(--text);border-radius:999px;padding:10px 18px;font-size:14px;opacity:0;pointer-events:none;transition:.3s;box-shadow:0 16px 40px -16px var(--a);max-width:92vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%)}
 a{color:var(--a)}
+.msg{font-size:calc(15px * var(--ts,1))}
+.tool textarea,.tool input[type=password],.tool input[type=email],.tool input[type=file]{background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);font:inherit;padding:9px 10px;width:100%}
+.tool textarea{resize:vertical;min-height:64px}
+.check{display:flex;align-items:center;gap:10px;font-size:14px;padding:4px 0;cursor:pointer}
+.check input{width:18px;height:18px;accent-color:var(--a);flex:0 0 auto}
+.flabel{font-size:13px;color:var(--mute);display:block;margin-top:4px}
+.danger-zone{border-color:rgba(255,122,122,.45)}
+.btn.danger{background:linear-gradient(135deg,#ff9a7a,#ff7a7a)}
+.item .open{flex:1;text-align:left;background:none;border:0;color:var(--text);font:inherit;cursor:pointer;padding:0;min-width:0}
+.item.active{border-color:var(--a);box-shadow:0 0 14px -6px var(--a)}
+.stars{color:var(--gold);letter-spacing:2px}
+@media (max-width:560px){.logo{font-size:19px}.logo small{display:none}.ib{min-width:34px;height:34px;font-size:14px;padding:0 5px}.hr{gap:4px}.sesh{padding:4px 9px 4px 4px;font-size:12px}.sesh svg{width:24px;height:24px}header{gap:4px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -147,6 +168,7 @@ a{color:var(--a)}
       <button class="ib" id="ttsBtn" aria-label="Toggle spoken replies" aria-pressed="false" title="Spoken replies">🔊</button>
       <button class="ib" id="panelBtn" aria-label="Open session, toolkit, create and social panels" title="Panels">🧰</button>
       <button class="ib" id="themeBtn" aria-label="Toggle light or dark theme">◐</button>
+      <button class="ib" id="settingsBtn" aria-label="Open settings and profile" title="Settings">⚙️</button>
       <button class="ib" id="logoutBtn" aria-label="Sign out" title="Sign out">⏻</button>
       <button class="sesh" id="clockBtn" aria-label="Start or end a sesh">
         <svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="3"/><circle id="arc" cx="18" cy="18" r="15" fill="none" stroke="var(--a)" stroke-width="3" stroke-linecap="round" stroke-dasharray="94.2" stroke-dashoffset="94.2" transform="rotate(-90 18 18)"/></svg>
@@ -157,7 +179,17 @@ a{color:var(--a)}
   <div class="vibes" id="vibes" role="group" aria-label="Pick your vibe"></div>
   <main>
     <div class="orbwrap">
-      <button class="orb" id="orb" aria-label="Bud orb — tap to talk"></button>
+      <button class="orb" id="orb" aria-label="Bud orb — tap to talk"><span class="orbGlass"><canvas id="orbSmoke" width="184" height="184" aria-hidden="true"></canvas><svg class="orbFace" id="orbFace" viewBox="0 0 100 100" aria-hidden="true">
+<defs><radialGradient id="irisG" cx="42%" cy="38%" r="65%"><stop offset="0%" stop-color="#d8ffd9"/><stop offset="38%" stop-color="#3fae5a"/><stop offset="78%" stop-color="#14532d"/><stop offset="100%" stop-color="#052e16"/></radialGradient></defs>
+<path id="browL" d="M22 30 Q33 24 44 29" fill="none" stroke="rgba(20,40,24,.85)" stroke-width="3.4" stroke-linecap="round"/>
+<path id="browR" d="M56 29 Q67 24 78 30" fill="none" stroke="rgba(20,40,24,.85)" stroke-width="3.4" stroke-linecap="round"/>
+<g class="eye" id="eyeL"><ellipse cx="33" cy="44" rx="10" ry="10" fill="#e9f7e9"/><circle class="iris" cx="33" cy="45" r="7" fill="url(#irisG)"/><circle class="pupil" cx="33" cy="45" r="3.4" fill="#04150a"/><circle cx="30.8" cy="42.2" r="1.7" fill="#fff"/><circle cx="35.6" cy="48" r="0.9" fill="rgba(255,255,255,.8)"/><path class="lid" d="M22.5 44 Q33 31 43.5 44 Q33 37.5 22.5 44Z" fill="rgba(18,60,34,.92)"/></g>
+<g class="eye" id="eyeR"><ellipse cx="67" cy="44" rx="10" ry="10" fill="#e9f7e9"/><circle class="iris" cx="67" cy="45" r="7" fill="url(#irisG)"/><circle class="pupil" cx="67" cy="45" r="3.4" fill="#04150a"/><circle cx="64.8" cy="42.2" r="1.7" fill="#fff"/><circle cx="69.6" cy="48" r="0.9" fill="rgba(255,255,255,.8)"/><path class="lid" d="M56.5 44 Q67 31 77.5 44 Q67 37.5 56.5 44Z" fill="rgba(18,60,34,.92)"/></g>
+<path d="M23.5 38 Q33 31.5 42.5 38" fill="none" stroke="rgba(20,40,24,.45)" stroke-width="1.6" stroke-linecap="round"/><path d="M57.5 38 Q67 31.5 76.5 38" fill="none" stroke="rgba(20,40,24,.45)" stroke-width="1.6" stroke-linecap="round"/><path d="M50 52 Q47.5 60 50.5 62.5" fill="none" stroke="rgba(20,40,24,.55)" stroke-width="2.2" stroke-linecap="round"/>
+<ellipse id="cheekL" cx="24" cy="62" rx="7" ry="4" fill="rgba(245,197,66,.35)"/>
+<ellipse id="cheekR" cx="76" cy="62" rx="7" ry="4" fill="rgba(245,197,66,.35)"/>
+<path id="mouth" d="M36 72 Q50 82 64 72" fill="none" stroke="rgba(16,36,20,.9)" stroke-width="3.6" stroke-linecap="round"/>
+</svg><span class="orbShine"></span><span class="orbShine2"></span></span></button>
       <div class="status" id="status">vibing</div>
     </div>
     <div class="chat" id="chat" aria-live="polite" aria-label="Chat with SeshBud"></div>
@@ -179,6 +211,10 @@ a{color:var(--a)}
     <button class="tab" data-tab="toolkit" role="tab" aria-selected="false">🧰 Toolkit</button>
     <button class="tab" data-tab="create" role="tab" aria-selected="false">🎨 Create</button>
     <button class="tab" data-tab="social" role="tab" aria-selected="false">🫂 Social</button>
+    <button class="tab" data-tab="history" role="tab" aria-selected="false">🕘 History</button>
+    <button class="tab" data-tab="memory" role="tab" aria-selected="false">🧠 Memory</button>
+    <button class="tab" data-tab="journal" role="tab" aria-selected="false">📓 Journal</button>
+    <button class="tab" data-tab="settings" role="tab" aria-selected="false">⚙️ Settings</button>
   </div>
 
   <section class="pane" id="pane-session">
@@ -330,6 +366,17 @@ a{color:var(--a)}
         <button class="btn small ghost" id="dailyArt">✨ Daily themed art (vibe + strain)</button>
       </div>
       <div class="tool">
+        <h4>Edit an image 🪄</h4>
+        <input id="editFile" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Pick an image to edit">
+        <div id="editPreview"></div>
+        <div class="row">
+          <input id="editPrompt" type="text" placeholder="Make it purple haze at sunset…" aria-label="Edit prompt" class="grow">
+          <button class="btn small" id="editGo">Edit</button>
+        </div>
+        <div class="sub" id="editState">Pick a photo, describe the change. Edits auto-save to your cloud vault.</div>
+        <div id="editOut"></div>
+      </div>
+      <div class="tool">
         <h4>Cloud vault 🖼️</h4>
         <button class="btn small ghost" id="galleryRefresh">Refresh gallery</button>
         <div class="sub" id="galleryState"></div>
@@ -363,6 +410,136 @@ a{color:var(--a)}
       </div>
     </div>
   </section>
+  <section class="pane" id="pane-history" hidden>
+    <div class="tools">
+      <div class="tool">
+        <h4>Chat history 🕘</h4>
+        <div class="row">
+          <button class="btn small grow" id="histNew">＋ New chat</button>
+          <button class="btn small ghost" id="histRefresh">Refresh</button>
+        </div>
+        <div class="sub" id="histState">Your conversations, synced with the app.</div>
+        <div class="list" id="histList"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="pane-memory" hidden>
+    <div class="tools">
+      <div class="tool">
+        <h4>What SeshBud remembers 🧠</h4>
+        <div class="sub">Memories shape replies when the Memories context source is on (Settings). Edit or delete anything.</div>
+        <textarea id="memContent" maxlength="2000" placeholder="Prefers indica in the evening…" aria-label="Memory content"></textarea>
+        <div class="row">
+          <select id="memCategory" aria-label="Memory category" class="grow">
+            <option value="preference">Preference</option><option value="profile">Profile</option>
+            <option value="goal">Goal</option><option value="other">Other</option>
+          </select>
+          <button class="btn small" id="memSave">Add memory</button>
+          <button class="btn small ghost" id="memCancel" hidden>Cancel</button>
+        </div>
+        <div class="sub" id="memState"></div>
+        <div class="list" id="memList"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="pane-journal" hidden>
+    <div class="tools">
+      <div class="tool">
+        <h4>Strain journal 📓</h4>
+        <div class="sub">Your logged experiences. SeshBud uses them for recommendations when the Journal context source is on.</div>
+        <input id="jrStrain" type="text" maxlength="120" placeholder="Strain name" aria-label="Strain name">
+        <input id="jrEffects" type="text" maxlength="500" placeholder="Effects (giggly, sleepy…)" aria-label="Effects">
+        <div class="row">
+          <label class="flabel" for="jrRating">Rating</label>
+          <select id="jrRating" aria-label="Rating 1 to 5">
+            <option value="5">★★★★★ 5</option><option value="4">★★★★ 4</option>
+            <option value="3">★★★ 3</option><option value="2">★★ 2</option><option value="1">★ 1</option>
+          </select>
+        </div>
+        <textarea id="jrNotes" maxlength="1000" placeholder="Notes (optional)" aria-label="Notes"></textarea>
+        <div class="row">
+          <button class="btn small grow" id="jrSave">Add to journal</button>
+          <button class="btn small ghost" id="jrCancel" hidden>Cancel</button>
+        </div>
+        <div class="sub" id="jrState"></div>
+        <div class="list" id="jrList"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="pane-settings" hidden>
+    <div class="tools">
+      <div class="tool">
+        <h4>Profile 🌿</h4>
+        <div class="sub" id="setEmail"></div>
+        <label class="flabel" for="setName">Display name</label>
+        <input id="setName" type="text" maxlength="40" placeholder="What should SeshBud call you?" aria-label="Display name">
+        <label class="flabel" for="setPersona">Persona</label>
+        <select id="setPersona" aria-label="Preferred persona">
+          <option value="classic">Classic</option><option value="comedian">Comedian</option>
+          <option value="chill">Chill</option><option value="coach">Coach</option>
+        </select>
+        <label class="check"><input type="checkbox" id="setAutoMemory"> Auto-memory — learn from chat</label>
+        <label class="check"><input type="checkbox" id="setDeep"> Deep answers — bigger brain, slower</label>
+        <label class="flabel" for="setCustom">Custom instructions (style only, max 1000 chars)</label>
+        <textarea id="setCustom" maxlength="1000" placeholder="Keep it playful, use strain names, no long lists…" aria-label="Custom instructions"></textarea>
+        <label class="flabel" for="setLength">Response length</label>
+        <select id="setLength" aria-label="Response length">
+          <option value="brief">Brief</option><option value="balanced">Balanced</option><option value="detailed">Detailed</option>
+        </select>
+      </div>
+      <div class="tool">
+        <h4>What SeshBud can see in chat 👀</h4>
+        <div class="sub">Turn a source off and it stays out of the prompt entirely.</div>
+        <label class="check"><input type="checkbox" id="ctxStash"> Stash</label>
+        <label class="check"><input type="checkbox" id="ctxJournal"> Strain journal</label>
+        <label class="check"><input type="checkbox" id="ctxSesh"> Sesh + doses</label>
+        <label class="check"><input type="checkbox" id="ctxCheckins"> Daily check-ins</label>
+        <label class="check"><input type="checkbox" id="ctxMemories"> Memories</label>
+      </div>
+      <div class="tool">
+        <h4>Look &amp; defaults 🎨</h4>
+        <label class="flabel" for="setColor">Color mode</label>
+        <select id="setColor" aria-label="Color mode">
+          <option value="dark">Dark</option><option value="oled">OLED black</option>
+          <option value="light">Light</option><option value="system">System</option>
+        </select>
+        <label class="flabel" for="setSmoke">Smoke</label>
+        <select id="setSmoke" aria-label="Smoke mode">
+          <option value="full">Full wisps</option><option value="subtle">Subtle</option><option value="off">Off</option>
+        </select>
+        <label class="flabel" for="setMethod">Default method</label>
+        <select id="setMethod" aria-label="Default method">
+          <option value="flower">🌿 Flower</option><option value="vape">💨 Vape</option>
+          <option value="edible">🍬 Edible</option><option value="dab">🔥 Dab</option><option value="other">✨ Other</option>
+        </select>
+        <label class="flabel" for="setEdible">Edible wait timer default (minutes)</label>
+        <input id="setEdible" type="number" min="5" max="240" step="5" aria-label="Edible timer minutes">
+        <button class="btn" id="setSave">Save settings</button>
+        <div class="sub" id="setState">Settings sync with the Android app.</div>
+      </div>
+      <div class="tool">
+        <h4>Your data 📦</h4>
+        <div class="sub">Download everything: profile, memories, chats, journal, stash, seshes, doses, check-ins.</div>
+        <button class="btn small ghost" id="exportBtn">⬇ Export my data (JSON)</button>
+        <h4 style="margin-top:10px">Change password 🔑</h4>
+        <input id="pwCurrent" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password">
+        <input id="pwNew" type="password" autocomplete="new-password" placeholder="New password (10+ characters)" aria-label="New password">
+        <button class="btn small" id="pwSave">Change password</button>
+        <div class="sub" id="pwState">Other signed-in sessions get signed out.</div>
+      </div>
+      <div class="tool danger-zone">
+        <h4>Delete account ⚠️</h4>
+        <div class="sub">Permanent. Deletes your account and all synced data, including cloud vault images.</div>
+        <input id="delPassword" type="password" autocomplete="current-password" placeholder="Confirm your password" aria-label="Password to confirm deletion">
+        <button class="btn small danger" id="delAccount">Delete my account</button>
+        <div class="sub" id="delState"></div>
+      </div>
+    </div>
+  </section>
+
 </div>
 <div class="toast" id="toast" role="status"></div>
 <script>
@@ -379,6 +556,7 @@ let token = store.get("token", null);
 let me = null, conversationId = store.get("conversationId", null);
 let activeSesh = null, seshData = null, stashItems = [], journal = [], doses30 = [];
 let sending = false;
+let settings = store.get("settingsCache", {}) || {};
 
 const VIBES = [
   { n: "Chill", e: "🌿", h: 140, persona: "chill", g: "Easy does it. We're keeping this one mellow. What's the plan, friend?" },
@@ -542,12 +720,97 @@ function orbTap() {
 }
 orb.onclick = orbTap;
 
+
+/* ---------- orb face (detailed, per-vibe) + interior smoke ---------- */
+const FACES = [
+  // Chill, Creative, Munchies, Sleepy, Social
+  { mouth: "M37 72 Q50 80 63 72", browL: "M22 31 Q33 26 44 30", browR: "M56 30 Q67 26 78 31", lid: 3.6, px: 0, py: 1.2, cheek: .25 },
+  { mouth: "M35 71 Q50 84 65 70", browL: "M22 27 Q33 20 44 26", browR: "M56 26 Q67 20 78 27", lid: -1.2, px: -2.2, py: -1.8, cheek: .4 },
+  { mouth: "M34 70 Q50 88 66 70", browL: "M22 28 Q33 21 44 27", browR: "M56 27 Q67 21 78 28", lid: 1.2, px: 0, py: .6, cheek: .85 },
+  { mouth: "M42 74 Q50 78 58 74", browL: "M22 33 Q33 29 44 32", browR: "M56 32 Q67 29 78 33", lid: 6.8, px: 0, py: 2.2, cheek: .15 },
+  { mouth: "M33 70 Q50 87 67 70", browL: "M22 27 Q33 20 44 26", browR: "M56 26 Q67 20 78 27", lid: .4, px: 1.6, py: -.6, cheek: .9 }
+];
+function paintFace() {
+  const f = FACES[vibeIdx] || FACES[0];
+  const face = $("orbFace"); if (!face) return;
+  $("mouth").setAttribute("d", f.mouth);
+  $("browL").setAttribute("d", f.browL);
+  $("browR").setAttribute("d", f.browR);
+  face.querySelectorAll(".lid").forEach(l => l.setAttribute("transform", "translate(0 " + f.lid + ")"));
+  face.querySelectorAll(".iris,.pupil").forEach(c => c.setAttribute("transform", "translate(" + f.px + " " + f.py + ")"));
+  $("cheekL").setAttribute("fill", "rgba(245,197,66," + f.cheek * .45 + ")");
+  $("cheekR").setAttribute("fill", "rgba(245,197,66," + f.cheek * .45 + ")");
+}
+(function blink() {
+  setTimeout(() => {
+    const face = $("orbFace");
+    if (face && !document.hidden) {
+      face.classList.add("blink");
+      setTimeout(() => face.classList.remove("blink"), 150);
+    }
+    blink();
+  }, 2600 + Math.random() * 2800);
+})();
+/* Wispy trails inside the glass: thin curls born at the bottom of the orb,
+   swaying wider as they rise, growing and dissipating — joint smoke in a
+   snow globe, not fog. */
+(function orbSmoke() {
+  const cv = $("orbSmoke"); if (!cv) return;
+  const cx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let parts = [], last = 0, acc = 0;
+  function spawn() {
+    return {
+      x: W / 2 + (Math.random() - .5) * W * .34, y: H * .96,
+      age: 0, life: 2.6 + Math.random() * 2.2,
+      sway: 6 + Math.random() * 16, freq: 1.4 + Math.random() * 1.6,
+      phase: Math.random() * 6.28, r: 5 + Math.random() * 8,
+      purple: Math.random() < .32
+    };
+  }
+  function frame(now) {
+    if (!reduced) requestAnimationFrame(frame);
+    if (document.hidden || now - last < 33) return;
+    const dt = Math.min(.05, (now - last) / 1000 || .033); last = now;
+    const mode = window.__smokeModeValue ? window.__smokeModeValue() : "full";
+    cx.clearRect(0, 0, W, H);
+    if (mode === "off") { parts = []; return; }
+    const boost = orb.classList.contains("think") || orb.classList.contains("listening") ? 1.9 : 1;
+    acc += dt * (mode === "subtle" ? 7 : 16) * boost;
+    while (acc >= 1) { acc -= 1; if (parts.length < 90) parts.push(spawn()); }
+    const hue = parseFloat(root.style.getPropertyValue("--h")) || 140;
+    const alphaMul = mode === "subtle" ? .45 : 1;
+    parts = parts.filter(pt => (pt.age += dt * boost) < pt.life);
+    for (const pt of parts) {
+      const k = pt.age / pt.life;
+      pt.y -= dt * H * .30 * boost * (1 - k * .35);
+      const x = pt.x + Math.sin(pt.age * pt.freq + pt.phase) * pt.sway * (0.25 + k);
+      const r = pt.r * (1 + k * 3.4);
+      const a = Math.sin(Math.min(1, k) * Math.PI) * .30 * alphaMul;
+      const g = cx.createRadialGradient(x, pt.y, 0, x, pt.y, r);
+      const col = pt.purple ? "hsla(278,75%,82%," : "hsla(" + hue + ",70%,86%,";
+      g.addColorStop(0, col + a + ")");
+      g.addColorStop(.55, col + a * .45 + ")");
+      g.addColorStop(1, col + "0)");
+      cx.fillStyle = g;
+      cx.beginPath(); cx.ellipse(x, pt.y, r * .62, r, Math.sin(pt.age + pt.phase) * .5, 0, 6.28); cx.fill();
+    }
+  }
+  if (reduced) {
+    // One still frame of wisps, no motion.
+    for (let i = 0; i < 26; i++) { const pt = spawn(); pt.age = Math.random() * pt.life; pt.y = H * (1 - pt.age / pt.life * .85); parts.push(pt); }
+    last = performance.now() - 50; frame(performance.now());
+  } else requestAnimationFrame(frame);
+})();
+
 /* ---------- vibes ---------- */
 function setVibe(i, quiet) {
   vibeIdx = i; store.set("vibe", i);
   root.style.setProperty("--h", VIBES[i].h);
   document.querySelectorAll(".vibe").forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
   setStatus(VIBES[i].n.toLowerCase() + " vibes");
+  paintFace();
   paintPlaylists();
   if (token && !quiet) {
     api("/v1/me", { method: "PATCH", body: { preferredPersona: VIBES[i].persona } }).catch(() => {});
@@ -589,33 +852,197 @@ $("newChat").onclick = () => {
 /* ---------- theme ---------- */
 function paintTheme() {
   const t = store.get("theme", null);
-  if (t) root.setAttribute("data-theme", t); else root.removeAttribute("data-theme");
+  const resolved = t === "system"
+    ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
+    : t;
+  if (resolved && resolved !== "dark") root.setAttribute("data-theme", resolved);
+  else root.removeAttribute("data-theme");
 }
 $("themeBtn").onclick = () => {
   const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
   store.set("theme", next); paintTheme();
+  settings.colorMode = next; store.set("settingsCache", settings);
+  if (token) api("/v1/me", { method: "PATCH", body: { settings: { colorMode: next } } }).catch(() => {});
+  const sel = $("setColor"); if (sel) sel.value = next;
 };
 
-/* ---------- smoke ---------- */
+/* ---------- background smoke: real wispy trails ----------
+   WebGL1 fragment shader: domain-warped fbm, vertically stretched so the
+   noise forms thin rising curls, masked into separated plumes that are
+   born at the bottom of the screen and dissipate as they climb — like
+   joint smoke in a dark room. Soft translucent white-green/purple.
+   Rendered at half resolution, capped at 30fps, paused when hidden.
+   Falls back to 2D canvas wisps when WebGL is unavailable.
+   smokeMode: full | subtle | off (settings; cached for first paint). */
 (function smoke() {
-  const cv = $("smoke"), cx = cv.getContext("2d");
-  let W, H; const P = [];
+  const cv = $("smoke");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  function rs() { W = cv.width = innerWidth; H = cv.height = innerHeight; }
-  rs(); addEventListener("resize", rs);
-  for (let i = 0; i < 26; i++) P.push({ x: Math.random() * W, y: Math.random() * H, r: 60 + Math.random() * 140, s: .15 + Math.random() * .4, d: Math.random() * 6.28 });
-  (function frame() {
-    cx.clearRect(0, 0, W, H);
-    const h = getComputedStyle(root).getPropertyValue("--h") || 140;
-    P.forEach(p => {
-      if (!reduced) { p.y -= p.s; p.d += .004; p.x += Math.sin(p.d) * .5; }
-      if (p.y < -p.r) { p.y = H + p.r; p.x = Math.random() * W; }
-      const g = cx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-      g.addColorStop(0, "hsla(" + h + ",70%,55%,.13)"); g.addColorStop(1, "hsla(" + h + ",70%,55%,0)");
-      cx.fillStyle = g; cx.beginPath(); cx.arc(p.x, p.y, p.r, 0, 6.28); cx.fill();
-    });
-    if (!reduced) requestAnimationFrame(frame);
-  })();
+  let mode = (settings && settings.smokeMode) || "full";
+  if (!["full", "subtle", "off"].includes(mode)) mode = "full";
+  window.__smokeModeValue = () => mode;
+  const hueNow = () => parseFloat(root.style.getPropertyValue("--h")) || 140;
+  const isLight = () => root.getAttribute("data-theme") === "light";
+
+  const FRAG = [
+    "precision highp float;",
+    "uniform float u_time; uniform vec2 u_res;",
+    "uniform float u_hue; uniform float u_alpha; uniform float u_light;",
+    "float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }",
+    "float noise(vec2 p){ vec2 i = floor(p), f = fract(p);",
+    "  vec2 u = f*f*(3.0-2.0*f);",
+    "  return mix(mix(hash(i), hash(i+vec2(1,0)), u.x),",
+    "             mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), u.x), u.y); }",
+    "float fbm(vec2 p){ float v = 0.0, a = 0.5;",
+    "  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);",
+    "  for(int i = 0; i < 5; i++){ v += a * noise(p); p = rot * p * 2.03 + vec2(11.3, 7.9); a *= 0.52; }",
+    "  return v; }",
+    "vec3 hsl2rgb(vec3 c){ vec3 rgb = clamp(abs(mod(c.x*6.0 + vec3(0.0,4.0,2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);",
+    "  return c.z + c.y * (rgb - 0.5) * (1.0 - abs(2.0*c.z - 1.0)); }",
+    "void main(){",
+    "  vec2 uv = gl_FragCoord.xy / u_res;",
+    "  float aspect = u_res.x / u_res.y;",
+    "  vec2 p = vec2(uv.x * aspect, uv.y);",
+    "  float t = u_time;",
+    // Vertically stretched sampling: high x frequency, low y frequency,
+    // scrolling so the pattern rises. This is what makes trails, not fog.
+    "  vec2 sp = vec2(p.x * 3.6, p.y * 1.12 - t * 0.055);",
+    // Domain warp: curls the trails sideways, more as they climb.
+    "  vec2 q = vec2(fbm(sp + vec2(0.0, -t * 0.020)),",
+    "                fbm(sp + vec2(5.2, 1.3) - vec2(0.0, t * 0.016)));",
+    "  vec2 sp2 = sp + 1.7 * (q - 0.5);",
+    "  sp2.x += sin(uv.y * 4.2 - t * 0.38 + q.x * 6.2831) * 0.085 * (0.25 + uv.y);",
+    "  float d  = fbm(sp2 + vec2(1.7, 9.2));",
+    "  float d2 = fbm(sp2 * 2.35 + vec2(-3.1, 2.8) - vec2(0.0, t * 0.030));",
+    "  float density = d * 0.80 + d2 * 0.45;",
+    // Plume mask: separated columns with clear gaps between trails.
+    "  float col = fbm(vec2(p.x * 3.1 + (q.y - 0.5) * 1.5, -t * 0.018));",
+    "  float plume = smoothstep(0.30, 0.68, col);",
+    // Thin wisps: hard threshold + power so only the curls survive.
+    "  float wisp = pow(smoothstep(0.44, 0.88, density), 1.35);",
+    "  float wisp2 = pow(smoothstep(0.55, 0.95, d2), 1.8) * 0.7;",
+    // Born at the bottom, dissipating with height; soft side falloff.
+    "  float env = pow(max(0.0, 1.0 - uv.y * 0.72), 1.25);",
+    "  float side = smoothstep(0.0, 0.10, uv.x) * smoothstep(1.0, 0.90, uv.x);",
+    "  float alpha = (wisp + wisp2) * plume * env * side * u_alpha;",
+    "  vec3 green = hsl2rgb(vec3(u_hue / 360.0, 0.62, 0.74));",
+    "  vec3 purple = hsl2rgb(vec3(0.775, 0.68, 0.72));",
+    "  vec3 colr = mix(green, purple, smoothstep(0.52, 0.88, q.x));",
+    "  colr = mix(colr, vec3(1.0), wisp * 0.16);", // bright core of each curl
+    "  vec3 darkSmoke = hsl2rgb(vec3(u_hue / 360.0, 0.45, 0.34));",
+    "  colr = mix(colr, darkSmoke, u_light);",
+    "  gl_FragColor = vec4(colr, alpha);",
+    "}"
+  ].join("\n");
+  const VERT = "attribute vec2 a_pos; void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); }";
+
+  let gl = null, prog = null, uni = {}, raf = 0, last = 0, simT = Math.random() * 60;
+  function initGL() {
+    try {
+      gl = cv.getContext("webgl", { alpha: true, antialias: false, depth: false, stencil: false })
+        || cv.getContext("experimental-webgl", { alpha: true, antialias: false, depth: false });
+    } catch { gl = null; }
+    if (!gl) return false;
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { gl.deleteShader(sh); return null; }
+      return sh;
+    };
+    const vs = compile(gl.VERTEX_SHADER, VERT);
+    const fs = compile(gl.FRAGMENT_SHADER, FRAG);
+    if (!vs || !fs) return false;
+    prog = gl.createProgram();
+    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+    gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "a_pos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    ["u_time", "u_res", "u_hue", "u_alpha", "u_light"].forEach(n => uni[n] = gl.getUniformLocation(prog, n));
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.clearColor(0, 0, 0, 0);
+    return true;
+  }
+  function resizeGL() {
+    // Half resolution: smoke is soft, pixels are wasted here.
+    const scale = Math.min(0.55, 1150 / Math.max(1, innerWidth));
+    cv.width = Math.max(2, Math.round(innerWidth * scale));
+    cv.height = Math.max(2, Math.round(innerHeight * scale));
+    if (gl) gl.viewport(0, 0, cv.width, cv.height);
+  }
+  function drawGL() {
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (mode === "off") return;
+    gl.uniform1f(uni.u_time, simT);
+    gl.uniform2f(uni.u_res, cv.width, cv.height);
+    gl.uniform1f(uni.u_hue, hueNow());
+    gl.uniform1f(uni.u_alpha, (mode === "subtle" ? 0.38 : 1.05) * (isLight() ? 0.55 : 1));
+    gl.uniform1f(uni.u_light, isLight() ? 1 : 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /* 2D fallback: same idea with particles — thin trails spawned along the
+     bottom, curling wider as they rise, growing and breaking apart. */
+  let cx2 = null, parts = [], acc = 0;
+  function init2D() {
+    cx2 = cv.getContext("2d");
+    if (!cx2) return false;
+    cv.width = innerWidth; cv.height = innerHeight;
+    return true;
+  }
+  function draw2D(dt) {
+    const W = cv.width, H = cv.height;
+    cx2.clearRect(0, 0, W, H);
+    if (mode === "off") { parts = []; return; }
+    acc += dt * (mode === "subtle" ? 14 : 30);
+    while (acc >= 1) {
+      acc -= 1;
+      if (parts.length < 260) parts.push({
+        x: Math.random() * W, y: H + 10, age: 0,
+        life: 7 + Math.random() * 7, sway: 18 + Math.random() * 46,
+        freq: .5 + Math.random() * .8, phase: Math.random() * 6.28,
+        r: 7 + Math.random() * 13, purple: Math.random() < .3
+      });
+    }
+    const hue = hueNow(), mul = (mode === "subtle" ? .4 : 1) * (isLight() ? .5 : 1);
+    parts = parts.filter(pt => (pt.age += dt) < pt.life);
+    for (const pt of parts) {
+      const k = pt.age / pt.life;
+      pt.y -= dt * H * .085 * (1 - k * .3);
+      const x = pt.x + Math.sin(pt.age * pt.freq + pt.phase) * pt.sway * (0.2 + k);
+      const r = pt.r * (1 + k * 3.2);
+      const a = Math.sin(Math.min(1, k) * Math.PI) * .085 * mul;
+      const g = cx2.createRadialGradient(x, pt.y, 0, x, pt.y, r);
+      const col = pt.purple ? "hsla(278,70%,80%," : "hsla(" + hue + ",65%,84%,";
+      g.addColorStop(0, col + a + ")"); g.addColorStop(.55, col + a * .4 + ")"); g.addColorStop(1, col + "0)");
+      cx2.fillStyle = g;
+      cx2.beginPath(); cx2.ellipse(x, pt.y, r * .55, r, Math.sin(pt.age * .7 + pt.phase) * .45, 0, 6.28); cx2.fill();
+    }
+  }
+
+  const useGL = initGL();
+  if (useGL) { resizeGL(); addEventListener("resize", () => { resizeGL(); if (reduced) drawGL(); }); }
+  else if (!init2D()) return;
+  else addEventListener("resize", () => { cv.width = innerWidth; cv.height = innerHeight; });
+
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    if (document.hidden || now - last < 33) return; // 30fps is plenty for smoke
+    const dt = Math.min(.06, (now - last) / 1000 || .033); last = now;
+    simT += dt * (mode === "subtle" ? .55 : 1);
+    if (useGL) drawGL(); else draw2D(dt);
+  }
+  window.__setSmokeMode = m => {
+    if (!["full", "subtle", "off"].includes(m)) return;
+    mode = m;
+    if (reduced) { if (useGL) drawGL(); else draw2D(.033); }
+  };
+  if (reduced) { if (useGL) drawGL(); else { for (let i = 0; i < 40; i++) draw2D(.25); } }
+  else raf = requestAnimationFrame(frame);
 })();
 </script>
 <script>
@@ -651,6 +1078,7 @@ $("authForm").onsubmit = async e => {
 };
 function signOut(expired) {
   token = null; me = null; activeSesh = null;
+  conversationId = null; store.del("conversationId");
   store.del("token");
   if (expired) toast("Session expired — sign in again. 🌿");
   showAuth();
@@ -687,6 +1115,10 @@ async function boot(fresh) {
   try {
     const data = await api("/v1/me");
     me = data.user;
+    settings = (me && me.settings && typeof me.settings === "object") ? me.settings : {};
+    store.set("settingsCache", settings);
+    applySettings();
+    paintSettingsForm();
   } catch { return; }
   const hadHistory = await loadHistory();
   if (!hadHistory) {
@@ -706,9 +1138,13 @@ function openDrawer(tab) {
 }
 function switchTab(name) {
   document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
-  ["session", "toolkit", "create", "social"].forEach(n => $("pane-" + n).hidden = n !== name);
+  ["session", "toolkit", "create", "social", "history", "memory", "journal", "settings"].forEach(n => $("pane-" + n).hidden = n !== name);
   if (name === "create") refreshGallery();
   if (name === "session") { refreshSession(); refreshStash(); }
+  if (name === "history") refreshHistory();
+  if (name === "memory") refreshMemories();
+  if (name === "journal") refreshJournal();
+  if (name === "settings") paintSettingsForm();
 }
 document.querySelectorAll(".tab").forEach(t => t.onclick = () => switchTab(t.dataset.tab));
 $("panelBtn").onclick = () => $("drawer").classList.toggle("open");
@@ -1208,6 +1644,7 @@ async function refreshJournal() {
     $("battleA").innerHTML = opts; $("battleB").innerHTML = opts;
     if (journal.length > 1) $("battleB").selectedIndex = 1;
     paintBattle();
+    paintJournalList();
   } catch {}
 }
 function paintBattle() {
@@ -1254,6 +1691,325 @@ $("wdCancel").onclick = () => {
   $("winddown").classList.remove("on");
   $("winddown").style.opacity = "0";
   stopBreathing();
+};
+
+
+/* ---------- settings / profile (1.9.0) ---------- */
+function applySettings() {
+  if (settings.colorMode) { store.set("theme", settings.colorMode); paintTheme(); }
+  if (window.__setSmokeMode) window.__setSmokeMode(settings.smokeMode || "full");
+  if (settings.defaultMethod) {
+    $("seshMethod").value = settings.defaultMethod;
+    $("doseMethod").value = settings.defaultMethod;
+  }
+  if (settings.edibleTimerMinutes && !edibleEnd) {
+    $("edibleMinutes").value = settings.edibleTimerMinutes;
+    const m = settings.edibleTimerMinutes;
+    $("edibleClock").textContent = Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") + ":00";
+  }
+  root.style.setProperty("--ts", settings.textScale || 1);
+}
+function paintSettingsForm() {
+  if (!me) return;
+  const cs = settings.contextSources || {};
+  $("setEmail").textContent = me.email ? "Signed in as " + me.email : "";
+  $("setName").value = me.display_name || "";
+  $("setPersona").value = me.preferred_persona || "classic";
+  $("setAutoMemory").checked = me.auto_memory !== false;
+  $("setDeep").checked = me.deep_answers === true;
+  $("setCustom").value = settings.customInstructions || "";
+  $("setLength").value = settings.responseLength || "balanced";
+  $("ctxStash").checked = cs.stash !== false;
+  $("ctxJournal").checked = cs.journal !== false;
+  $("ctxSesh").checked = cs.sesh !== false;
+  $("ctxCheckins").checked = cs.checkins !== false;
+  $("ctxMemories").checked = cs.memories !== false;
+  $("setColor").value = settings.colorMode || store.get("theme", "dark") || "dark";
+  $("setSmoke").value = settings.smokeMode || "full";
+  $("setMethod").value = settings.defaultMethod || "flower";
+  $("setEdible").value = settings.edibleTimerMinutes || 120;
+}
+$("settingsBtn").onclick = () => { if (!token) { showAuth(); return; } openDrawer("settings"); };
+$("setSave").onclick = async () => {
+  if (!token) { showAuth(); return; }
+  const edible = Math.min(240, Math.max(5, Math.round(Number($("setEdible").value) || 120)));
+  $("setSave").disabled = true; $("setState").textContent = "Saving…";
+  try {
+    const data = await api("/v1/me", { method: "PATCH", body: {
+      displayName: $("setName").value.trim(),
+      preferredPersona: $("setPersona").value,
+      autoMemory: $("setAutoMemory").checked,
+      deepAnswers: $("setDeep").checked,
+      settings: {
+        customInstructions: $("setCustom").value.slice(0, 1000),
+        responseLength: $("setLength").value,
+        contextSources: {
+          stash: $("ctxStash").checked, journal: $("ctxJournal").checked,
+          sesh: $("ctxSesh").checked, checkins: $("ctxCheckins").checked,
+          memories: $("ctxMemories").checked
+        },
+        colorMode: $("setColor").value,
+        smokeMode: $("setSmoke").value,
+        defaultMethod: $("setMethod").value,
+        edibleTimerMinutes: edible
+      }
+    }});
+    me = data.user;
+    settings = me.settings || {};
+    store.set("settingsCache", settings);
+    applySettings(); paintSettingsForm();
+    $("setState").textContent = "Saved — synced with the app. 🌿";
+    toast("Settings saved 🌿");
+  } catch (err) { $("setState").textContent = err.message; }
+  $("setSave").disabled = false;
+};
+$("exportBtn").onclick = async () => {
+  if (!token) { showAuth(); return; }
+  $("exportBtn").disabled = true;
+  try {
+    const data = await api("/v1/me/export");
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "seshbud-export-" + new Date().toISOString().slice(0, 10) + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast("Export downloaded 📦");
+  } catch (err) { toast(err.message); }
+  $("exportBtn").disabled = false;
+};
+$("pwSave").onclick = async () => {
+  const currentPassword = $("pwCurrent").value, newPassword = $("pwNew").value;
+  if (newPassword.length < 10) { $("pwState").textContent = "New password needs at least 10 characters."; return; }
+  $("pwSave").disabled = true;
+  try {
+    const data = await api("/v1/me/password", { method: "PATCH", body: { currentPassword, newPassword } });
+    if (data.token) { token = data.token; store.set("token", token); }
+    $("pwCurrent").value = ""; $("pwNew").value = "";
+    $("pwState").textContent = data.message || "Password updated. 🔑";
+    toast("Password updated 🔑");
+  } catch (err) { $("pwState").textContent = err.message; }
+  $("pwSave").disabled = false;
+};
+$("delAccount").onclick = async () => {
+  const password = $("delPassword").value;
+  if (!password) { $("delState").textContent = "Enter your password to confirm."; return; }
+  if (!confirm("Delete your SeshBud account and ALL synced data permanently? This cannot be undone.")) return;
+  $("delAccount").disabled = true;
+  try {
+    await api("/v1/me", { method: "DELETE", body: { password } });
+    $("delPassword").value = "";
+    chatEl.innerHTML = "";
+    signOut(false);
+    toast("Account deleted. Take care. 🌿");
+  } catch (err) { $("delState").textContent = err.message; }
+  $("delAccount").disabled = false;
+};
+
+/* ---------- history switcher ---------- */
+async function refreshHistory() {
+  if (!token) return;
+  try {
+    const data = await api("/v1/conversations");
+    const convs = data.conversations || [];
+    const list = $("histList");
+    list.innerHTML = convs.length ? "" : '<div class="sub">No conversations yet — say hi to SeshBud.</div>';
+    $("histState").textContent = convs.length + " conversation" + (convs.length === 1 ? "" : "s") + ", newest first.";
+    convs.forEach(c => {
+      const row = document.createElement("div");
+      row.className = "item" + (c.id === conversationId ? " active" : "");
+      const open = document.createElement("button");
+      open.className = "open";
+      open.innerHTML = '<div class="t">' + esc(c.title || "Conversation") + '</div><div class="s">' +
+        esc(new Date(c.updated_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + "</div>";
+      open.onclick = () => openConversation(c.id);
+      const del = document.createElement("button");
+      del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Delete conversation");
+      del.onclick = async () => {
+        if (!confirm("Delete this conversation?")) return;
+        try {
+          await api("/v1/conversations/" + c.id, { method: "DELETE" });
+          if (c.id === conversationId) { conversationId = null; store.del("conversationId"); chatEl.innerHTML = ""; }
+          refreshHistory(); toast("Conversation deleted.");
+        } catch (e) { toast(e.message); }
+      };
+      row.append(open, del); list.appendChild(row);
+    });
+  } catch (err) { $("histState").textContent = err.message; }
+}
+async function openConversation(id) {
+  try {
+    const data = await api("/v1/conversations/" + id + "/messages");
+    conversationId = id; store.set("conversationId", id);
+    chatEl.innerHTML = "";
+    const msgs = data.messages || [];
+    if (msgs.length) msgs.forEach(m => addMsg(m.content, m.role === "user" ? "me" : "bot"));
+    else addMsg("This chat is empty — start it off. 🌿", "bot");
+    $("drawer").classList.remove("open");
+    scrollChat();
+  } catch (err) { toast(err.message); }
+}
+function startNewChat() {
+  conversationId = null; store.del("conversationId");
+  chatEl.innerHTML = "";
+  addMsg("Fresh sesh, fresh chat. " + vibe().g, "bot");
+  $("drawer").classList.remove("open");
+}
+$("histNew").onclick = startNewChat;
+$("histRefresh").onclick = refreshHistory;
+
+/* ---------- memory viewer / editor ---------- */
+let editingMemoryId = null;
+async function refreshMemories() {
+  if (!token) return;
+  try {
+    const data = await api("/v1/memories");
+    const mems = data.memories || [];
+    const list = $("memList");
+    list.innerHTML = mems.length ? "" : '<div class="sub">Nothing remembered yet. Chat with auto-memory on, or add one above.</div>';
+    $("memState").textContent = mems.length + " memor" + (mems.length === 1 ? "y" : "ies") + " saved.";
+    mems.forEach(m => {
+      const row = document.createElement("div"); row.className = "item";
+      row.innerHTML = '<div class="grow"><div class="t">' + esc(m.content) + '</div><div class="s">' + esc(m.category) + "</div></div>";
+      const edit = document.createElement("button");
+      edit.className = "ib"; edit.textContent = "✏️"; edit.setAttribute("aria-label", "Edit memory");
+      edit.onclick = () => {
+        editingMemoryId = m.id;
+        $("memContent").value = m.content;
+        $("memCategory").value = m.category;
+        $("memSave").textContent = "Save memory";
+        $("memCancel").hidden = false;
+        $("memContent").focus();
+      };
+      const del = document.createElement("button");
+      del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Delete memory");
+      del.onclick = async () => {
+        try { await api("/v1/memories/" + m.id, { method: "DELETE" }); refreshMemories(); toast("Memory deleted."); }
+        catch (e) { toast(e.message); }
+      };
+      row.append(edit, del); list.appendChild(row);
+    });
+  } catch (err) { $("memState").textContent = err.message; }
+}
+function resetMemoryForm() {
+  editingMemoryId = null;
+  $("memContent").value = ""; $("memCategory").value = "preference";
+  $("memSave").textContent = "Add memory"; $("memCancel").hidden = true;
+}
+$("memCancel").onclick = resetMemoryForm;
+$("memSave").onclick = async () => {
+  const content = $("memContent").value.trim();
+  if (!content) { toast("Write the memory first."); return; }
+  try {
+    if (editingMemoryId) {
+      await api("/v1/memories/" + editingMemoryId, { method: "PATCH", body: { content, category: $("memCategory").value } });
+      toast("Memory updated 🧠");
+    } else {
+      await api("/v1/memories", { body: { content, category: $("memCategory").value } });
+      toast("Memory saved 🧠");
+    }
+    resetMemoryForm(); refreshMemories();
+  } catch (err) { toast(err.message); }
+};
+
+/* ---------- strain journal CRUD ---------- */
+let editingStrainId = null;
+function paintJournalList() {
+  const list = $("jrList"); if (!list) return;
+  list.innerHTML = journal.length ? "" : '<div class="sub">Journal is empty — log your first strain above.</div>';
+  $("jrState").textContent = journal.length + " strain" + (journal.length === 1 ? "" : "s") + " logged.";
+  journal.forEach(st => {
+    const row = document.createElement("div"); row.className = "item";
+    row.innerHTML = '<div class="grow"><div class="t">' + esc(st.strain) +
+      ' <span class="stars">' + "★".repeat(st.rating) + "</span></div>" +
+      (st.effects || st.notes ? '<div class="s">' + esc([st.effects, st.notes].filter(Boolean).join(" · ")) + "</div>" : "") + "</div>";
+    const edit = document.createElement("button");
+    edit.className = "ib"; edit.textContent = "✏️"; edit.setAttribute("aria-label", "Edit " + st.strain);
+    edit.onclick = () => {
+      editingStrainId = st.id;
+      $("jrStrain").value = st.strain;
+      $("jrEffects").value = st.effects || "";
+      $("jrRating").value = String(st.rating);
+      $("jrNotes").value = st.notes || "";
+      $("jrSave").textContent = "Save changes";
+      $("jrCancel").hidden = false;
+      $("jrStrain").focus();
+    };
+    const del = document.createElement("button");
+    del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Delete " + st.strain);
+    del.onclick = async () => {
+      if (!confirm("Delete " + st.strain + " from your journal?")) return;
+      try { await api("/v1/strains/" + st.id, { method: "DELETE" }); refreshJournal(); toast("Journal entry deleted."); }
+      catch (e) { toast(e.message); }
+    };
+    row.append(edit, del); list.appendChild(row);
+  });
+}
+function resetJournalForm() {
+  editingStrainId = null;
+  $("jrStrain").value = ""; $("jrEffects").value = ""; $("jrNotes").value = "";
+  $("jrRating").value = "5";
+  $("jrSave").textContent = "Add to journal"; $("jrCancel").hidden = true;
+}
+$("jrCancel").onclick = resetJournalForm;
+$("jrSave").onclick = async () => {
+  const strain = $("jrStrain").value.trim();
+  if (!strain) { toast("Name the strain first."); return; }
+  const body = {
+    strain, effects: $("jrEffects").value.trim(),
+    rating: Number($("jrRating").value), notes: $("jrNotes").value.trim()
+  };
+  try {
+    if (editingStrainId) {
+      await api("/v1/strains/" + editingStrainId, { method: "PATCH", body });
+      toast("Journal updated 📓");
+    } else {
+      await api("/v1/strains", { body });
+      toast("Logged 📓");
+    }
+    resetJournalForm(); refreshJournal();
+  } catch (err) { toast(err.message); }
+};
+
+/* ---------- image editing ---------- */
+let editImage = null; // { imageData, imageMime }
+$("editFile").onchange = () => {
+  const file = $("editFile").files && $("editFile").files[0];
+  editImage = null; $("editPreview").innerHTML = ""; $("editOut").innerHTML = "";
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    // Downscale to <=512px: the edit provider wants small inputs, and it
+    // keeps the upload light. Re-encode as JPEG.
+    const scale = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    cv.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    const dataUrl = cv.toDataURL("image/jpeg", .88);
+    editImage = { imageData: dataUrl.split(",")[1], imageMime: "image/jpeg" };
+    $("editPreview").innerHTML = '<img src="' + dataUrl + '" alt="Image to edit" style="width:100%;border-radius:14px;border:1px solid var(--line)">';
+    $("editState").textContent = "Ready — describe the edit and hit Edit. 🪄";
+    URL.revokeObjectURL(url);
+  };
+  img.onerror = () => { $("editState").textContent = "That file could not be read as an image."; URL.revokeObjectURL(url); };
+  img.src = url;
+};
+$("editGo").onclick = async () => {
+  if (!token) { showAuth(); return; }
+  const prompt = $("editPrompt").value.trim();
+  if (!editImage) { toast("Pick an image first."); return; }
+  if (prompt.length < 3) { toast("Describe the edit first."); return; }
+  $("editGo").disabled = true; $("editState").textContent = "Remixing… 🪄";
+  try {
+    const data = await api("/v1/images/edit", { body: { prompt, imageData: editImage.imageData, imageMime: editImage.imageMime } });
+    const src = "data:" + (data.mimeType || "image/jpeg") + ";base64," + data.imageBase64;
+    $("editOut").innerHTML = '<img src="' + src + '" alt="Edited image" style="width:100%;border-radius:14px;border:1px solid var(--line)">';
+    $("editState").textContent = data.galleryId ? "Done — saved to your cloud vault ☁️" : "Done (vault save skipped).";
+    refreshGallery();
+  } catch (err) { $("editState").textContent = err.message; }
+  $("editGo").disabled = false;
 };
 
 /* ---------- go ---------- */
