@@ -49,19 +49,31 @@ internal object SeshBudLogic {
         "other" to (30 to 50)
     )
 
-    /** Relative level at [atMs] from doses given as (method, loggedAtMs). */
-    fun onsetLevel(doses: List<Pair<String, Long>>, atMs: Long): Double =
+    /**
+     * Relative level at [atMs] from doses given as (method, loggedAtMs).
+     * [peakOverrides] carries 2.0 personalized peak minutes per method,
+     * learned from Feeling-it / Peaking calibration taps.
+     */
+    fun onsetLevel(
+        doses: List<Pair<String, Long>>, atMs: Long,
+        peakOverrides: Map<String, Int> = emptyMap()
+    ): Double =
         doses.sumOf { (method, loggedAtMs) ->
-            val (peakMin, sigmaMin) = onsetWindows[method] ?: onsetWindows.getValue("other")
+            val (defaultPeakMin, sigmaMin) =
+                onsetWindows[method] ?: onsetWindows.getValue("other")
+            val peakMin = peakOverrides[method] ?: defaultPeakMin
             val peakMs = loggedAtMs + peakMin * 60_000L
             val x = (atMs - peakMs).toDouble() / (sigmaMin * 60_000.0)
             exp(-x * x)
         }
 
-    fun onsetPhase(doses: List<Pair<String, Long>>, nowMs: Long): String {
+    fun onsetPhase(
+        doses: List<Pair<String, Long>>, nowMs: Long,
+        peakOverrides: Map<String, Int> = emptyMap()
+    ): String {
         if (doses.isEmpty()) return "Log a dose and I'll sketch where you're at. Rough estimate only — your body, your call."
-        val cur = onsetLevel(doses, nowMs)
-        val soon = onsetLevel(doses, nowMs + 15 * 60_000L)
+        val cur = onsetLevel(doses, nowMs, peakOverrides)
+        val soon = onsetLevel(doses, nowMs + 15 * 60_000L, peakOverrides)
         val phase = when {
             cur < 0.08 -> "barely started — give it time"
             soon > cur * 1.05 -> "rising 📈"

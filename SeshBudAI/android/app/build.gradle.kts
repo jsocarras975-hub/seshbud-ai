@@ -13,8 +13,8 @@ android {
         applicationId = "com.seshbud.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.9.0"
+        versionCode = 20
+        versionName = "2.0.0"
         buildConfigField("String", "SESHBUD_API_BASE_URL", "\"$seshBudApiBaseUrl\"")
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -43,6 +43,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // 2.0.0: biometric/PIN app lock (MainActivity is a FragmentActivity).
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
 }

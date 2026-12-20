@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0 — Smart Companion (audit Phase 3; Android versionCode 20, backend/web 2.0.0)
+- Chat action proposals with inline Confirm/Dismiss chips (dose/edible timer, sesh, stash, check-in, journal, memory); nothing executes until confirmed.
+- Hands-free voice loop, dispensary label scanner with editable confirm form, Sweet Spot insights, edible guardrail + onset calibration.
+- Persistent sesh/edible notification, Quick-Log widget, reminders, biometric/PIN lock, Discreet Mode.
+- Sesh-card templates + privacy toggles, gallery favorites/tags/remix, terpene + budget tracking, offline cache/queued dose sync.
+- Backend: DB-backed rate limits, action/scan/insights/onset/gallery-meta endpoints, terpene/budget fields.
+
 ## 1.9.0 — UI Overhaul + Web Parity + Real Smoke (audit Phase 2; Android versionCode 19, backend/web 1.9.0)
 - REAL smoke background: AGSL RuntimeShader (API 33+) domain-warped fbm
   shaping thin wispy plume trails curling up from the bottom and

@@ -9,6 +9,9 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { allowRate, decodeImage, IMAGE_EXTENSION } from './security.js';
+import { parseActions } from './actions.js';
+import { computeSweetSpot } from './insights.js';
+import { parseLabelExtraction, EMPTY_LABEL } from './labelScan.js';
 
 const app = Fastify({ logger: true, bodyLimit: 12 * 1024 * 1024 });
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: true } : undefined });
@@ -35,7 +38,12 @@ await app.register(cors, {
   origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
   methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS']
 });
-await app.register(rateLimit, { max: 60, timeWindow: '1 minute' });
+// Global per-IP ceiling only; expensive/sensitive routes carry their own
+// stricter per-user DB-backed limits below. 300/min (raised from 60 in
+// 2.0.0) because normal app use — chat + sesh + gallery + stash polling,
+// often behind shared NAT IPs — legitimately exceeds 60/min, while auth,
+// chat, image, and scan abuse stay bounded by their dedicated limits.
+await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
 const jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret || jwtSecret.length < 32) {
   throw new Error('JWT_SECRET must be configured with at least 32 characters before starting the API');
@@ -79,6 +87,32 @@ app.addHook('preHandler', async (request, reply) => {
 const tooMany = (reply: any, what: string) =>
   reply.code(429).send({ error: `Too many ${what}. Wait a bit and try again.` });
 
+// DB-backed fixed-window rate limiting (2.0.0), replacing the per-instance
+// in-memory buckets so limits hold across serverless instances. One atomic
+// upsert per check: a bucket whose window has expired resets to 1, otherwise
+// it increments; the returned count decides. Fail-open policy: if the DB
+// check errors (e.g. db:init not run yet, transient outage) we fall back to
+// the in-memory limiter rather than locking users out or dropping the limit
+// entirely — availability wins, and the fallback still bounds abuse per
+// instance. The global @fastify/rate-limit per-IP guard stays in-memory.
+async function allowRateDb(key: string, limit: number, windowMs: number): Promise<boolean> {
+  try {
+    const result = await pool.query(
+      `INSERT INTO rate_limit_buckets(bucket_key, count, window_start)
+       VALUES ($1, 1, now())
+       ON CONFLICT (bucket_key) DO UPDATE SET
+         count = CASE WHEN rate_limit_buckets.window_start <= now() - make_interval(secs => $2)
+                      THEN 1 ELSE rate_limit_buckets.count + 1 END,
+         window_start = CASE WHEN rate_limit_buckets.window_start <= now() - make_interval(secs => $2)
+                      THEN now() ELSE rate_limit_buckets.window_start END
+       RETURNING count`,
+      [key.slice(0, 300), windowMs / 1000]);
+    return Number(result.rows[0]?.count ?? 1) <= limit;
+  } catch {
+    return allowRate(key, limit, windowMs);
+  }
+}
+
 // Compared against when a login email does not exist, so response timing
 // does not reveal whether an account is registered.
 const DUMMY_PASSWORD_HASH = await bcrypt.hash(randomUUID(), 12);
@@ -100,6 +134,24 @@ const memoryPatchSchema = z.object({
   content: z.string().trim().min(1).max(2000).optional(),
   category: z.enum(['preference','profile','goal','other']).optional()
 }).strict().refine(v => Object.keys(v).length > 0);
+
+// Potency / terpene / price fields shared by stash items and strain logs
+// (2.0.0). Nullable so clients can clear a value with an explicit null;
+// PATCH handlers distinguish "absent" (leave alone) from null (clear).
+const percentField = z.number().min(0).max(100).nullable().optional();
+const priceField = z.number().min(0).max(100000).nullable().optional();
+const terpenesField = z.array(z.string().trim().min(1).max(60)).max(20).optional()
+  .transform(v => v === undefined ? undefined
+    : [...new Set(v.map(t => t.toLowerCase()))]);
+const numOrNull = (v: unknown): number | null => v === null || v === undefined ? null : Number(v);
+const mapPotency = (r: any) => ({
+  thc_percent: numOrNull(r.thc_percent),
+  cbd_percent: numOrNull(r.cbd_percent),
+  terpenes: Array.isArray(r.terpenes) ? r.terpenes : [],
+  price_per_gram: numOrNull(r.price_per_gram)
+});
+const mapStrain = (r: any) => ({ ...r, ...mapPotency(r) });
+const mapStash = (r: any) => ({ ...r, grams: Number(r.grams), ...mapPotency(r) });
 
 // Per-user settings (1.9.0), stored as one JSONB blob on users.settings.
 // Every field is optional so clients PATCH only what changed; the API
@@ -140,7 +192,7 @@ type UserSettings = z.infer<typeof settingsSchema>;
 
 // Single source of truth for the backend release; /health, /ready and /
 // all report it so the deployed version is never a stale literal.
-const VERSION = '1.9.0';
+const VERSION = '2.0.0';
 
 const personas: Record<string, string> = {
   classic: 'You are SeshBud, a funny, candid, warm AI companion. Be conversational, clever, and direct. Never pretend to be human or a medical professional. Do not encourage illegal activity or impaired driving. For health concerns, give cautious general information and encourage appropriate professional care.',
@@ -222,13 +274,16 @@ async function drainObjectDeletionQueue(limit = 25) {
 // never as a side effect of an unauthenticated request.
 const cleanupTimer = setInterval(() => {
   void drainObjectDeletionQueue().catch(error => app.log.warn({ err: error }, 'Cleanup queue pass failed'));
+  // Rate-limit buckets self-expire by window; prune rows idle for 2 days.
+  void pool.query("DELETE FROM rate_limit_buckets WHERE window_start < now() - INTERVAL '2 days'")
+    .catch(() => { /* table may not exist before db:init; limiter fails open */ });
 }, 5 * 60_000);
 cleanupTimer.unref?.();
 
 app.post('/v1/auth/register', async (request, reply) => {
   const parsed = registerSchema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: 'Enter a valid email and a password with at least 10 characters' });
-  if (!allowRate(`register:${request.ip}`, 5, 60 * 60_000)) return tooMany(reply, 'registration attempts');
+  if (!await allowRateDb(`register:${request.ip}`, 5, 60 * 60_000)) return tooMany(reply, 'registration attempts');
   const passwordHash = await bcrypt.hash(parsed.data.password, 12);
   try {
     const result = await pool.query('INSERT INTO users(email,password_hash) VALUES($1,$2) RETURNING id,email,token_version', [parsed.data.email, passwordHash]);
@@ -245,8 +300,8 @@ app.post('/v1/auth/register', async (request, reply) => {
 app.post('/v1/auth/login', async (request, reply) => {
   const parsed = loginSchema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: 'Invalid sign-in details' });
-  if (!allowRate(`login-ip:${request.ip}`, 30, 15 * 60_000) ||
-      !allowRate(`login:${request.ip}:${parsed.data.email}`, 10, 15 * 60_000)) {
+  if (!await allowRateDb(`login-ip:${request.ip}`, 30, 15 * 60_000) ||
+      !await allowRateDb(`login:${request.ip}:${parsed.data.email}`, 10, 15 * 60_000)) {
     return tooMany(reply, 'sign-in attempts');
   }
   const result = await pool.query('SELECT id,email,password_hash,token_version FROM users WHERE email=$1', [parsed.data.email]);
@@ -326,10 +381,10 @@ app.get('/v1/me/export', async request => {
               (SELECT COUNT(*)::int FROM conversation_messages m WHERE m.conversation_id=c.id) AS message_count
          FROM conversations c WHERE c.user_id=$1 ORDER BY c.updated_at DESC LIMIT $2`, [userId, CAP]),
     pool.query('SELECT id,conversation_id,role,content,created_at FROM conversation_messages WHERE user_id=$1 ORDER BY created_at DESC LIMIT $2', [userId, CAP]),
-    pool.query('SELECT id,strain,effects,rating,notes,created_at FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT $2', [userId, CAP]),
-    pool.query('SELECT id,strain_name,grams,type,notes,created_at,updated_at FROM stash_items WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2', [userId, CAP]),
+    pool.query('SELECT id,strain,effects,rating,notes,thc_percent,cbd_percent,terpenes,price_per_gram,created_at FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT $2', [userId, CAP]),
+    pool.query('SELECT id,strain_name,grams,type,notes,thc_percent,cbd_percent,terpenes,price_per_gram,created_at,updated_at FROM stash_items WHERE user_id=$1 ORDER BY updated_at DESC LIMIT $2', [userId, CAP]),
     pool.query('SELECT id,started_at,ended_at,method,strain_name,notes FROM sesh_sessions WHERE user_id=$1 ORDER BY started_at DESC LIMIT $2', [userId, CAP]),
-    pool.query('SELECT id,session_id,method,amount_label,mg,strain_name,logged_at FROM dose_logs WHERE user_id=$1 ORDER BY logged_at DESC LIMIT $2', [userId, CAP]),
+    pool.query('SELECT id,session_id,method,amount_label,mg,strain_name,logged_at,onset_feeling_at,onset_peak_at FROM dose_logs WHERE user_id=$1 ORDER BY logged_at DESC LIMIT $2', [userId, CAP]),
     pool.query('SELECT id,day,mood,sleep,pain,note,created_at FROM checkins WHERE user_id=$1 ORDER BY day DESC LIMIT $2', [userId, CAP])
   ]);
   const user = profile.rows[0] ?? null;
@@ -342,8 +397,8 @@ app.get('/v1/me/export', async request => {
     memories: memories.rows,
     conversations: conversations.rows,
     messages: messages.rows,
-    strains: strains.rows,
-    stash: (stash.rows as any[]).map(r => ({ ...r, grams: Number(r.grams) })),
+    strains: (strains.rows as any[]).map(mapStrain),
+    stash: (stash.rows as any[]).map(mapStash),
     seshSessions: seshSessions.rows,
     doses: (doses.rows as any[]).map(r => ({ ...r, mg: r.mg === null ? null : Number(r.mg) })),
     checkins: checkins.rows,
@@ -503,7 +558,11 @@ const strainSchema = z.object({
   strain: z.string().trim().min(1).max(120),
   effects: z.string().trim().max(500).default(''),
   rating: z.number().int().min(1).max(5),
-  notes: z.string().trim().max(1000).default('')
+  notes: z.string().trim().max(1000).default(''),
+  thcPercent: percentField,
+  cbdPercent: percentField,
+  terpenes: terpenesField,
+  pricePerGram: priceField
 });
 // Explicit partial (no defaults) so an omitted field stays untouched
 // instead of being reset to '' by strainSchema's defaults.
@@ -511,14 +570,19 @@ const strainPatchSchema = z.object({
   strain: z.string().trim().min(1).max(120).optional(),
   effects: z.string().trim().max(500).optional(),
   rating: z.number().int().min(1).max(5).optional(),
-  notes: z.string().trim().max(1000).optional()
+  notes: z.string().trim().max(1000).optional(),
+  thcPercent: percentField,
+  cbdPercent: percentField,
+  terpenes: terpenesField,
+  pricePerGram: priceField
 }).strict().refine(v => Object.keys(v).length > 0);
+const STRAIN_COLUMNS = 'id,strain,effects,rating,notes,thc_percent,cbd_percent,terpenes,price_per_gram,created_at';
 
 app.get('/v1/strains', async request => {
   const result = await pool.query(
-    'SELECT id,strain,effects,rating,notes,created_at FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 200',
+    `SELECT ${STRAIN_COLUMNS} FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 200`,
     [request.authUser.sub]);
-  return { strains: result.rows };
+  return { strains: result.rows.map(mapStrain) };
 });
 
 app.post('/v1/strains', async (request, reply) => {
@@ -526,9 +590,11 @@ app.post('/v1/strains', async (request, reply) => {
   if (!parsed.success) return reply.code(400).send({ error: 'Enter a strain name and a rating from 1 to 5' });
   const v = parsed.data;
   const result = await pool.query(
-    'INSERT INTO strain_logs(user_id,strain,effects,rating,notes) VALUES($1,$2,$3,$4,$5) RETURNING id,strain,effects,rating,notes,created_at',
-    [request.authUser.sub, v.strain, v.effects, v.rating, v.notes]);
-  return reply.code(201).send({ strain: result.rows[0] });
+    `INSERT INTO strain_logs(user_id,strain,effects,rating,notes,thc_percent,cbd_percent,terpenes,price_per_gram)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${STRAIN_COLUMNS}`,
+    [request.authUser.sub, v.strain, v.effects, v.rating, v.notes,
+     v.thcPercent ?? null, v.cbdPercent ?? null, v.terpenes ?? [], v.pricePerGram ?? null]);
+  return reply.code(201).send({ strain: mapStrain(result.rows[0]) });
 });
 
 app.patch('/v1/strains/:id', async (request, reply) => {
@@ -539,11 +605,19 @@ app.patch('/v1/strains/:id', async (request, reply) => {
   const v = parsed.data;
   const result = await pool.query(
     `UPDATE strain_logs SET strain=COALESCE($3,strain), effects=COALESCE($4,effects),
-       rating=COALESCE($5,rating), notes=COALESCE($6,notes)
-     WHERE id=$1 AND user_id=$2 RETURNING id,strain,effects,rating,notes,created_at`,
-    [params.data.id, request.authUser.sub, v.strain ?? null, v.effects ?? null, v.rating ?? null, v.notes ?? null]);
+       rating=COALESCE($5,rating), notes=COALESCE($6,notes),
+       thc_percent=CASE WHEN $7 THEN $8 ELSE thc_percent END,
+       cbd_percent=CASE WHEN $9 THEN $10 ELSE cbd_percent END,
+       terpenes=CASE WHEN $11 THEN $12::text[] ELSE terpenes END,
+       price_per_gram=CASE WHEN $13 THEN $14 ELSE price_per_gram END
+     WHERE id=$1 AND user_id=$2 RETURNING ${STRAIN_COLUMNS}`,
+    [params.data.id, request.authUser.sub, v.strain ?? null, v.effects ?? null, v.rating ?? null, v.notes ?? null,
+     v.thcPercent !== undefined, v.thcPercent ?? null,
+     v.cbdPercent !== undefined, v.cbdPercent ?? null,
+     v.terpenes !== undefined, v.terpenes ?? [],
+     v.pricePerGram !== undefined, v.pricePerGram ?? null]);
   if (!result.rowCount) return reply.code(404).send({ error: 'Strain log not found' });
-  return { strain: result.rows[0] };
+  return { strain: mapStrain(result.rows[0]) };
 });
 
 app.delete('/v1/strains/:id', async (request, reply) => {
@@ -611,8 +685,8 @@ type ChatPrep =
 
 async function prepareChat(request: any, parsed: z.infer<typeof chatSchema>): Promise<ChatPrep> {
   const userId = request.authUser.sub as string;
-  if (!allowRate(`chat:${userId}`, 30, 60_000) ||
-      !allowRate(`chat-day:${userId}`, 300, 24 * 60 * 60_000)) {
+  if (!await allowRateDb(`chat:${userId}`, 30, 60_000) ||
+      !await allowRateDb(`chat-day:${userId}`, 300, 24 * 60 * 60_000)) {
     return { ok: false, status: 429, body: { error: 'Too many chat requests. Wait a bit and try again.' } };
   }
   if (parsed.imageData && !decodeImage(parsed.imageData, parsed.imageMime!, 5_250_000)) {
@@ -771,7 +845,7 @@ app.post('/v1/chat', async (request, reply) => {
   const learned = prep.autoMemory && !prep.hasImage && answer
     ? await extractLearnedMemories(request.authUser.sub, prep.latestUserContent, prep.key)
     : [];
-  return { reply: answer, model, learned };
+  return { reply: answer, model, learned, actions: parseActions(prep.latestUserContent) };
 });
 
 // Streaming twin of /v1/chat (text only; image turns use /v1/chat). Emits
@@ -839,7 +913,7 @@ app.post('/v1/chat/stream', async (request, reply) => {
   } catch (error) {
     request.log.error(error, 'Failed to persist streamed chat turn');
   }
-  send({ done: true, learned });
+  send({ done: true, learned, actions: parseActions(prep.latestUserContent) });
   raw.end();
 });
 
@@ -873,7 +947,7 @@ const daysQuery = (request: any, fallback: number, max: number) => {
 app.post('/v1/sesh/start', async (request, reply) => {
   const parsed = seshStartSchema.safeParse(request.body ?? {});
   if (!parsed.success) return reply.code(400).send({ error: 'Invalid sesh details' });
-  if (!allowRate(`sesh:${request.authUser.sub}`, 60, 60 * 60_000)) return tooMany(reply, 'sesh updates');
+  if (!await allowRateDb(`sesh:${request.authUser.sub}`, 60, 60 * 60_000)) return tooMany(reply, 'sesh updates');
   // One active sesh at a time: starting a new one ends any still running.
   await pool.query('UPDATE sesh_sessions SET ended_at=now() WHERE user_id=$1 AND ended_at IS NULL',
     [request.authUser.sub]);
@@ -897,7 +971,7 @@ app.post('/v1/sesh/:id/end', async (request, reply) => {
 app.get('/v1/sesh', async request => {
   const [sessions, doses, checkins, stats] = await Promise.all([
     pool.query('SELECT id,started_at,ended_at,method,strain_name,notes FROM sesh_sessions WHERE user_id=$1 ORDER BY started_at DESC LIMIT 30', [request.authUser.sub]),
-    pool.query("SELECT id,session_id,method,amount_label,mg,strain_name,logged_at FROM dose_logs WHERE user_id=$1 AND logged_at >= date_trunc('day', now()) ORDER BY logged_at DESC LIMIT 100", [request.authUser.sub]),
+    pool.query("SELECT id,session_id,method,amount_label,mg,strain_name,logged_at,onset_feeling_at,onset_peak_at FROM dose_logs WHERE user_id=$1 AND logged_at >= date_trunc('day', now()) ORDER BY logged_at DESC LIMIT 100", [request.authUser.sub]),
     pool.query('SELECT id,day,mood,sleep,pain,note,created_at FROM checkins WHERE user_id=$1 ORDER BY day DESC LIMIT 30', [request.authUser.sub]),
     pool.query(`SELECT
         (SELECT MAX(logged_at) FROM dose_logs WHERE user_id=$1) AS last_dose_at,
@@ -922,7 +996,7 @@ app.get('/v1/sesh', async request => {
 app.post('/v1/doses', async (request, reply) => {
   const parsed = doseSchema.safeParse(request.body ?? {});
   if (!parsed.success) return reply.code(400).send({ error: 'Invalid dose details' });
-  if (!allowRate(`doses:${request.authUser.sub}`, 120, 60 * 60_000)) return tooMany(reply, 'dose logs');
+  if (!await allowRateDb(`doses:${request.authUser.sub}`, 120, 60 * 60_000)) return tooMany(reply, 'dose logs');
   const v = parsed.data;
   let sessionId: string | null = null;
   if (v.sessionId) {
@@ -932,7 +1006,7 @@ app.post('/v1/doses', async (request, reply) => {
     sessionId = v.sessionId;
   }
   const result = await pool.query(
-    'INSERT INTO dose_logs(user_id,session_id,method,amount_label,mg,strain_name) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,session_id,method,amount_label,mg,strain_name,logged_at',
+    'INSERT INTO dose_logs(user_id,session_id,method,amount_label,mg,strain_name) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,session_id,method,amount_label,mg,strain_name,logged_at,onset_feeling_at,onset_peak_at',
     [request.authUser.sub, sessionId, v.method, v.amountLabel, v.mg ?? null, v.strainName]);
   return reply.code(201).send({ dose: result.rows[0] });
 });
@@ -940,7 +1014,7 @@ app.post('/v1/doses', async (request, reply) => {
 app.get('/v1/doses', async request => {
   const days = daysQuery(request, 7, 90);
   const result = await pool.query(
-    "SELECT id,session_id,method,amount_label,mg,strain_name,logged_at FROM dose_logs WHERE user_id=$1 AND logged_at >= now() - ($2 || ' days')::INTERVAL ORDER BY logged_at DESC LIMIT 500",
+    "SELECT id,session_id,method,amount_label,mg,strain_name,logged_at,onset_feeling_at,onset_peak_at FROM dose_logs WHERE user_id=$1 AND logged_at >= now() - ($2 || ' days')::INTERVAL ORDER BY logged_at DESC LIMIT 500",
     [request.authUser.sub, String(days)]);
   return { doses: result.rows };
 });
@@ -954,10 +1028,26 @@ app.delete('/v1/doses/:id', async (request, reply) => {
   return reply.code(204).send();
 });
 
+// Edible onset tracking (2.0.0): the client taps "feeling it" / "peaking"
+// and we stamp the dose. Ownership-scoped; re-tapping updates the stamp.
+app.patch('/v1/doses/:id/onset', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid dose ID' });
+  const onsetBody: any = request.body ?? {}; const parsed = z.object({ phase: z.enum(['feeling', 'peaking']) }).safeParse({ phase: onsetBody.phase ?? onsetBody.stage ?? onsetBody.event });
+  if (!parsed.success) return reply.code(400).send({ error: "Phase must be 'feeling' or 'peaking'" });
+  const column = parsed.data.phase === 'feeling' ? 'onset_feeling_at' : 'onset_peak_at';
+  const result = await pool.query(
+    `UPDATE dose_logs SET ${column}=now() WHERE id=$1 AND user_id=$2
+     RETURNING id,session_id,method,amount_label,mg,strain_name,logged_at,onset_feeling_at,onset_peak_at`,
+    [params.data.id, request.authUser.sub]);
+  if (!result.rowCount) return reply.code(404).send({ error: 'Dose not found' });
+  return { dose: result.rows[0] };
+});
+
 app.post('/v1/checkins', async (request, reply) => {
   const parsed = checkinSchema.safeParse(request.body ?? {});
   if (!parsed.success) return reply.code(400).send({ error: 'Mood, sleep, and pain are each 1 to 5' });
-  if (!allowRate(`checkins:${request.authUser.sub}`, 30, 60 * 60_000)) return tooMany(reply, 'check-ins');
+  if (!await allowRateDb(`checkins:${request.authUser.sub}`, 30, 60 * 60_000)) return tooMany(reply, 'check-ins');
   const v = parsed.data;
   const day = new Date().toISOString().slice(0, 10);
   let result = await pool.query(
@@ -1071,27 +1161,44 @@ const stashSchema = z.object({
   strainName: z.string().trim().min(1).max(120),
   grams: z.number().min(0).max(100000).default(0),
   type: methodSchema.default('flower'),
-  notes: z.string().trim().max(1000).default('')
+  notes: z.string().trim().max(1000).default(''),
+  thcPercent: percentField,
+  cbdPercent: percentField,
+  terpenes: terpenesField,
+  pricePerGram: priceField
 });
-const stashPatchSchema = stashSchema.partial().refine(v => Object.keys(v).length > 0);
+// Explicit partial (no defaults) so omitted fields stay untouched; the
+// nullable potency/price fields can still be cleared with an explicit null.
+const stashPatchSchema = z.object({
+  strainName: z.string().trim().min(1).max(120).optional(),
+  grams: z.number().min(0).max(100000).optional(),
+  type: methodSchema.optional(),
+  notes: z.string().trim().max(1000).optional(),
+  thcPercent: percentField,
+  cbdPercent: percentField,
+  terpenes: terpenesField,
+  pricePerGram: priceField
+}).refine(v => Object.keys(v).length > 0);
+const STASH_COLUMNS = 'id,strain_name,grams,type,notes,thc_percent,cbd_percent,terpenes,price_per_gram,created_at,updated_at';
 
 app.get('/v1/stash', async request => {
   const result = await pool.query(
-    'SELECT id,strain_name,grams,type,notes,created_at,updated_at FROM stash_items WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200',
+    `SELECT ${STASH_COLUMNS} FROM stash_items WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200`,
     [request.authUser.sub]);
-  return { items: result.rows.map((r: any) => ({ ...r, grams: Number(r.grams) })) };
+  return { items: result.rows.map(mapStash) };
 });
 
 app.post('/v1/stash', async (request, reply) => {
   const parsed = stashSchema.safeParse(request.body ?? {});
   if (!parsed.success) return reply.code(400).send({ error: 'Enter a strain name and grams (0 or more)' });
-  if (!allowRate(`stash:${request.authUser.sub}`, 120, 60 * 60_000)) return tooMany(reply, 'stash updates');
+  if (!await allowRateDb(`stash:${request.authUser.sub}`, 120, 60 * 60_000)) return tooMany(reply, 'stash updates');
   const v = parsed.data;
   const result = await pool.query(
-    'INSERT INTO stash_items(user_id,strain_name,grams,type,notes) VALUES($1,$2,$3,$4,$5) RETURNING id,strain_name,grams,type,notes,created_at,updated_at',
-    [request.authUser.sub, v.strainName, v.grams, v.type, v.notes]);
-  const item = result.rows[0];
-  return reply.code(201).send({ item: { ...item, grams: Number(item.grams) } });
+    `INSERT INTO stash_items(user_id,strain_name,grams,type,notes,thc_percent,cbd_percent,terpenes,price_per_gram)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${STASH_COLUMNS}`,
+    [request.authUser.sub, v.strainName, v.grams, v.type, v.notes,
+     v.thcPercent ?? null, v.cbdPercent ?? null, v.terpenes ?? [], v.pricePerGram ?? null]);
+  return reply.code(201).send({ item: mapStash(result.rows[0]) });
 });
 
 app.patch('/v1/stash/:id', async (request, reply) => {
@@ -1099,17 +1206,25 @@ app.patch('/v1/stash/:id', async (request, reply) => {
   if (!params.success) return reply.code(400).send({ error: 'Invalid stash ID' });
   const parsed = stashPatchSchema.safeParse(request.body ?? {});
   if (!parsed.success) return reply.code(400).send({ error: 'Invalid stash update' });
-  if (!allowRate(`stash:${request.authUser.sub}`, 120, 60 * 60_000)) return tooMany(reply, 'stash updates');
+  if (!await allowRateDb(`stash:${request.authUser.sub}`, 120, 60 * 60_000)) return tooMany(reply, 'stash updates');
   const v = parsed.data;
   const result = await pool.query(
     `UPDATE stash_items SET strain_name=COALESCE($3,strain_name), grams=COALESCE($4,grams),
-       type=COALESCE($5,type), notes=COALESCE($6,notes), updated_at=now()
+       type=COALESCE($5,type), notes=COALESCE($6,notes),
+       thc_percent=CASE WHEN $7 THEN $8 ELSE thc_percent END,
+       cbd_percent=CASE WHEN $9 THEN $10 ELSE cbd_percent END,
+       terpenes=CASE WHEN $11 THEN $12::text[] ELSE terpenes END,
+       price_per_gram=CASE WHEN $13 THEN $14 ELSE price_per_gram END,
+       updated_at=now()
      WHERE id=$1 AND user_id=$2
-     RETURNING id,strain_name,grams,type,notes,created_at,updated_at`,
-    [params.data.id, request.authUser.sub, v.strainName ?? null, v.grams ?? null, v.type ?? null, v.notes ?? null]);
+     RETURNING ${STASH_COLUMNS}`,
+    [params.data.id, request.authUser.sub, v.strainName ?? null, v.grams ?? null, v.type ?? null, v.notes ?? null,
+     v.thcPercent !== undefined, v.thcPercent ?? null,
+     v.cbdPercent !== undefined, v.cbdPercent ?? null,
+     v.terpenes !== undefined, v.terpenes ?? [],
+     v.pricePerGram !== undefined, v.pricePerGram ?? null]);
   if (!result.rowCount) return reply.code(404).send({ error: 'Stash item not found' });
-  const item = result.rows[0];
-  return { item: { ...item, grams: Number(item.grams) } };
+  return { item: mapStash(result.rows[0]) };
 });
 
 app.delete('/v1/stash/:id', async (request, reply) => {
@@ -1180,7 +1295,7 @@ app.post('/v1/images/generate', {
 }, async (request, reply) => {
   const parsed = imageGenerationSchema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: 'Enter an image prompt between 3 and 2000 characters' });
-  if (!allowRate(`images:${request.authUser.sub}`, 20, 60 * 60_000)) return tooMany(reply, 'image requests');
+  if (!await allowRateDb(`images:${request.authUser.sub}`, 20, 60 * 60_000)) return tooMany(reply, 'image requests');
   const key = process.env.OPENAI_API_KEY;
   if (!key) {
     // No OpenAI key: fall back to Cloudflare Workers AI if configured.
@@ -1245,7 +1360,7 @@ app.post('/v1/images/edit', {
 }, async (request, reply) => {
   const parsed = imageEditSchema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: 'Provide an image and an edit prompt between 3 and 2000 characters' });
-  if (!allowRate(`images:${request.authUser.sub}`, 20, 60 * 60_000)) return tooMany(reply, 'image requests');
+  if (!await allowRateDb(`images:${request.authUser.sub}`, 20, 60 * 60_000)) return tooMany(reply, 'image requests');
   const sourceImage = decodeImage(parsed.data.imageData, parsed.data.imageMime, 5_250_000);
   if (!sourceImage) {
     return reply.code(400).send({ error: 'Source image is not a valid JPEG, PNG, or WebP image' });
@@ -1312,7 +1427,7 @@ const galleryUploadSchema = z.object({
 app.post('/v1/gallery', async (request, reply) => {
   const parsed = galleryUploadSchema.safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: 'Invalid image upload' });
-  if (!allowRate(`gallery-upload:${request.authUser.sub}`, 60, 60 * 60_000)) return tooMany(reply, 'gallery uploads');
+  if (!await allowRateDb(`gallery-upload:${request.authUser.sub}`, 60, 60 * 60_000)) return tooMany(reply, 'gallery uploads');
   const buffer = decodeImage(parsed.data.imageBase64, parsed.data.mimeType, 12_000_000);
   if (!buffer) return reply.code(400).send({ error: 'Upload is not a valid JPEG, PNG, or WebP image within the 12 MB limit' });
   if (!s3Bucket || !process.env.S3_ACCESS_KEY_ID || !process.env.S3_SECRET_ACCESS_KEY) {
@@ -1327,7 +1442,7 @@ app.post('/v1/gallery', async (request, reply) => {
       'INSERT INTO gallery_images(id,user_id,object_key,file_name,mime_type,byte_size) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,file_name,mime_type,byte_size,created_at',
       [id, request.authUser.sub, objectKey, safeName, parsed.data.mimeType, buffer.length]
     );
-    return reply.code(201).send({ image: result.rows[0] });
+    return reply.code(201).send({ image: { ...result.rows[0], favorite: false, tags: [] } });
   } catch (error) {
     await s3.send(new DeleteObjectCommand({ Bucket: s3Bucket, Key: objectKey })).catch(() => {});
     request.log.error(error);
@@ -1335,26 +1450,77 @@ app.post('/v1/gallery', async (request, reply) => {
   }
 });
 
-app.get('/v1/gallery', async request => {
+app.get('/v1/gallery', async (request, reply) => {
+  const query = z.object({
+    favorite: z.enum(['true', 'false']).optional(),
+    tag: z.string().trim().min(1).max(40).optional()
+  }).safeParse(request.query ?? {});
+  if (!query.success) return reply.code(400).send({ error: 'Invalid gallery filter' });
   const result = await pool.query(
-    'SELECT id,file_name,mime_type,byte_size,created_at FROM gallery_images WHERE user_id=$1 ORDER BY created_at DESC LIMIT 200',
-    [request.authUser.sub]
+    `SELECT g.id,g.file_name,g.mime_type,g.byte_size,g.created_at,
+            COALESCE(m.favorite, false) AS favorite,
+            COALESCE(m.tags, '{}'::text[]) AS tags
+       FROM gallery_images g
+       LEFT JOIN gallery_meta m ON m.image_id=g.id AND m.user_id=g.user_id
+      WHERE g.user_id=$1
+        AND ($2::boolean IS NULL OR COALESCE(m.favorite, false) = $2)
+        AND ($3::text IS NULL OR $3 = ANY(COALESCE(m.tags, '{}'::text[])))
+      ORDER BY g.created_at DESC LIMIT 200`,
+    [request.authUser.sub,
+     query.data.favorite === undefined ? null : query.data.favorite === 'true',
+     query.data.tag ? query.data.tag.toLowerCase() : null]
   );
   return { images: result.rows };
+});
+
+// Favorite/tags for one gallery image (2.0.0). Works without cloud storage
+// configured — it only needs the gallery_images row to exist and be owned.
+app.patch('/v1/gallery/:id/meta', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid image ID' });
+  const parsed = z.object({
+    favorite: z.boolean().optional(),
+    tags: z.array(z.string().trim().min(1).max(40)).max(20).optional()
+      .transform(v => v === undefined ? undefined : [...new Set(v.map(t => t.toLowerCase()))])
+  }).strict().refine(v => v.favorite !== undefined || v.tags !== undefined)
+    .safeParse(request.body ?? {});
+  if (!parsed.success) return reply.code(400).send({ error: 'Provide favorite and/or tags' });
+  if (!(await allowRateDb(`gallery-meta:${request.authUser.sub}`, 120, 60 * 60_000))) return tooMany(reply, 'gallery updates');
+  const owned = await pool.query('SELECT id FROM gallery_images WHERE id=$1 AND user_id=$2',
+    [params.data.id, request.authUser.sub]);
+  if (!owned.rowCount) return reply.code(404).send({ error: 'Image not found' });
+  const result = await pool.query(
+    `INSERT INTO gallery_meta(user_id,image_id,favorite,tags)
+     VALUES($1,$2,COALESCE($3,false),COALESCE($4::text[],'{}'::text[]))
+     ON CONFLICT (user_id,image_id) DO UPDATE SET
+       favorite=COALESCE($3,gallery_meta.favorite),
+       tags=COALESCE($4::text[],gallery_meta.tags),
+       updated_at=now()
+     RETURNING image_id,favorite,tags,created_at,updated_at`,
+    [request.authUser.sub, params.data.id, parsed.data.favorite ?? null, parsed.data.tags ?? null]);
+  const meta = result.rows[0];
+  return { meta: { id: meta.image_id, favorite: meta.favorite, tags: meta.tags,
+                   created_at: meta.created_at, updated_at: meta.updated_at } };
 });
 
 app.get('/v1/gallery/:id', async (request, reply) => {
   const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
   if (!params.success) return reply.code(400).send({ error: 'Invalid image ID' });
   if (!s3Bucket) return reply.code(503).send({ error: 'Cloud gallery is not configured' });
-  const found = await pool.query('SELECT object_key,mime_type FROM gallery_images WHERE id=$1 AND user_id=$2',
+  const found = await pool.query(
+    `SELECT g.object_key,g.mime_type,COALESCE(m.favorite,false) AS favorite,
+            COALESCE(m.tags,'{}'::text[]) AS tags
+       FROM gallery_images g
+       LEFT JOIN gallery_meta m ON m.image_id=g.id AND m.user_id=g.user_id
+      WHERE g.id=$1 AND g.user_id=$2`,
     [params.data.id, request.authUser.sub]);
   if (!found.rowCount) return reply.code(404).send({ error: 'Image not found' });
   try {
     const object = await s3.send(new GetObjectCommand({ Bucket: s3Bucket, Key: found.rows[0].object_key }));
     const bytes = await object.Body?.transformToByteArray();
     if (!bytes) return reply.code(502).send({ error: 'Cloud image could not be downloaded' });
-    return { imageBase64: Buffer.from(bytes).toString('base64'), mimeType: found.rows[0].mime_type };
+    return { imageBase64: Buffer.from(bytes).toString('base64'), mimeType: found.rows[0].mime_type,
+             favorite: found.rows[0].favorite, tags: found.rows[0].tags };
   } catch (error) {
     request.log.error(error);
     return reply.code(502).send({ error: 'Cloud image could not be downloaded' });
@@ -1387,6 +1553,256 @@ app.delete('/v1/gallery/:id', async (request, reply) => {
   } finally { client.release(); }
   void drainObjectDeletionQueue().catch(error => request.log.warn({ err: error }, 'Deferred cloud cleanup remains queued'));
   return reply.code(204).send();
+});
+
+// --- Natural-language actions (2.0.0) -------------------------------------
+// Two-step by design: propose parses deterministically and executes NOTHING;
+// execute runs only after the client shows the proposal and the user
+// confirms. Execute re-validates type, payload, and ownership from scratch —
+// a proposal payload is never trusted just because we generated it.
+const actionPayloadSchemas = {
+  log_dose: z.object({
+    sessionId: z.string().uuid().optional(),
+    method: methodSchema.default('flower'),
+    amountLabel: z.string().trim().max(60).default(''),
+    mg: z.number().positive().max(10000).optional(),
+    strainName: z.string().trim().max(120).default(''),
+    timerMinutes: z.number().int().min(5).max(240).optional()
+  }),
+  start_sesh: z.object({
+    method: methodSchema.default('flower'),
+    strainName: z.string().trim().max(120).default(''),
+    notes: z.string().trim().max(1000).default('')
+  }),
+  end_sesh: z.object({ sessionId: z.string().uuid().optional() }),
+  adjust_stash: z.object({
+    stashItemId: z.string().uuid().optional(),
+    strainName: z.string().trim().max(120).default(''),
+    deltaGrams: z.number().min(-100000).max(100000).refine(v => v !== 0)
+  }).refine(v => Boolean(v.stashItemId || v.strainName),
+    { message: 'Name the stash item to adjust' }),
+  checkin: z.object({
+    mood: z.number().int().min(1).max(5),
+    sleep: z.number().int().min(1).max(5).optional(),
+    pain: z.number().int().min(1).max(5).optional(),
+    note: z.string().trim().max(500).default('')
+  }),
+  add_journal: z.object({
+    strain: z.string().trim().min(1).max(120),
+    rating: z.number().int().min(1).max(5).default(3),
+    effects: z.string().trim().max(500).default(''),
+    notes: z.string().trim().max(1000).default(''),
+    thcPercent: percentField,
+    cbdPercent: percentField,
+    terpenes: terpenesField,
+    pricePerGram: priceField
+  }),
+  add_memory: z.object({
+    content: z.string().trim().min(1).max(2000),
+    category: z.enum(['preference','profile','goal','other']).default('preference')
+  })
+} as const;
+type ActionTypeName = keyof typeof actionPayloadSchemas;
+
+app.post('/v1/actions/propose', async (request, reply) => {
+  const parsed = z.object({ message: z.string().trim().min(1).max(2000) }).safeParse(request.body ?? {});
+  if (!parsed.success) return reply.code(400).send({ error: 'Provide a message to parse' });
+  if (!(await allowRateDb(`actions-propose:${request.authUser.sub}`, 120, 60 * 60_000))) return tooMany(reply, 'action proposals');
+  return { actions: parseActions(parsed.data.message) };
+});
+
+app.post('/v1/actions/execute', async (request, reply) => {
+  const envelope = z.object({
+    type: z.enum(['log_dose','start_sesh','end_sesh','adjust_stash','checkin','add_journal','add_memory']),
+    payload: z.record(z.unknown()).default({})
+  }).safeParse(request.body ?? {});
+  if (!envelope.success) return reply.code(400).send({ error: 'Unknown action type' });
+  if (!(await allowRateDb(`actions-execute:${request.authUser.sub}`, 120, 60 * 60_000))) return tooMany(reply, 'actions');
+  const type = envelope.data.type as ActionTypeName;
+  const parsed = actionPayloadSchemas[type].safeParse(envelope.data.payload);
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid action details', details: parsed.error.flatten() });
+  const userId = request.authUser.sub;
+  const v: any = parsed.data;
+
+  if (type === 'log_dose') {
+    let sessionId: string | null = null;
+    if (v.sessionId) {
+      const owned = await pool.query('SELECT id FROM sesh_sessions WHERE id=$1 AND user_id=$2', [v.sessionId, userId]);
+      if (!owned.rowCount) return reply.code(404).send({ error: 'Sesh not found' });
+      sessionId = v.sessionId;
+    }
+    // Edible guardrail: warn before stacking another edible inside 90 min.
+    let edibleGuardrail: { warnRedose: boolean; timerMinutes: number; minutesSinceLastEdible: number | null } | undefined;
+    if (v.method === 'edible') {
+      const prior = await pool.query(
+        "SELECT logged_at FROM dose_logs WHERE user_id=$1 AND method='edible' ORDER BY logged_at DESC LIMIT 1",
+        [userId]);
+      const minutesSince = prior.rows[0]
+        ? Math.floor((Date.now() - new Date(prior.rows[0].logged_at).getTime()) / 60_000) : null;
+      edibleGuardrail = {
+        warnRedose: minutesSince !== null && minutesSince < 90,
+        timerMinutes: v.timerMinutes ?? 90,
+        minutesSinceLastEdible: minutesSince
+      };
+    }
+    const result = await pool.query(
+      'INSERT INTO dose_logs(user_id,session_id,method,amount_label,mg,strain_name) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,session_id,method,amount_label,mg,strain_name,logged_at,onset_feeling_at,onset_peak_at',
+      [userId, sessionId, v.method, v.amountLabel, v.mg ?? null, v.strainName]);
+    return reply.code(201).send({ ok: true, type, result: { dose: result.rows[0] },
+      ...(edibleGuardrail ? { edibleGuardrail } : {}) });
+  }
+
+  if (type === 'start_sesh') {
+    await pool.query('UPDATE sesh_sessions SET ended_at=now() WHERE user_id=$1 AND ended_at IS NULL', [userId]);
+    const result = await pool.query(
+      'INSERT INTO sesh_sessions(user_id,method,strain_name,notes) VALUES($1,$2,$3,$4) RETURNING id,started_at,ended_at,method,strain_name,notes',
+      [userId, v.method, v.strainName, v.notes]);
+    return reply.code(201).send({ ok: true, type, result: { session: result.rows[0] } });
+  }
+
+  if (type === 'end_sesh') {
+    const result = v.sessionId
+      ? await pool.query(
+          'UPDATE sesh_sessions SET ended_at=COALESCE(ended_at,now()) WHERE id=$1 AND user_id=$2 RETURNING id,started_at,ended_at,method,strain_name,notes',
+          [v.sessionId, userId])
+      : await pool.query(
+          `UPDATE sesh_sessions SET ended_at=now()
+            WHERE id=(SELECT id FROM sesh_sessions WHERE user_id=$1 AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1)
+            RETURNING id,started_at,ended_at,method,strain_name,notes`,
+          [userId]);
+    if (!result.rowCount) return reply.code(404).send({ error: 'No active sesh to end' });
+    return { ok: true, type, result: { session: result.rows[0] } };
+  }
+
+  if (type === 'adjust_stash') {
+    // Resolve by id, else exact strain-name match (most recently updated).
+    // Grams clamp at zero: subtracting more than you have empties the jar
+    // rather than failing the confirmed action.
+    const result = v.stashItemId
+      ? await pool.query(
+          `UPDATE stash_items SET grams=GREATEST(0, grams + $3), updated_at=now()
+            WHERE id=$1 AND user_id=$2 RETURNING ${STASH_COLUMNS}`,
+          [v.stashItemId, userId, v.deltaGrams])
+      : await pool.query(
+          `UPDATE stash_items SET grams=GREATEST(0, grams + $3), updated_at=now()
+            WHERE id=(SELECT id FROM stash_items WHERE user_id=$2 AND lower(strain_name)=lower($1)
+                      ORDER BY updated_at DESC LIMIT 1)
+            RETURNING ${STASH_COLUMNS}`,
+          [v.strainName, userId, v.deltaGrams]);
+    if (!result.rowCount) return reply.code(404).send({ error: 'Stash item not found' });
+    return { ok: true, type, result: { item: mapStash(result.rows[0]) } };
+  }
+
+  if (type === 'checkin') {
+    // Sleep/pain are required columns; a mood-only check-in keeps today's
+    // existing values, or neutral 3s on a first check-in.
+    const day = new Date().toISOString().slice(0, 10);
+    const existing = await pool.query(
+      'SELECT sleep,pain,note FROM checkins WHERE user_id=$1 AND day=$2::date', [userId, day]);
+    const sleep = v.sleep ?? existing.rows[0]?.sleep ?? 3;
+    const pain = v.pain ?? existing.rows[0]?.pain ?? 3;
+    const note = v.note || existing.rows[0]?.note || '';
+    let result = await pool.query(
+      `UPDATE checkins SET mood=$2, sleep=$3, pain=$4, note=$5
+        WHERE user_id=$1 AND day=$6::date RETURNING id,day,mood,sleep,pain,note,created_at`,
+      [userId, v.mood, sleep, pain, note, day]);
+    if (!result.rowCount) {
+      result = await pool.query(
+        `INSERT INTO checkins(user_id,day,mood,sleep,pain,note) VALUES($1,$6::date,$2,$3,$4,$5)
+         RETURNING id,day,mood,sleep,pain,note,created_at`,
+        [userId, v.mood, sleep, pain, note, day]);
+    }
+    return reply.code(201).send({ ok: true, type, result: { checkin: result.rows[0] } });
+  }
+
+  if (type === 'add_journal') {
+    const result = await pool.query(
+      `INSERT INTO strain_logs(user_id,strain,effects,rating,notes,thc_percent,cbd_percent,terpenes,price_per_gram)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING ${STRAIN_COLUMNS}`,
+      [userId, v.strain, v.effects, v.rating, v.notes,
+       v.thcPercent ?? null, v.cbdPercent ?? null, v.terpenes ?? [], v.pricePerGram ?? null]);
+    return reply.code(201).send({ ok: true, type, result: { strain: mapStrain(result.rows[0]) } });
+  }
+
+  // add_memory
+  const result = await pool.query(
+    'INSERT INTO memories(user_id,content,category) VALUES($1,$2,$3) RETURNING id,content,category,created_at',
+    [userId, v.content, v.category]);
+  return reply.code(201).send({ ok: true, type, result: { memory: result.rows[0] } });
+});
+
+// --- Label scanner (2.0.0) --------------------------------------------------
+// Photo of a dispensary label -> structured fields for the stash/journal
+// form. The image is validated by magic bytes, sent to the vision model,
+// and never logged or stored. Any provider problem degrades to a 503 with
+// manualEntry:true + empty fields so the client opens the manual form.
+app.post('/v1/scan/label', async (request, reply) => {
+  const scanBody: any = request.body ?? {};
+  const parsed = z.object({
+    imageBase64: z.string().min(100).max(7_000_000),
+    mimeType: z.enum(['image/jpeg','image/png','image/webp'])
+  }).safeParse({ imageBase64: scanBody.imageBase64 ?? scanBody.imageData, mimeType: scanBody.mimeType ?? scanBody.imageMime });
+  if (!parsed.success) return reply.code(400).send({ error: 'Provide a label photo (JPEG, PNG, or WebP)' });
+  if (!(await allowRateDb(`scan-label:${request.authUser.sub}`, 20, 60 * 60_000))) return tooMany(reply, 'label scans');
+  if (!decodeImage(parsed.data.imageBase64, parsed.data.mimeType, 5_250_000)) {
+    return reply.code(400).send({ error: 'Image is not a valid JPEG, PNG, or WebP image' });
+  }
+  const manualFallback = (message: string) =>
+    reply.code(503).send({ error: message, manualEntry: true, extraction: EMPTY_LABEL });
+  const key = process.env.GROQ_API_KEY;
+  if (!key) return manualFallback('Label scanning is not configured yet — enter the details manually.');
+  try {
+    const upstream = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      signal: AbortSignal.timeout(30000),
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.GROQ_VISION_MODEL ?? 'qwen/qwen3.8-27b',
+        temperature: 0,
+        messages: [
+          { role: 'system', content: 'You extract structured data from a cannabis product label photo. Reply with ONLY a JSON object, no prose: {"strain": string|null, "thcPercent": number|null, "cbdPercent": number|null, "terpenes": string[], "weightGrams": number|null, "confidence": number}. Percentages are plain numbers (24.5 means 24.5%). weightGrams is net weight in grams. confidence is 0..1 for how legible the label was. Use null or [] for anything not visible — never guess.' },
+          { role: 'user', content: [
+            { type: 'text', text: 'Extract the label fields as JSON.' },
+            { type: 'image_url', image_url: { url: `data:${parsed.data.mimeType};base64,${parsed.data.imageBase64}` } }
+          ] }
+        ]
+      })
+    });
+    if (!upstream.ok) {
+      request.log.warn({ status: upstream.status }, 'Label scan provider failed');
+      return manualFallback('Label scanning is unavailable right now — enter the details manually.');
+    }
+    const data = await upstream.json() as { choices?: Array<{ message?: { content?: string } }> };
+    const extraction = parseLabelExtraction(data.choices?.[0]?.message?.content ?? '');
+    if (!extraction) return manualFallback('Could not read that label — enter the details manually.');
+    return { extraction, manualEntry: false };
+  } catch (error) {
+    request.log.warn({ err: error instanceof Error ? error.name : 'unknown' }, 'Label scan failed');
+    return manualFallback('Label scanning is unavailable right now — enter the details manually.');
+  }
+});
+
+// --- Sweet-spot insights (2.0.0) --------------------------------------------
+app.get('/v1/insights/sweet-spot', async request => {
+  const userId = request.authUser.sub;
+  const [doses, checkins, strains, stash] = await Promise.all([
+    pool.query(
+      "SELECT method,amount_label,mg,strain_name,logged_at FROM dose_logs WHERE user_id=$1 AND logged_at >= now() - INTERVAL '90 days' ORDER BY logged_at DESC LIMIT 1000",
+      [userId]),
+    pool.query(
+      "SELECT day,mood,sleep,pain FROM checkins WHERE user_id=$1 AND day >= CURRENT_DATE - INTERVAL '90 days' ORDER BY day DESC LIMIT 365",
+      [userId]),
+    pool.query(
+      'SELECT strain,rating,terpenes FROM strain_logs WHERE user_id=$1 ORDER BY created_at DESC LIMIT 500',
+      [userId]),
+    pool.query(
+      'SELECT strain_name,grams,price_per_gram,terpenes FROM stash_items WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200',
+      [userId])
+  ]);
+  return computeSweetSpot({
+    doses: doses.rows, checkins: checkins.rows,
+    strains: strains.rows, stash: stash.rows
+  });
 });
 
 // Vercel Cron (daily) drains the deletion queue in serverless deployments,

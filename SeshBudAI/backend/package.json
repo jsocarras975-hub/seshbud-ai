@@ -1,6 +1,6 @@
 {
   "name": "seshbud-api",
-  "version": "1.9.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "db:init": "node scripts/db-init.mjs",
-    "test:unit": "tsx --test test/security.test.ts",
+    "test:unit": "tsx --test test/security.test.ts test/actions.test.ts",
     "test:integration": "node --test test/integration.test.mjs",
     "test": "npm run test:unit"
   },

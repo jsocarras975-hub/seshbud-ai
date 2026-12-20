@@ -167,3 +167,38 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS tbreak_started_at TIMESTAMPTZ;
 -- only guarantees an object-shaped default. Run db:init before deploying
 -- a backend that reads this column.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS settings JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+-- SeshBudAI 2.0.0: potency/terpene/price fields, edible onset tracking,
+-- gallery favorites/tags, and DB-backed rate limiting. All idempotent;
+-- run db:init before deploying a backend that reads these.
+ALTER TABLE stash_items ADD COLUMN IF NOT EXISTS thc_percent NUMERIC(5,2) CHECK (thc_percent IS NULL OR (thc_percent >= 0 AND thc_percent <= 100));
+ALTER TABLE stash_items ADD COLUMN IF NOT EXISTS cbd_percent NUMERIC(5,2) CHECK (cbd_percent IS NULL OR (cbd_percent >= 0 AND cbd_percent <= 100));
+ALTER TABLE stash_items ADD COLUMN IF NOT EXISTS terpenes TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE stash_items ADD COLUMN IF NOT EXISTS price_per_gram NUMERIC(10,2) CHECK (price_per_gram IS NULL OR (price_per_gram >= 0 AND price_per_gram <= 100000));
+ALTER TABLE strain_logs ADD COLUMN IF NOT EXISTS thc_percent NUMERIC(5,2) CHECK (thc_percent IS NULL OR (thc_percent >= 0 AND thc_percent <= 100));
+ALTER TABLE strain_logs ADD COLUMN IF NOT EXISTS cbd_percent NUMERIC(5,2) CHECK (cbd_percent IS NULL OR (cbd_percent >= 0 AND cbd_percent <= 100));
+ALTER TABLE strain_logs ADD COLUMN IF NOT EXISTS terpenes TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE strain_logs ADD COLUMN IF NOT EXISTS price_per_gram NUMERIC(10,2) CHECK (price_per_gram IS NULL OR (price_per_gram >= 0 AND price_per_gram <= 100000));
+ALTER TABLE dose_logs ADD COLUMN IF NOT EXISTS onset_feeling_at TIMESTAMPTZ;
+ALTER TABLE dose_logs ADD COLUMN IF NOT EXISTS onset_peak_at TIMESTAMPTZ;
+
+CREATE TABLE IF NOT EXISTS gallery_meta (
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  image_id UUID NOT NULL REFERENCES gallery_images(id) ON DELETE CASCADE,
+  favorite BOOLEAN NOT NULL DEFAULT false,
+  tags TEXT[] NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, image_id)
+);
+CREATE INDEX IF NOT EXISTS gallery_meta_user_favorite_idx ON gallery_meta(user_id, favorite);
+
+-- Fixed-window rate-limit buckets shared across API instances (2.0.0).
+-- Rows are tiny and self-expiring via window_start; the cleanup timer
+-- prunes stale buckets. No user FK: keys include IPs/emails for auth routes.
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+  bucket_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  window_start TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rate_limit_buckets_window_idx ON rate_limit_buckets(window_start);

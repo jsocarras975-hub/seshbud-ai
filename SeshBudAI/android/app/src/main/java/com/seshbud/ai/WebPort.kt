@@ -85,17 +85,73 @@ internal fun vibeColor(vibe: SeshBudLogic.Vibe): Color = when (vibe.name) {
 internal typealias WpApi = suspend (String, JSONObject?, String?, String) -> JSONObject
 
 internal data class StashItem(
-    val id: String, val strain: String, val grams: Double, val type: String, val notes: String
+    val id: String, val strain: String, val grams: Double, val type: String, val notes: String,
+    // 2.0.0 chemistry / budget fields (backend: thcPercent, cbdPercent,
+    // terpenes, pricePerGram; snake_case tolerated).
+    val thcPercent: Double? = null, val cbdPercent: Double? = null,
+    val terpenes: String = "", val pricePerGram: Double? = null,
+    val createdAtMs: Long = 0L
 )
+
+private fun JSONObject.optNullableDouble(vararg keys: String): Double? {
+    for (key in keys) {
+        if (has(key) && !isNull(key)) {
+            val v = optDouble(key, Double.NaN)
+            if (!v.isNaN()) return v
+        }
+    }
+    return null
+}
+
+private fun JSONObject.optTerpenes(): String {
+    val raw = opt("terpenes") ?: return ""
+    return when (raw) {
+        is JSONArray -> (0 until raw.length()).map { raw.optString(it) }
+            .filter { it.isNotBlank() }.joinToString(", ")
+        JSONObject.NULL -> ""
+        else -> raw.toString().takeUnless { it == "null" } ?: ""
+    }
+}
+
+private fun parseIsoMsWp(iso: String): Long = try {
+    if (iso.isBlank()) 0L else SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(iso)?.time ?: 0L
+} catch (_: Exception) { 0L }
 
 internal fun parseStashItems(result: JSONObject): List<StashItem> {
     val arr = result.optJSONArray("items") ?: JSONArray()
     return (0 until arr.length()).map { i ->
         val o = arr.getJSONObject(i)
-        StashItem(o.optString("id"), o.optString("strain_name"), o.optDouble("grams", 0.0),
-            o.optString("type", "flower"), o.optString("notes"))
+        StashItem(
+            o.optString("id"),
+            o.optString("strain_name").ifBlank { o.optString("strainName") },
+            o.optDouble("grams", 0.0),
+            o.optString("type", "flower"), o.optString("notes"),
+            thcPercent = o.optNullableDouble("thcPercent", "thc_percent"),
+            cbdPercent = o.optNullableDouble("cbdPercent", "cbd_percent"),
+            terpenes = o.optTerpenes(),
+            pricePerGram = o.optNullableDouble("pricePerGram", "price_per_gram"),
+            createdAtMs = parseIsoMsWp(
+                o.optString("created_at").ifBlank { o.optString("createdAt") }))
     }
 }
+
+/** "THC 24% · CBD 1% · myrcene, limonene · $10/g" style chem summary. */
+internal fun chemLabel(
+    thcPercent: Double?, cbdPercent: Double?, terpenes: String,
+    pricePerGram: Double?
+): String {
+    val parts = mutableListOf<String>()
+    thcPercent?.let { parts += "THC ${trimNum(it)}%" }
+    cbdPercent?.let { parts += "CBD ${trimNum(it)}%" }
+    if (terpenes.isNotBlank()) parts += terpenes
+    pricePerGram?.let { parts += "${V2Logic.formatMoney(it)}/g" }
+    return parts.joinToString(" · ")
+}
+
+internal fun trimNum(v: Double): String =
+    if (v % 1.0 == 0.0) v.toInt().toString()
+    else "%.1f".format(v)
 
 internal fun fmtClock(totalSec: Long): String {
     val s = maxOf(0, totalSec)
@@ -158,10 +214,12 @@ internal fun notifyEdibleDone(context: Context) {
                 NotificationChannel("seshbud_timers", "SeshBud timers", NotificationManager.IMPORTANCE_DEFAULT)
                     .apply { description = "Edible wait and sesh timer alerts" })
         }
+        val discreet = DiscreetMode.isDiscreet(context)
         val notification = NotificationCompat.Builder(context, "seshbud_timers")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle("SeshBud 🍬")
-            .setContentText("Edible wait is up. Check in with yourself before taking more.")
+            .setContentTitle(V2Logic.notificationTitle(discreet, "SeshBud 🍬"))
+            .setContentText(V2Logic.notificationText(discreet,
+                "Edible wait is up. Check in with yourself before taking more."))
             .setAutoCancel(true)
             .build()
         manager.notify(1701, notification)
@@ -182,7 +240,10 @@ internal fun WpCard(content: @Composable ColumnScope.() -> Unit) {
 
 /** Onset curve (estimate) from today's doses — same windows/formula as web. */
 @Composable
-internal fun OnsetCurveCard(doses: List<Pair<String, Long>>, accent: Color) {
+internal fun OnsetCurveCard(
+    doses: List<Pair<String, Long>>, accent: Color,
+    peakOverrides: Map<String, Int> = emptyMap()
+) {
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) { delay(30_000); nowMs = System.currentTimeMillis() }
@@ -196,7 +257,7 @@ internal fun OnsetCurveCard(doses: List<Pair<String, Long>>, accent: Color) {
             var x = 0f
             while (x <= size.width) {
                 val t = start + ((end - start) * (x / size.width)).toLong()
-                maxLevel = maxOf(maxLevel, SeshBudLogic.onsetLevel(doses, t))
+                maxLevel = maxOf(maxLevel, SeshBudLogic.onsetLevel(doses, t, peakOverrides))
                 x += 4f
             }
             val baseline = size.height - 18f
@@ -205,7 +266,7 @@ internal fun OnsetCurveCard(doses: List<Pair<String, Long>>, accent: Color) {
             var first = true
             while (x <= size.width) {
                 val t = start + ((end - start) * (x / size.width)).toLong()
-                val y = baseline - (SeshBudLogic.onsetLevel(doses, t) / maxLevel).toFloat() * (size.height - 44f)
+                val y = baseline - (SeshBudLogic.onsetLevel(doses, t, peakOverrides) / maxLevel).toFloat() * (size.height - 44f)
                 if (first) { path.moveTo(x, y); first = false } else path.lineTo(x, y)
                 x += 4f
             }
@@ -225,7 +286,13 @@ internal fun OnsetCurveCard(doses: List<Pair<String, Long>>, accent: Color) {
             Spacer(Modifier.weight(1f))
             Text("+2h", color = WpMuted, fontSize = 10.sp)
         }
-        Text(SeshBudLogic.onsetPhase(doses, nowMs), color = WpMuted, fontSize = 12.sp)
+        Text(SeshBudLogic.onsetPhase(doses, nowMs, peakOverrides),
+            color = WpMuted, fontSize = 12.sp)
+        if (peakOverrides.isNotEmpty()) {
+            Text("🎯 Personalized from your Feeling-it / Peaking taps: " +
+                peakOverrides.entries.joinToString { "${it.key} peaks ~${it.value}m" },
+                color = WpMuted, fontSize = 10.sp)
+        }
     }
 }
 
@@ -337,23 +404,43 @@ internal fun StashScreen(
     onBack: () -> Unit, onStatus: (String) -> Unit,
     segmented: @Composable () -> Unit = {},
     doseIncrementGrams: Double = 0.5,
+    weeklyBudget: Double = 0.0,
     bottomBar: @Composable () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var items by remember { mutableStateOf(listOf<StashItem>()) }
     var name by remember { mutableStateOf("") }
     var grams by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("flower") }
     var notes by remember { mutableStateOf("") }
+    var thc by remember { mutableStateOf("") }
+    var cbd by remember { mutableStateOf("") }
+    var terpenes by remember { mutableStateOf("") }
+    var pricePerGram by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<StashItem?>(null) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var showScanner by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun refresh() {
         scope.launch {
             try {
-                items = parseStashItems(api("/v1/stash", null, token, "GET"))
-            } catch (e: Exception) { status = e.message ?: "Couldn't load stash" }
+                val result = api("/v1/stash", null, token, "GET")
+                OfflineStore.cacheJson(context, "stash_" + OfflineStore.accountScope(token), result.toString())
+                items = parseStashItems(result)
+            } catch (e: Exception) {
+                // Offline: fall back to the last cached stash.
+                val cached = OfflineStore.cachedJson(context, "stash_" + OfflineStore.accountScope(token))
+                if (cached != null) {
+                    try {
+                        items = parseStashItems(JSONObject(cached))
+                        status = "📴 Offline — showing your cached stash."
+                    } catch (_: Exception) {
+                        status = e.message ?: "Couldn't load stash"
+                    }
+                } else status = e.message ?: "Couldn't load stash"
+            }
         }
     }
     LaunchedEffect(token) { refresh() }
@@ -371,6 +458,34 @@ internal fun StashScreen(
             WpSectionTitle("WHAT YOU HAVE ON HAND", accent)
             Text("SeshBud sees your stash in chat and suggests from what you actually have.",
                 color = WpMuted, fontSize = 12.sp)
+            OutlinedButton(onClick = { showScanner = true }) {
+                Text("📷 Scan a product label", color = accent)
+            }
+            if (items.isNotEmpty()) {
+                val value = V2Logic.stashValue(items.map { it.grams to it.pricePerGram })
+                val spent = V2Logic.weeklySpend(
+                    items.map { Triple(it.grams, it.pricePerGram, it.createdAtMs) },
+                    System.currentTimeMillis())
+                WpCard {
+                    Text("💰 Stash value & budget", color = ConceptText,
+                        fontWeight = FontWeight.Bold)
+                    Text("On hand: ${V2Logic.formatMoney(value)} " +
+                        "(${items.count { it.pricePerGram != null }} of ${items.size} priced)",
+                        color = WpMuted, fontSize = 12.sp)
+                    Text("Added this week: ${V2Logic.formatMoney(spent)}",
+                        color = WpMuted, fontSize = 12.sp)
+                    Text(V2Logic.budgetLabel(spent, weeklyBudget),
+                        color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    if (weeklyBudget > 0.0) {
+                        LinearProgressIndicator(
+                            progress = {
+                                (spent / weeklyBudget).toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(8.dp)
+                                .clip(RoundedCornerShape(4.dp)),
+                            color = accent, trackColor = GlassBorder)
+                    }
+                }
+            }
             if (items.isEmpty()) Text("Stash is empty. Add what you have on hand.", color = WpMuted)
             items.forEach { item ->
                 Surface(color = WpPanel, border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
@@ -380,6 +495,10 @@ internal fun StashScreen(
                                 Text(item.strain, color = ConceptText, fontWeight = FontWeight.Bold)
                                 Text(item.type + if (item.notes.isNotBlank()) " · ${item.notes}" else "",
                                     color = WpMuted, fontSize = 11.sp)
+                                val chem = chemLabel(item.thcPercent, item.cbdPercent,
+                                    item.terpenes, item.pricePerGram)
+                                if (chem.isNotBlank()) Text(chem, color = accent,
+                                    fontSize = 11.sp)
                             }
                             Text("%.1fg".format(item.grams), color = accent,
                                 fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -417,6 +536,10 @@ internal fun StashScreen(
                                 editing = item; name = item.strain
                                 grams = if (item.grams % 1.0 == 0.0) item.grams.toInt().toString() else item.grams.toString()
                                 type = item.type; notes = item.notes
+                                thc = item.thcPercent?.let { trimNum(it) } ?: ""
+                                cbd = item.cbdPercent?.let { trimNum(it) } ?: ""
+                                terpenes = item.terpenes
+                                pricePerGram = item.pricePerGram?.let { trimNum(it) } ?: ""
                             }) { Text("Edit", color = accent, fontSize = 12.sp) }
                             TextButton(enabled = !busy, onClick = {
                                 busy = true
@@ -450,6 +573,20 @@ internal fun StashScreen(
                     }
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(thc, { thc = it.filter { c -> c.isDigit() || c == '.' } },
+                    Modifier.weight(1f), label = { Text("THC %") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(cbd, { cbd = it.filter { c -> c.isDigit() || c == '.' } },
+                    Modifier.weight(1f), label = { Text("CBD %") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(pricePerGram,
+                    { pricePerGram = it.filter { c -> c.isDigit() || c == '.' } },
+                    Modifier.weight(1f), label = { Text("$/gram") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            }
+            OutlinedTextField(terpenes, { terpenes = it }, Modifier.fillMaxWidth(),
+                label = { Text("Terpenes (myrcene, limonene…)") }, singleLine = true)
             OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(),
                 label = { Text("Notes (optional)") }, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -460,12 +597,20 @@ internal fun StashScreen(
                             val body = JSONObject().put("strainName", name.trim())
                                 .put("grams", grams.toDoubleOrNull() ?: 0.0)
                                 .put("type", type).put("notes", notes.trim())
+                            thc.toDoubleOrNull()?.let { body.put("thcPercent", it) }
+                            cbd.toDoubleOrNull()?.let { body.put("cbdPercent", it) }
+                            if (terpenes.isNotBlank()) {
+                                body.put("terpenes", terpenes.trim())
+                            }
+                            pricePerGram.toDoubleOrNull()?.let {
+                                body.put("pricePerGram", it) }
                             val current = editing
                             if (current != null) api("/v1/stash/${current.id}", body, token, "PATCH")
                             else api("/v1/stash", body, token, "POST")
                             status = if (current != null) "Stash updated 🌿" else "Stashed 🌿"
                             onStatus(status)
                             editing = null; name = ""; grams = ""; notes = ""
+                            thc = ""; cbd = ""; terpenes = ""; pricePerGram = ""
                             refresh()
                         } catch (e: Exception) { status = e.message ?: "Save failed" }
                         busy = false
@@ -482,6 +627,11 @@ internal fun StashScreen(
             if (status.isNotBlank()) Text(status, color = accent, fontSize = 12.sp)
             Spacer(Modifier.height(24.dp))
         }
+    }
+    if (showScanner) {
+        LabelScannerSheet(token, api, accent,
+            onDismiss = { showScanner = false; refresh() },
+            onStatus = { status = it; onStatus(it) })
     }
 }
 
@@ -550,12 +700,206 @@ internal fun renderSeshCard(
     return bitmap
 }
 
+
+/**
+ * 2.0.0 sesh card templates: Poster (original), Minimal Glass, Receipt,
+ * Terpene Radar — with privacy toggles to hide mg / strain.
+ */
+internal fun renderSeshCardV2(
+    vibe: SeshBudLogic.Vibe, strain: String, durationLabel: String,
+    template: String = "Poster", mgLabel: String = "",
+    terpenes: List<String> = emptyList(),
+    hideMg: Boolean = false, hideStrain: Boolean = false
+): Bitmap {
+    val kind = V2Logic.normalizeCardTemplate(template)
+    if (kind == "Poster" && !hideStrain && mgLabel.isBlank()) {
+        return renderSeshCard(vibe, strain, durationLabel)
+    }
+    val w = 1080; val h = 1350
+    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val cx = android.graphics.Canvas(bitmap)
+    val lines = V2Logic.seshCardLines(strain, mgLabel, durationLabel, hideStrain, hideMg)
+    val dateLabel = SimpleDateFormat("EEEE, MMMM d", Locale.US).format(Date())
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = android.graphics.Paint.Align.CENTER
+    }
+    fun bold(size: Float, color: Int) {
+        paint.typeface = android.graphics.Typeface.create(
+            android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+        paint.textSize = size; paint.color = color
+    }
+    fun regular(size: Float, color: Int) {
+        paint.typeface = android.graphics.Typeface.DEFAULT
+        paint.textSize = size; paint.color = color
+    }
+    val gold = android.graphics.Color.rgb(245, 197, 66)
+    val cream = android.graphics.Color.rgb(238, 245, 239)
+    val mint = android.graphics.Color.rgb(124, 242, 154)
+    when (kind) {
+        "Receipt" -> {
+            cx.drawColor(android.graphics.Color.rgb(244, 238, 222))
+            paint.typeface = android.graphics.Typeface.MONOSPACE
+            paint.color = android.graphics.Color.rgb(38, 46, 38)
+            paint.textSize = 64f
+            cx.drawText("SESHBUD", 540f, 170f, paint)
+            paint.textSize = 36f
+            cx.drawText("*** sesh receipt ***", 540f, 240f, paint)
+            val dash = android.graphics.Paint().apply {
+                color = android.graphics.Color.rgb(120, 130, 115)
+                strokeWidth = 4f
+                pathEffect = android.graphics.DashPathEffect(floatArrayOf(18f, 14f), 0f)
+            }
+            cx.drawLine(90f, 300f, 990f, 300f, dash)
+            var y = 410f
+            paint.textAlign = android.graphics.Paint.Align.LEFT
+            paint.textSize = 44f
+            val rows = listOf(
+                "VIBE" to "${vibe.emoji} ${vibe.name}",
+                "ITEM" to lines.getOrElse(0) { "A good sesh" },
+                "DOSE" to if (hideMg) "—" else mgLabel.ifBlank { "—" },
+                "TIME" to durationLabel.ifBlank { "good vibes only" },
+                "DATE" to dateLabel
+            )
+            rows.forEach { (label, value) ->
+                cx.drawText(label, 110f, y, paint)
+                paint.textAlign = android.graphics.Paint.Align.RIGHT
+                cx.drawText(value.take(26), 970f, y, paint)
+                paint.textAlign = android.graphics.Paint.Align.LEFT
+                y += 92f
+            }
+            if (terpenes.isNotEmpty()) {
+                paint.textSize = 36f
+                cx.drawText("TERPENES", 110f, y + 20f, paint)
+                cx.drawText(terpenes.joinToString(", ").take(38), 110f, y + 84f, paint)
+            }
+            cx.drawLine(90f, 1120f, 990f, 1120f, dash)
+            paint.textAlign = android.graphics.Paint.Align.CENTER
+            paint.textSize = 40f
+            cx.drawText("THANK YOU · HYDRATE 💧", 540f, 1210f, paint)
+            cx.drawText("🌿 SeshBud AI", 540f, 1280f, paint)
+        }
+        "Terpene Radar" -> {
+            val bgPaint = android.graphics.Paint().apply {
+                shader = android.graphics.LinearGradient(
+                    0f, 0f, 0f, h.toFloat(),
+                    intArrayOf(
+                        android.graphics.Color.rgb(10, 26, 16),
+                        android.graphics.Color.rgb(38, 18, 58)),
+                    null, android.graphics.Shader.TileMode.CLAMP)
+            }
+            cx.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
+            bold(88f, gold); cx.drawText("SeshBud", 540f, 170f, paint)
+            regular(42f, cream)
+            cx.drawText("${vibe.emoji} ${vibe.name} vibe · terpene radar", 540f, 240f, paint)
+            val axes = terpenes.ifEmpty {
+                listOf("Myrcene", "Limonene", "Caryophyllene", "Pinene", "Linalool")
+            }.take(6)
+            val centerX = 540f; val centerY = 650f; val radius = 330f
+            val grid = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                color = android.graphics.Color.argb(110, 124, 242, 154)
+                strokeWidth = 3f
+            }
+            fun point(index: Int, scale: Float): Pair<Float, Float> {
+                val angle = -Math.PI / 2 + index * 2 * Math.PI / axes.size
+                return (centerX + kotlin.math.cos(angle).toFloat() * radius * scale) to
+                    (centerY + kotlin.math.sin(angle).toFloat() * radius * scale)
+            }
+            listOf(0.33f, 0.66f, 1f).forEach { ring ->
+                val path = android.graphics.Path()
+                axes.indices.forEach { i ->
+                    val (x, y) = point(i, ring)
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close(); cx.drawPath(path, grid)
+            }
+            axes.indices.forEach { i ->
+                val (x, y) = point(i, 1f)
+                cx.drawLine(centerX, centerY, x, y, grid)
+                val (lx, ly) = point(i, 1.18f)
+                regular(36f, mint)
+                cx.drawText(axes[i].take(14), lx, ly + 12f, paint)
+            }
+            val shape = android.graphics.Path()
+            axes.forEachIndexed { i, terpene ->
+                val (x, y) = point(i, V2Logic.terpeneRadarValue(terpene, strain))
+                if (i == 0) shape.moveTo(x, y) else shape.lineTo(x, y)
+            }
+            shape.close()
+            cx.drawPath(shape, android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(120, 196, 166, 255)
+                style = android.graphics.Paint.Style.FILL
+            })
+            cx.drawPath(shape, android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = gold; style = android.graphics.Paint.Style.STROKE
+                strokeWidth = 6f
+            })
+            bold(76f, cream)
+            cx.drawText(lines.getOrElse(0) { "A good sesh" }.take(22), 540f, 1140f, paint)
+            regular(42f, mint)
+            cx.drawText(lines.drop(1).joinToString(" · ").ifBlank { dateLabel },
+                540f, 1215f, paint)
+            bold(36f, gold); cx.drawText("🌿 SeshBud AI", 540f, 1295f, paint)
+        }
+        "Minimal Glass" -> {
+            val bgPaint = android.graphics.Paint().apply {
+                shader = android.graphics.LinearGradient(
+                    0f, 0f, w.toFloat(), h.toFloat(),
+                    intArrayOf(
+                        android.graphics.Color.rgb(7, 19, 11),
+                        android.graphics.Color.rgb(24, 14, 44)),
+                    null, android.graphics.Shader.TileMode.CLAMP)
+            }
+            cx.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
+            val glass = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(38, 220, 255, 230)
+            }
+            cx.drawRoundRect(110f, 250f, 970f, 1100f, 64f, 64f, glass)
+            val rim = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                color = android.graphics.Color.argb(140, 124, 242, 154)
+                strokeWidth = 3f
+            }
+            cx.drawRoundRect(110f, 250f, 970f, 1100f, 64f, 64f, rim)
+            bold(72f, gold); cx.drawText("SeshBud", 540f, 430f, paint)
+            regular(40f, mint)
+            cx.drawText("${vibe.emoji} ${vibe.name} vibe", 540f, 510f, paint)
+            bold(84f, cream)
+            cx.drawText(lines.getOrElse(0) { "A good sesh" }.take(20), 540f, 680f, paint)
+            regular(44f, cream)
+            var y = 770f
+            lines.drop(1).forEach { line -> cx.drawText(line, 540f, y, paint); y += 70f }
+            if (terpenes.isNotEmpty()) {
+                regular(36f, mint)
+                cx.drawText(terpenes.joinToString(" · ").take(40), 540f, y + 10f, paint)
+            }
+            regular(38f, android.graphics.Color.rgb(170, 200, 175))
+            cx.drawText(dateLabel, 540f, 1020f, paint)
+            bold(36f, gold); cx.drawText("🌿 SeshBud AI", 540f, 1240f, paint)
+        }
+        else -> {
+            // Poster with privacy lines applied.
+            val base = renderSeshCard(
+                vibe, lines.getOrElse(0) { "A good sesh" },
+                lines.drop(1).joinToString(" · ").ifBlank { durationLabel })
+            cx.drawBitmap(base, 0f, 0f, null)
+        }
+    }
+    return bitmap
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ToolkitScreen(
     token: String?, api: WpApi, accent: Color, vibe: SeshBudLogic.Vibe,
     activeStrain: String, seshDurationLabel: String, latestMood: Int?,
     edibleDefaultMinutes: Int = 120,
+    cardTemplate: String = "Poster", hideMgOnCard: Boolean = false,
+    hideStrainOnCard: Boolean = false, doseMgLabel: String = "",
+    cardTerpenes: String = "",
+    onCardPrefs: (String, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onBack: () -> Unit,
     onChatVerdict: (String) -> Unit,
     onArtGenerated: (Bitmap, String) -> Unit,
@@ -646,8 +990,13 @@ internal fun ToolkitScreen(
         prefs.edit().putString("vibe_playlists", JSONObject(playlists).toString()).apply()
     }
 
-    // --- sesh card ---
+    // --- sesh card (2.0 templates + privacy) ---
     var cardBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var cardTemplateState by remember(cardTemplate) {
+        mutableStateOf(V2Logic.normalizeCardTemplate(cardTemplate)) }
+    var hideMgState by remember(hideMgOnCard) { mutableStateOf(hideMgOnCard) }
+    var hideStrainState by remember(hideStrainOnCard) {
+        mutableStateOf(hideStrainOnCard) }
 
     // --- strain battle ---
     var journal by remember { mutableStateOf(listOf<Triple<String, Int, String>>()) }
@@ -729,6 +1078,7 @@ internal fun ToolkitScreen(
                         Button(onClick = {
                             if (edibleEndMs != null) {
                                 edibleEndMs = null
+                                cancelEdibleNotification(context)
                                 edibleLeftSec = (edibleMinutes.toLongOrNull() ?: edibleDefaultMinutes.toLong()) * 60
                             } else {
                                 val mins = (edibleMinutes.toLongOrNull() ?: edibleDefaultMinutes.toLong()).coerceIn(1, 720)
@@ -740,6 +1090,7 @@ internal fun ToolkitScreen(
                                 }
                                 edibleLeftSec = mins * 60
                                 edibleEndMs = System.currentTimeMillis() + mins * 60_000
+                                showEdibleNotification(context, mins.toInt())
                             }
                         }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                             Text(if (edibleEndMs != null) "Cancel" else "Start wait")
@@ -894,11 +1245,36 @@ internal fun ToolkitScreen(
                 // Sesh card
                 WpCard {
                     Text("Sesh card 🌿", color = ConceptText, fontWeight = FontWeight.Bold)
-                    Text("A shareable card with your strain, vibe and sesh time.",
+                    Text("A shareable card with your strain, vibe and sesh time. " +
+                        "Pick a template; hide mg/strain for privacy.",
                         color = WpMuted, fontSize = 11.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        V2Logic.seshCardTemplates.forEach { template ->
+                            FilterChip(selected = cardTemplateState == template,
+                                onClick = {
+                                    cardTemplateState = template
+                                    onCardPrefs(template, hideMgState, hideStrainState)
+                                }, label = { Text(template, fontSize = 11.sp) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = hideMgState, onClick = {
+                            hideMgState = !hideMgState
+                            onCardPrefs(cardTemplateState, hideMgState, hideStrainState)
+                        }, label = { Text("Hide mg", fontSize = 11.sp) })
+                        FilterChip(selected = hideStrainState, onClick = {
+                            hideStrainState = !hideStrainState
+                            onCardPrefs(cardTemplateState, hideMgState, hideStrainState)
+                        }, label = { Text("Hide strain", fontSize = 11.sp) })
+                    }
                     Button(onClick = {
                         val strain = activeStrain.ifBlank { stashStrain }.ifBlank { "Mystery strain" }
-                        cardBitmap = renderSeshCard(vibe, strain, seshDurationLabel)
+                        cardBitmap = renderSeshCardV2(
+                            vibe, strain, seshDurationLabel,
+                            template = cardTemplateState, mgLabel = doseMgLabel,
+                            terpenes = V2Logic.parseTerpenes(cardTerpenes),
+                            hideMg = hideMgState, hideStrain = hideStrainState)
                     }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                         Text("Make my sesh card")
                     }

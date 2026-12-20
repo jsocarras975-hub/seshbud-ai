@@ -33,7 +33,7 @@ const NOT_IMAGE = Buffer.from('this is definitely not an image at all........').
 before(async () => {
   const health = await call('GET', '/health');
   assert.equal(health.status, 200, 'API must be running for integration tests');
-  assert.equal(health.json.version, '1.9.0', '/health reports the backend release');
+  assert.equal(health.json.version, '2.0.0', '/health reports the backend release');
 });
 
 test('register, then authenticated request works', async () => {
@@ -240,6 +240,139 @@ test('data export returns the user\'s data without secrets (1.9.0)', async () =>
   assert.ok(Array.isArray(r.json.doses) && r.json.doses.length >= 1);
   assert.ok(Array.isArray(r.json.checkins) && r.json.checkins.length >= 1);
   assert.equal(r.json.truncated.memories, false);
+});
+
+test('stash and strain budget/potency fields round-trip (2.0.0)', async () => {
+  const created = await call('POST', '/v1/stash', {
+    strainName: 'CI Gelato', grams: 7, type: 'flower',
+    thcPercent: 24.5, cbdPercent: 0.2, terpenes: ['Caryophyllene', 'limonene'], pricePerGram: 10
+  }, freshToken);
+  assert.equal(created.status, 201);
+  assert.equal(created.json.item.thc_percent, 24.5);
+  assert.equal(created.json.item.price_per_gram, 10);
+  assert.deepEqual(created.json.item.terpenes, ['caryophyllene', 'limonene']);
+  const itemId = created.json.item.id;
+
+  const patched = await call('PATCH', `/v1/stash/${itemId}`, { pricePerGram: 12, thcPercent: null }, freshToken);
+  assert.equal(patched.status, 200);
+  assert.equal(patched.json.item.price_per_gram, 12);
+  assert.equal(patched.json.item.thc_percent, null); // explicit null clears
+  assert.equal(patched.json.item.cbd_percent, 0.2); // untouched survives
+  assert.equal((await call('POST', '/v1/stash',
+    { strainName: 'Bad', thcPercent: 140 }, freshToken)).status, 400);
+
+  const strain = await call('POST', '/v1/strains', {
+    strain: 'CI Gelato', rating: 5, effects: 'calm',
+    thcPercent: 24.5, terpenes: ['caryophyllene'], pricePerGram: 12
+  }, freshToken);
+  assert.equal(strain.status, 201);
+  assert.equal(strain.json.strain.thc_percent, 24.5);
+  assert.deepEqual(strain.json.strain.terpenes, ['caryophyllene']);
+  const list = await call('GET', '/v1/strains', null, freshToken);
+  assert.ok(list.json.strains.some(s => s.id === strain.json.strain.id && s.price_per_gram === 12));
+});
+
+test('actions propose without executing, execute only on confirm (2.0.0)', async () => {
+  const before = await call('GET', '/v1/doses?days=7', null, freshToken);
+  const proposed = await call('POST', '/v1/actions/propose',
+    { message: 'log a 10mg edible' }, freshToken);
+  assert.equal(proposed.status, 200);
+  assert.equal(proposed.json.actions.length, 1);
+  const action = proposed.json.actions[0];
+  assert.equal(action.type, 'log_dose');
+  assert.equal(action.requiresConfirmation, true);
+  assert.equal(action.payload.timerMinutes, 90);
+
+  // Propose alone must not write anything.
+  const afterPropose = await call('GET', '/v1/doses?days=7', null, freshToken);
+  assert.equal(afterPropose.json.doses.length, before.json.doses.length);
+
+  const executed = await call('POST', '/v1/actions/execute',
+    { type: action.type, payload: action.payload }, freshToken);
+  assert.equal(executed.status, 201);
+  assert.ok(executed.json.result.dose.id);
+  // A prior edible was logged earlier in this suite, so the guardrail fires.
+  assert.equal(executed.json.edibleGuardrail.warnRedose, true);
+  assert.equal(executed.json.edibleGuardrail.timerMinutes, 90);
+  const afterExecute = await call('GET', '/v1/doses?days=7', null, freshToken);
+  assert.equal(afterExecute.json.doses.length, before.json.doses.length + 1);
+
+  assert.equal((await call('POST', '/v1/actions/execute',
+    { type: 'bogus', payload: {} }, freshToken)).status, 400);
+  assert.equal((await call('POST', '/v1/actions/execute',
+    { type: 'adjust_stash', payload: { deltaGrams: 1 } }, freshToken)).status, 400);
+  const adjusted = await call('POST', '/v1/actions/execute',
+    { type: 'adjust_stash', payload: { strainName: 'CI Gelato', deltaGrams: -0.5 } }, freshToken);
+  assert.equal(adjusted.status, 200);
+  assert.equal(adjusted.json.result.item.grams, 6.5);
+
+  const memory = await call('POST', '/v1/actions/execute',
+    { type: 'add_memory', payload: { content: 'likes CI gelato', category: 'preference' } }, freshToken);
+  assert.equal(memory.status, 201);
+});
+
+test('dose onset stamps feeling/peaking with ownership checks (2.0.0)', async () => {
+  const dose = await call('POST', '/v1/doses', { method: 'edible', mg: 5 }, freshToken);
+  assert.equal(dose.status, 201);
+  const id = dose.json.dose.id;
+  assert.equal(dose.json.dose.onset_feeling_at, null);
+  const feeling = await call('PATCH', `/v1/doses/${id}/onset`, { phase: 'feeling' }, freshToken);
+  assert.equal(feeling.status, 200);
+  assert.ok(feeling.json.dose.onset_feeling_at);
+  assert.equal(feeling.json.dose.onset_peak_at, null);
+  const peaking = await call('PATCH', `/v1/doses/${id}/onset`, { phase: 'peaking' }, freshToken);
+  assert.ok(peaking.json.dose.onset_peak_at);
+  assert.equal((await call('PATCH', `/v1/doses/${id}/onset`, { phase: 'bogus' }, freshToken)).status, 400);
+  assert.equal((await call('PATCH', '/v1/doses/00000000-0000-4000-8000-000000000000/onset',
+    { phase: 'feeling' }, freshToken)).status, 404);
+});
+
+test('gallery meta, filters, scanner fallback, insights (2.0.0)', async () => {
+  // No S3 in CI, so no image rows exist: meta on a missing image is a 404,
+  // and filtered lists are empty rather than errors.
+  assert.equal((await call('PATCH', '/v1/gallery/00000000-0000-4000-8000-000000000000/meta',
+    { favorite: true, tags: ['ci'] }, freshToken)).status, 404);
+  assert.equal((await call('PATCH', '/v1/gallery/00000000-0000-4000-8000-000000000000/meta',
+    {}, freshToken)).status, 400);
+  const favorites = await call('GET', '/v1/gallery?favorite=true', null, freshToken);
+  assert.equal(favorites.status, 200);
+  assert.deepEqual(favorites.json.images, []);
+  assert.equal((await call('GET', '/v1/gallery?tag=ci', null, freshToken)).status, 200);
+  assert.equal((await call('GET', '/v1/gallery?favorite=maybe', null, freshToken)).status, 400);
+
+  // Scanner: auth + magic bytes first, then honest manual fallback (no Groq key in CI).
+  assert.equal((await call('POST', '/v1/scan/label',
+    { imageBase64: JPEG, mimeType: 'image/jpeg' })).status, 401);
+  assert.equal((await call('POST', '/v1/scan/label',
+    { imageBase64: NOT_IMAGE, mimeType: 'image/jpeg' }, freshToken)).status, 400);
+  const scan = await call('POST', '/v1/scan/label',
+    { imageBase64: JPEG, mimeType: 'image/jpeg' }, freshToken);
+  assert.equal(scan.status, 503);
+  assert.equal(scan.json.manualEntry, true);
+  assert.equal(scan.json.extraction.strain, null);
+  assert.deepEqual(scan.json.extraction.terpenes, []);
+
+  const insights = await call('GET', '/v1/insights/sweet-spot', null, freshToken);
+  assert.equal(insights.status, 200);
+  assert.ok(insights.json.sampleCounts.doses >= 1);
+  assert.ok(insights.json.sampleCounts.strainLogs >= 1);
+  assert.ok(Array.isArray(insights.json.insights) && insights.json.insights.length >= 1);
+  assert.ok(insights.json.topTerpenes.some(t => t.name === 'caryophyllene'));
+  assert.equal(insights.json.weeklySpend.avgPricePerGram, 12);
+});
+
+test('insights empty state for a brand-new user (2.0.0)', async () => {
+  const email2 = `ci-empty-${randomUUID()}@test.dev`;
+  const reg = await call('POST', '/v1/auth/register', { email: email2, password: 'password-1234' });
+  assert.equal(reg.status, 201);
+  const insights = await call('GET', '/v1/insights/sweet-spot', null, reg.json.token);
+  assert.equal(insights.status, 200);
+  assert.equal(insights.json.sampleCounts.doses, 0);
+  assert.equal(insights.json.idealDoseMg, null);
+  assert.equal(insights.json.bestTiming, null);
+  assert.equal(insights.json.weeklySpend.estimated, null);
+  assert.ok(insights.json.insights.length >= 1);
+  assert.equal((await call('DELETE', '/v1/me', { password: 'password-1234' }, reg.json.token)).status, 204);
 });
 
 test('account deletion immediately revokes its token', async () => {

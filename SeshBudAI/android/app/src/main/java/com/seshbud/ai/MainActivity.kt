@@ -22,6 +22,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import java.util.Locale
 import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
@@ -146,7 +150,7 @@ private val jsonType = "application/json; charset=utf-8".toMediaType()
  * androidx.security EncryptedSharedPreferences alpha. Existing installs
  * sign in once more after upgrading; the old encrypted prefs are abandoned.
  */
-private object SecureTokenStore {
+internal object SecureTokenStore {
     private const val KEY_ALIAS = "seshbud_token_key"
     private const val PREFS = "seshbud_secure_v2"
     private const val ENTRY = "token"
@@ -194,13 +198,45 @@ private object SecureTokenStore {
     }
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private var backgroundedAtMs: Long = 0L
+
+    override fun onStop() {
+        super.onStop()
+        backgroundedAtMs = System.currentTimeMillis()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Re-lock after 2+ minutes in the background (quick photo-picker /
+        // camera trips don't trigger it).
+        if (backgroundedAtMs > 0L &&
+            System.currentTimeMillis() - backgroundedAtMs > 120_000L) {
+            AppLockBus.relock.value = true
+        }
+        backgroundedAtMs = 0L
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("quick_action")?.let {
+            QuickActionBus.pending.value = it
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // Smoke default: honor the saved choice; if none was ever made and
         // battery saver or reduced-motion (animator scale 0) is on, start
         // Subtle instead of Full. An explicit Profile choice always wins.
+        // 2.0: local settings first so app lock / discreet / theme apply
+        // on the very first frame.
+        loadLocalSettings(this)?.let { settingsState.value = it }
+        intent?.getStringExtra("quick_action")?.let {
+            QuickActionBus.pending.value = it
+        }
         val prefs = getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
         val savedSmoke = prefs.getString("smoke_mode", null)
         smokeModeState.value = savedSmoke ?: run {
@@ -252,10 +288,45 @@ private data class ChatLine(
     val text: String,
     val fromBud: Boolean,
     val time: String = nowTime(),
-    val note: String = ""
+    val note: String = "",
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val actions: List<ProposedAction> = emptyList()
 )
 
-private data class StrainLog(val id: String, val strain: String, val effects: String, val rating: Int, val notes: String)
+private data class StrainLog(
+    val id: String, val strain: String, val effects: String, val rating: Int,
+    val notes: String,
+    val thcPercent: Double? = null, val cbdPercent: Double? = null,
+    val terpenes: String = "", val pricePerGram: Double? = null
+)
+
+/** Parse a strain journal row incl. 2.0 chemistry fields. */
+private fun parseStrainLog(o: JSONObject): StrainLog {
+    fun num(vararg keys: String): Double? {
+        for (key in keys) {
+            if (o.has(key) && !o.isNull(key)) {
+                val v = o.optDouble(key, Double.NaN)
+                if (!v.isNaN()) return v
+            }
+        }
+        return null
+    }
+    val terpRaw = o.opt("terpenes")
+    val terpenes = when (terpRaw) {
+        is JSONArray -> (0 until terpRaw.length())
+            .map { terpRaw.optString(it) }.filter { it.isNotBlank() }
+            .joinToString(", ")
+        null, JSONObject.NULL -> ""
+        else -> terpRaw.toString().takeUnless { it == "null" } ?: ""
+    }
+    return StrainLog(
+        o.optString("id"), o.optString("strain"), o.optString("effects"),
+        o.optInt("rating", 0), o.optString("notes"),
+        thcPercent = num("thcPercent", "thc_percent"),
+        cbdPercent = num("cbdPercent", "cbd_percent"),
+        terpenes = terpenes,
+        pricePerGram = num("pricePerGram", "price_per_gram"))
+}
 private data class DoseLog(val id: String, val method: String, val amount: String, val mg: String, val strain: String, val time: String, val loggedAtMs: Long = 0L)
 private data class ActiveSesh(val id: String, val method: String, val strain: String, val startedAtMs: Long)
 
@@ -357,10 +428,13 @@ private fun cleanMarkdown(raw: String): String =
         }
         .replace(Regex("(?<!\\w)\\*([^*]+)\\*(?!\\w)"), "$1")
         .trim()
-private data class GalleryImage(val name: String, val file: File, val remoteId: String? = null)
+private data class GalleryImage(
+    val name: String, val file: File, val remoteId: String? = null,
+    val favorite: Boolean = false, val tags: List<String> = emptyList()
+)
 private fun apiUrl(path: String) = SeshBudLogic.buildApiUrl(BuildConfig.SESHBUD_API_BASE_URL, path)
 
-private suspend fun api(path: String, body: JSONObject?, token: String? = null, method: String = "POST"): JSONObject =
+internal suspend fun api(path: String, body: JSONObject?, token: String? = null, method: String = "POST"): JSONObject =
     withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(apiUrl(path))
         if (token != null) builder.addHeader("Authorization", "Bearer $token")
@@ -378,12 +452,12 @@ private suspend fun api(path: String, body: JSONObject?, token: String? = null, 
         }
     }
 
-/** POST /v1/chat/stream; onDelta fires per token chunk. Returns learned facts. */
+/** POST /v1/chat/stream; onDelta per chunk. Returns learned facts + actions. */
 private var activeStreamCall: Call? = null
 
 private suspend fun streamChat(
     body: JSONObject, token: String?, onDelta: (String) -> Unit
-): List<String> = withContext(Dispatchers.IO) {
+): Pair<List<String>, List<ProposedAction>> = withContext(Dispatchers.IO) {
     val builder = Request.Builder().url(apiUrl("/v1/chat/stream"))
         .addHeader("Accept", "text/event-stream")
         .post(body.toString().toRequestBody(jsonType))
@@ -400,6 +474,7 @@ private suspend fun streamChat(
         }
         val source = response.body?.source() ?: throw IllegalStateException("Empty stream")
         var learned = listOf<String>()
+        var actions = listOf<ProposedAction>()
         var sawDone = false
         while (true) {
             val line = source.readUtf8Line() ?: break
@@ -410,6 +485,8 @@ private suspend fun streamChat(
             val obj = try { JSONObject(payload) } catch (_: Exception) { continue }
             val delta = obj.optString("delta", "")
             if (delta.isNotEmpty()) withContext(Dispatchers.Main) { onDelta(delta) }
+            val chunkActions = parseProposedActions(obj)
+            if (chunkActions.isNotEmpty()) actions = chunkActions
             if (obj.optBoolean("done")) {
                 sawDone = true
                 val arr = obj.optJSONArray("learned") ?: JSONArray()
@@ -417,7 +494,7 @@ private suspend fun streamChat(
             }
         }
         if (!sawDone) throw IllegalStateException("Stream ended early")
-        learned
+        learned to actions
     }
     } finally {
         if (activeStreamCall === call) activeStreamCall = null
@@ -500,6 +577,29 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var continuousVoice by remember { mutableStateOf(false) }
     var speechRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
     var voiceStatus by remember { mutableStateOf("") }
+    // 2.0.0 state
+    var actionStates by remember { mutableStateOf(mapOf<String, String>()) }
+    var queuedCount by remember { mutableStateOf(0) }
+    var queueSyncing by remember { mutableStateOf(false) }
+    var showScanner by remember { mutableStateOf(false) }
+    // Locked only when the lock was already on at cold start; turning it
+    // on in Settings doesn't lock you out mid-session.
+    var unlocked by remember {
+        mutableStateOf(!settingsState.value.appLockEnabled) }
+    var peakOverrides by remember { mutableStateOf(mapOf<String, Int>()) }
+    var galleryFilter by remember { mutableStateOf("All") }
+    var galleryQuery by remember { mutableStateOf("") }
+    var tagEditItem by remember { mutableStateOf<GalleryImage?>(null) }
+    var tagEditText by remember { mutableStateOf("") }
+    var journalReload by remember { mutableStateOf(0) }
+    var strainThc by remember { mutableStateOf("") }
+    var strainCbd by remember { mutableStateOf("") }
+    var strainTerpenes by remember { mutableStateOf("") }
+    var strainPrice by remember { mutableStateOf("") }
+    var cacheLoadedFor by remember { mutableStateOf("") }
+    var partialTranscript by remember { mutableStateOf("") }
+    var lastPartialChangeMs by remember { mutableStateOf(0L) }
+    var lastVoiceSent by remember { mutableStateOf("") }
     val context = LocalContext.current
     var ageConfirmed by remember {
         mutableStateOf(context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
@@ -609,6 +709,10 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     var speaking by remember { mutableStateOf(false) }
+    val onTtsDoneState = remember { mutableStateOf<(() -> Unit)?>(null) }
+    val autoSendVoiceState = remember { mutableStateOf<((String) -> Unit)?>(null) }
+    val voiceHandler = remember {
+        android.os.Handler(android.os.Looper.getMainLooper()) }
     DisposableEffect(context) {
         var engine: TextToSpeech? = null
         engine = TextToSpeech(context) { status ->
@@ -622,7 +726,11 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         // Drives the orb's speaking mouth (1.8.2 glass smoke orb).
         engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { speaking = true }
-            override fun onDone(utteranceId: String?) { speaking = false }
+            override fun onDone(utteranceId: String?) {
+                speaking = false
+                // Hands-free: re-open the mic after the reply (2.0).
+                voiceHandler.post { onTtsDoneState.value?.invoke() }
+            }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) { speaking = false }
             override fun onError(utteranceId: String?, errorCode: Int) { speaking = false }
@@ -647,6 +755,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     // Declared before the permission launcher so its callback can call it;
     // a local fun declared later is not visible inside the launcher lambda.
     lateinit var startListening: () -> Unit
+    val notifPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()) { /* best-effort */ }
     val speechPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             voiceStatus = "Microphone ready."
@@ -654,50 +764,137 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
         else voiceStatus = "Microphone permission was not granted."
     }
+    fun stopVoiceSession(status: String = "Voice stopped.") {
+        continuousVoice = false
+        listening = false
+        partialTranscript = ""
+        voiceHandler.removeCallbacksAndMessages(null)
+        try { speechRecognizer?.cancel() } catch (_: Exception) {}
+        try { speechRecognizer?.destroy() } catch (_: Exception) {}
+        speechRecognizer = null
+        try { tts?.stop() } catch (_: Exception) {}
+        speaking = false
+        voiceStatus = status
+    }
+    fun scheduleSilenceAutoSend() {
+        voiceHandler.removeCallbacksAndMessages("silence")
+        val silenceMs = settings.voiceSilenceSeconds.coerceIn(1, 10) * 1000L
+        voiceHandler.postAtTime({
+            if (V2Logic.shouldAutoSend(
+                    settings.handsFree && continuousVoice, partialTranscript,
+                    lastPartialChangeMs, System.currentTimeMillis(),
+                    settings.voiceSilenceSeconds, lastVoiceSent)) {
+                val spoken = partialTranscript.trim()
+                lastVoiceSent = spoken
+                partialTranscript = ""
+                draft = ""
+                listening = false
+                try { speechRecognizer?.cancel() } catch (_: Exception) {}
+                try { speechRecognizer?.destroy() } catch (_: Exception) {}
+                speechRecognizer = null
+                voiceStatus = "Heard you — sending… 🎙"
+                autoSendVoiceState.value?.invoke(spoken)
+            }
+        }, "silence", android.os.SystemClock.uptimeMillis() + silenceMs + 150L)
+    }
     startListening = startListening@{
+        if (busy || speaking) return@startListening
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             speechPermission.launch(Manifest.permission.RECORD_AUDIO)
             return@startListening
         }
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             voiceStatus = "Speech recognition is unavailable on this device."
+            continuousVoice = false
             return@startListening
         }
         try {
+            try { speechRecognizer?.destroy() } catch (_: Exception) {}
             val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
             speechRecognizer = recognizer
             recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { listening = true; voiceStatus = "Listening…" }
+                override fun onReadyForSpeech(params: Bundle?) {
+                    listening = true
+                    voiceStatus = if (continuousVoice)
+                        "Hands-free listening… just talk, pause to send."
+                    else "Listening…"
+                }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { listening = false; voiceStatus = "Processing your words…" }
+                override fun onEndOfSpeech() {
+                    listening = false
+                    if (!continuousVoice) voiceStatus = "Processing your words…"
+                }
                 override fun onError(error: Int) {
-                    listening = false; recognizer.destroy(); speechRecognizer = null
-                    if (continuousVoice && error != SpeechRecognizer.ERROR_CLIENT) {
+                    listening = false
+                    try { recognizer.destroy() } catch (_: Exception) {}
+                    if (speechRecognizer === recognizer) speechRecognizer = null
+                    val fatal = error == SpeechRecognizer.ERROR_CLIENT ||
+                        error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                    if (continuousVoice && !fatal && !busy && !speaking) {
                         voiceStatus = "Listening again…"
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ startListening() }, 700)
-                    } else voiceStatus = "Didn't catch that. Try again."
+                        voiceHandler.postDelayed({ startListening() }, 700)
+                    } else {
+                        if (fatal) continuousVoice = false
+                        if (!continuousVoice) voiceStatus = "Didn't catch that. Try again."
+                    }
                 }
                 override fun onResults(results: Bundle?) {
                     listening = false
-                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (!spoken.isNullOrBlank()) draft = (draft + " " + spoken).trim()
-                    voiceStatus = if (spoken.isNullOrBlank()) "No speech detected." else if (continuousVoice) "Captured. Keep talking or tap Voice to stop." else "Voice captured. Hit Send when ready."
-                    recognizer.destroy(); speechRecognizer = null
-                    if (continuousVoice) {
-                        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ startListening() }, 350)
+                    voiceHandler.removeCallbacksAndMessages("silence")
+                    val spoken = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim().orEmpty()
+                    try { recognizer.destroy() } catch (_: Exception) {}
+                    if (speechRecognizer === recognizer) speechRecognizer = null
+                    if (continuousVoice && settings.handsFree) {
+                        // Hands-free: final result auto-sends (silence path
+                        // may have beaten it — dedupe via lastVoiceSent).
+                        partialTranscript = ""
+                        if (spoken.isNotBlank() &&
+                            !spoken.equals(lastVoiceSent, ignoreCase = true)) {
+                            lastVoiceSent = spoken
+                            draft = ""
+                            voiceStatus = "Heard you — sending… 🎙"
+                            autoSendVoiceState.value?.invoke(spoken)
+                        } else if (!busy && !speaking) {
+                            voiceHandler.postDelayed({ startListening() }, 400)
+                        }
+                    } else {
+                        if (spoken.isNotBlank()) draft = (draft + " " + spoken).trim()
+                        voiceStatus = if (spoken.isBlank()) "No speech detected."
+                            else "Voice captured. Hit Send when ready."
                     }
                 }
-                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim().orEmpty()
+                    if (partial.isNotBlank() && partial != partialTranscript) {
+                        partialTranscript = partial
+                        lastPartialChangeMs = System.currentTimeMillis()
+                        if (continuousVoice && settings.handsFree) {
+                            draft = partial
+                            scheduleSilenceAutoSend()
+                        }
+                    }
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
+            val silenceMs = settings.voiceSilenceSeconds.coerceIn(1, 10) * 1000L
             recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, silenceMs)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L)
             })
-        } catch (_: Exception) { listening = false; voiceStatus = "Could not start voice input." }
+        } catch (_: Exception) {
+            listening = false
+            voiceStatus = "Could not start voice input."
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -726,6 +923,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
         applyAccent()
         saveLocalSettings(context, settings)
+        // 2.0: reminders follow settings immediately.
+        ReminderScheduler.scheduleAll(context, settings)
     }
     fun scheduleSettingsSync() {
         val current = token ?: return
@@ -838,18 +1037,28 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
                 var replyText: String
                 var learned = listOf<String>()
+                var replyActions = listOf<ProposedAction>()
                 if (imageBase64 != null) {
                     val result = api("/v1/chat", chatBody, token)
                     replyText = result.optString("reply",
                         "My brain returned an empty snack wrapper. Try again.")
-                    lines = baseLines + ChatLine(replyText, true)
+                    replyActions = parseProposedActions(result)
+                    val arr = result.optJSONArray("learned") ?: JSONArray()
+                    learned = (0 until arr.length()).map { arr.optString(it) }
+                        .filter { it.isNotBlank() }
+                    val note = if (learned.isNotEmpty())
+                        "🧠 Remembered: " + learned.joinToString("; ") else ""
+                    lines = baseLines + ChatLine(replyText, true, note = note,
+                        actions = replyActions.ifEmpty {
+                            listOfNotNull(localEdibleAction(
+                                msg, settings.edibleTimerMinutes)) })
                 } else {
                     lines = baseLines + ChatLine("", true)
                     placeholderAdded = true
                     val streamed = StringBuilder()
                     try {
                         var lastStreamUiMs = 0L
-                        learned = streamChat(chatBody, token) { delta ->
+                        val streamedResult = streamChat(chatBody, token) { delta ->
                             streamed.append(delta)
                             val nowMs = System.currentTimeMillis()
                             if (nowMs - lastStreamUiMs >= 60) {
@@ -857,6 +1066,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                 lines = baseLines + ChatLine(streamed.toString(), true)
                             }
                         }
+                        learned = streamedResult.first
+                        replyActions = streamedResult.second
                         replyText = streamed.toString()
                             .ifBlank { "My brain returned an empty snack wrapper. Try again." }
                     } catch (streamError: Exception) {
@@ -871,15 +1082,46 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         val result = api("/v1/chat", chatBody, token)
                         replyText = result.optString("reply",
                             "My brain returned an empty snack wrapper. Try again.")
+                        replyActions = parseProposedActions(result)
                         val arr = result.optJSONArray("learned") ?: JSONArray()
                         learned = (0 until arr.length()).map { arr.optString(it) }
                             .filter { it.isNotBlank() }
                     }
                     val note = if (learned.isNotEmpty())
                         "🧠 Remembered: " + learned.joinToString("; ") else ""
-                    lines = baseLines + ChatLine(replyText, true, note = note)
+                    lines = baseLines + ChatLine(replyText, true, note = note,
+                        actions = replyActions.ifEmpty {
+                            listOfNotNull(localEdibleAction(
+                                msg, settings.edibleTimerMinutes)) })
+                }
+                // 2.0 fallback: ask the backend to propose actions for the
+                // user message when chat/stream returned none.
+                if (replyActions.isEmpty() && token != null) {
+                    val replyLineId = lines.lastOrNull()?.id
+                    val currentToken = token
+                    scope.launch {
+                        try {
+                            val proposed = parseProposedActions(api(
+                                "/v1/actions/propose", JSONObject()
+                                    .put("message", msg).put("text", msg)
+                                    .put("conversationId", conversationId ?: ""),
+                                currentToken))
+                            if (proposed.isNotEmpty() && replyLineId != null) {
+                                lines = lines.map { line ->
+                                    if (line.id == replyLineId) line.copy(
+                                        actions = V2Logic.dedupeActions(
+                                            proposed + line.actions))
+                                    else line
+                                }
+                            }
+                        } catch (_: Exception) { /* chips are optional */ }
+                    }
                 }
                 if (speakReplies) speakText(replyText)
+                else if (continuousVoice && settings.handsFree) {
+                    // No TTS to wait for: listen again right away.
+                    voiceHandler.postDelayed({ startListening() }, 500)
+                }
             } catch (e: CancellationException) {
                 // Stopped by user: keep whatever partial is already shown.
                 if (placeholderAdded && lines.lastOrNull()?.text.isNullOrBlank()) {
@@ -907,6 +1149,20 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         // busy clears when the send coroutine unwinds (partial kept), so a
         // new send can't be clobbered by the stopped one.
         voiceStatus = "Stopped."
+    }
+    // Hands-free wiring (assigned here because sendChatMessage is now known).
+    autoSendVoiceState.value = { spoken ->
+        if (busy) {
+            draft = spoken
+            voiceStatus = "Heard you — tap Send when this reply lands."
+        } else sendChatMessage(spoken)
+    }
+    onTtsDoneState.value = {
+        if (V2Logic.shouldAutoListen(settings.handsFree,
+                settings.autoListenAfterTts, continuousVoice, busy, speaking)) {
+            voiceStatus = "Your turn — listening… 🎙"
+            voiceHandler.postDelayed({ startListening() }, 350)
+        }
     }
     fun regenerateLast() {
         if (busy) return
@@ -964,16 +1220,249 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 try {
                     val strainsArr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
                     strains = (0 until strainsArr.length()).map { i ->
-                        val o = strainsArr.getJSONObject(i)
-                        StrainLog(o.optString("id"), o.optString("strain"),
-                            o.optString("effects"), o.optInt("rating", 0), o.optString("notes"))
+                        parseStrainLog(strainsArr.getJSONObject(i))
                     }
                     if (seshStrain.isBlank() && strains.isNotEmpty()) seshStrain = strains[0].strain
                 } catch (_: Exception) { /* journal prefill is optional */ }
             } catch (e: Exception) { error = e.message ?: "Couldn't load your sesh" }
         }
     }
-    LaunchedEffect(token) { if (token != null) refreshSesh() }
+
+    // --- 2.0.0: actions, offline queue, quick log, onset calibration -----
+    fun setActionState(lineId: String, actionId: String, state: String) {
+        actionStates = actionStates + ("$lineId:$actionId" to state)
+    }
+    fun executeAction(lineId: String, action: ProposedAction) {
+        setActionState(lineId, action.id, "busy")
+        scope.launch {
+            try {
+                if (action.type == "edible_timer") {
+                    val minutes = try {
+                        JSONObject(action.payloadJson).optInt(
+                            "minutes", settings.edibleTimerMinutes)
+                    } catch (_: Exception) { settings.edibleTimerMinutes }
+                    showEdibleNotification(context, minutes)
+                    voiceStatus = "🍬 Edible wait timer set for ${minutes}m. " +
+                        "I'll nudge you when it's up."
+                    setActionState(lineId, action.id, "done")
+                    return@launch
+                }
+                val payload = try { JSONObject(action.payloadJson) }
+                    catch (_: Exception) { JSONObject() }
+                val result = api("/v1/actions/execute", JSONObject()
+                    .put("actionId", action.id).put("id", action.id)
+                    .put("type", action.type).put("payload", payload)
+                    .put("requiresConfirmation", action.requiresConfirmation),
+                    token)
+                setActionState(lineId, action.id, "done")
+                voiceStatus = result.optString("message", "")
+                    .ifBlank { "✓ ${action.label} — done." }
+                if (V2Logic.isEdibleAction(action)) {
+                    showEdibleNotification(context, settings.edibleTimerMinutes,
+                        action.label)
+                }
+                refreshSesh()
+            } catch (e: Exception) {
+                // Dose actions queue offline instead of being lost.
+                if (V2Logic.isDoseAction(action)) {
+                    val payload = try { JSONObject(action.payloadJson) }
+                        catch (_: Exception) { JSONObject() }
+                    if (!payload.has("method")) {
+                        payload.put("method", settings.defaultMethod)
+                    }
+                    if (!payload.has("amountLabel") && !payload.has("amount_label")) {
+                        payload.put("amountLabel", action.label)
+                    }
+                    queuedCount = OfflineStore.enqueueDose(context, payload, token)
+                    setActionState(lineId, action.id, "done")
+                    voiceStatus = V2Logic.queuedLabel(queuedCount)
+                } else {
+                    setActionState(lineId, action.id,
+                        "error:" + (e.message ?: "Couldn't do that. Try again."))
+                }
+            }
+        }
+    }
+    fun syncQueuedDoses() {
+        val current = token ?: return
+        if (queueSyncing) return
+        val queueScope = OfflineStore.queueScope(context)
+        if (queueScope.isNotBlank() &&
+            queueScope != OfflineStore.accountScope(current)) {
+            // Queued under a different account: never sync into this one.
+            queuedCount = OfflineStore.queuedDoses(context).size
+            return
+        }
+        val queued = OfflineStore.queuedDoses(context)
+        queuedCount = queued.size
+        if (queued.isEmpty()) return
+        queueSyncing = true
+        scope.launch {
+            var synced = 0
+            for (item in queued) {
+                try {
+                    api("/v1/doses", JSONObject(item.bodyJson), current)
+                    OfflineStore.removeQueued(context, item.localId)
+                    synced++
+                } catch (_: Exception) {
+                    break // still offline / server down: keep the rest queued
+                }
+            }
+            queuedCount = OfflineStore.queuedDoses(context).size
+            queueSyncing = false
+            if (synced > 0) {
+                voiceStatus = "✓ Synced $synced queued dose" +
+                    (if (synced == 1) "." else "s.")
+                refreshSesh()
+            }
+        }
+    }
+    fun quickLogDose() {
+        val body = JSONObject().put("method", settings.defaultMethod)
+            .put("amountLabel", "Quick log").put("strainName", seshStrain.trim())
+        activeSesh?.let { body.put("sessionId", it.id) }
+        scope.launch {
+            try {
+                api("/v1/doses", body, token)
+                voiceStatus = "Dose logged 🌿"
+                if (settings.defaultMethod == "edible") {
+                    showEdibleNotification(context, settings.edibleTimerMinutes)
+                }
+                refreshSesh()
+            } catch (_: Exception) {
+                queuedCount = OfflineStore.enqueueDose(context, body, token)
+                voiceStatus = V2Logic.queuedLabel(queuedCount)
+            }
+        }
+    }
+    fun recordOnset(dose: DoseLog, event: String) {
+        val nowMs = System.currentTimeMillis()
+        val mins = V2Logic.onsetObservationMinutes(dose.loggedAtMs, nowMs)
+        // Local personalization first (works offline).
+        if (mins != null) {
+            val sigma = SeshBudLogic.onsetWindows[dose.method]?.second ?: 50
+            when (event) {
+                "peaking" -> {
+                    OnsetCalibration.record(context, dose.method, mins)
+                    OnsetCalibration.record(context, dose.method, mins)
+                }
+                else -> OnsetCalibration.record(
+                    context, dose.method, mins + sigma / 2)
+            }
+            peakOverrides = OnsetCalibration.peakOverrides(context)
+        }
+        if (dose.id.isBlank()) {
+            voiceStatus = "Noted on this device — curve updated locally."
+            return
+        }
+        scope.launch {
+            try {
+                val atIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                    .format(Date(nowMs))
+                api("/v1/doses/${dose.id}/onset", JSONObject()
+                    .put("event", event).put("at", atIso)
+                    .put("minutesSinceDose", mins ?: 0), token, "PATCH")
+                voiceStatus = if (event == "peaking")
+                    "✨ Peak noted — your curve is learning your timing."
+                else "🌿 Feeling-it noted — curve updated."
+            } catch (_: Exception) {
+                voiceStatus = "Noted on this device — curve updated locally."
+            }
+        }
+    }
+    LaunchedEffect(token) {
+        if (token != null) {
+            refreshSesh()
+            syncQueuedDoses()
+            peakOverrides = OnsetCalibration.peakOverrides(context)
+            queuedCount = OfflineStore.queuedDoses(context).size
+        }
+    }
+    // Offline cache: restore last chat for this account, then keep it fresh.
+    LaunchedEffect(token) {
+        val current = token ?: return@LaunchedEffect
+        val scopeKey = OfflineStore.accountScope(current)
+        if (cacheLoadedFor == scopeKey) return@LaunchedEffect
+        cacheLoadedFor = scopeKey
+        if (lines.size <= 1) {
+            OfflineStore.cachedChat(context, current)?.let { cached ->
+                try {
+                    val arr = cached.optJSONArray("lines") ?: JSONArray()
+                    val restored = (0 until arr.length()).mapNotNull { i ->
+                        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                        ChatLine(o.optString("text"), o.optBoolean("fromBud"),
+                            note = o.optString("note"))
+                    }.filter { it.text.isNotBlank() }
+                    if (restored.isNotEmpty()) {
+                        lines = restored
+                        conversationId = cached.optString("conversationId")
+                            .ifBlank { null }
+                        voiceStatus = "📴 Restored your last chat from this device."
+                    }
+                } catch (_: Exception) { /* cache is best-effort */ }
+            }
+        }
+    }
+    LaunchedEffect(lines, conversationId, token, busy) {
+        val current = token ?: return@LaunchedEffect
+        if (lines.isEmpty() || busy) return@LaunchedEffect
+        val arr = JSONArray()
+        lines.takeLast(60).forEach { line ->
+            arr.put(JSONObject().put("text", line.text)
+                .put("fromBud", line.fromBud).put("note", line.note))
+        }
+        OfflineStore.cacheChat(context, current, arr.toString(), conversationId)
+    }
+    // Sync the dose queue when connectivity returns.
+    DisposableEffect(token) {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { syncQueuedDoses() }
+        }
+        try {
+            manager?.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+        } catch (_: Exception) { /* app-start sync still applies */ }
+        onDispose {
+            try { manager?.unregisterNetworkCallback(callback) }
+            catch (_: Exception) {}
+        }
+    }
+    // Persistent sesh notification follows the active sesh (+ discreet mode).
+    LaunchedEffect(activeSesh?.id, settings.discreetMode) {
+        val running = activeSesh
+        if (running != null) {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED) {
+                notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            showSeshNotification(context, running.id, running.method,
+                running.strain, running.startedAtMs)
+        }
+    }
+    // Re-lock after long backgrounding.
+    val relock by AppLockBus.relock
+    LaunchedEffect(relock) {
+        if (relock) {
+            unlocked = false
+            AppLockBus.relock.value = false
+        }
+    }
+    // Widget / notification quick actions.
+    val pendingQuick by QuickActionBus.pending
+    LaunchedEffect(pendingQuick, token, ageConfirmed) {
+        val action = pendingQuick ?: return@LaunchedEffect
+        if (token == null || !ageConfirmed) return@LaunchedEffect
+        QuickActionBus.pending.value = null
+        when (action) {
+            QuickActionBus.LOG_DOSE -> quickLogDose()
+            QuickActionBus.OPEN_SESH -> { clearScreens(); showSesh = true }
+            QuickActionBus.SCAN_LABEL -> showScanner = true
+        }
+    }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
@@ -1009,6 +1498,13 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         val output = java.io.ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)
         return Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+    }
+
+    // 2.0 app lock (biometric/PIN) gates everything on cold start and
+    // after long backgrounding.
+    if (settings.appLockEnabled && !unlocked) {
+        AppLockScreen(Mint) { unlocked = true }
+        return
     }
 
     if (!ageConfirmed) {
@@ -1119,6 +1615,11 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 TextButton(onClick = {
                     confirmSignOut = false
                     clearScreens()
+                    OfflineStore.clearAll(context)
+                    cancelSeshNotification(context)
+                    cancelEdibleNotification(context)
+                    queuedCount = 0
+                    unlocked = false
                     token = null
                     clearToken()
                 }) { Text("Sign out", color = Color(0xFFFF9C9C)) }
@@ -1127,6 +1628,13 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 TextButton(onClick = { confirmSignOut = false }) { Text("Stay") }
             }
         )
+    }
+
+    if (showScanner) {
+        LabelScannerSheet(token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) },
+            Mint,
+            onDismiss = { showScanner = false; refreshSesh(); journalReload++ },
+            onStatus = { voiceStatus = it })
     }
 
     if (showToolkit) {
@@ -1144,6 +1652,20 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         else "good vibes only",
                     latestMood = latestMood,
                     edibleDefaultMinutes = settings.edibleTimerMinutes,
+                    cardTemplate = settings.seshCardTemplate,
+                    hideMgOnCard = settings.hideMgOnCard,
+                    hideStrainOnCard = settings.hideStrainOnCard,
+                    doseMgLabel = dosesToday.lastOrNull { it.mg.isNotBlank() }
+                        ?.let { "${it.mg}mg" } ?: "",
+                    cardTerpenes = stashForDose.firstOrNull {
+                        it.terpenes.isNotBlank() }?.terpenes
+                        ?: strains.firstOrNull { it.terpenes.isNotBlank() }
+                            ?.terpenes ?: "",
+                    onCardPrefs = { template, hideMg, hideStrain ->
+                        onSettingsChanged(settings.copy(
+                            seshCardTemplate = template, hideMgOnCard = hideMg,
+                            hideStrainOnCard = hideStrain))
+                    },
                     onBack = { showToolkit = false },
                     onChatVerdict = { prompt ->
                         showToolkit = false
@@ -1170,21 +1692,74 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
             },
             doseIncrementGrams = settings.doseIncrementGrams,
+            weeklyBudget = settings.weeklyBudget,
             bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } })
         return
     }
+
+    val editingTagsFor = tagEditItem
+    if (editingTagsFor != null) {
+        AlertDialog(
+            onDismissRequest = { tagEditItem = null },
+            title = { Text("Tags") },
+            text = {
+                Column {
+                    Text(editingTagsFor.name, color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(tagEditText, { tagEditText = it },
+                        label = { Text("Tags (comma separated)") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val tags = V2Logic.normalizeTags(tagEditText)
+                    val next = editingTagsFor.copy(tags = tags)
+                    galleryImages = galleryImages.map {
+                        if (it == editingTagsFor) next else it }
+                    tagEditItem = null
+                    scope.launch {
+                        try {
+                            if (next.remoteId != null) {
+                                api("/v1/gallery/${next.remoteId}/meta",
+                                    JSONObject().put("favorite", next.favorite)
+                                        .put("tags", JSONArray(tags)),
+                                    token, "PATCH")
+                            } else {
+                                saveLocalGalleryMeta(context, next.name,
+                                    V2Logic.GalleryMeta(next.favorite, tags))
+                            }
+                            galleryStatus = "Tags saved 🏷"
+                        } catch (e: Exception) {
+                            error = e.message ?: "Tag save failed"
+                        }
+                    }
+                }) { Text("Save tags", color = Mint) }
+            },
+            dismissButton = {
+                TextButton(onClick = { tagEditItem = null }) { Text("Cancel") }
+            }
+        )
+    }
+
 
     if (showGallery) {
         LaunchedEffect(showGallery) {
             val directory = File(context.filesDir, "seshbud_gallery")
             val local = directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg","jpeg","png") }
-                ?.sortedByDescending { it.lastModified() }?.map { GalleryImage(it.name, it) } ?: emptyList()
+                ?.sortedByDescending { it.lastModified() }?.map { file ->
+                    val meta = localGalleryMeta(context, file.name)
+                    GalleryImage(file.name, file, favorite = meta.favorite,
+                        tags = meta.tags)
+                } ?: emptyList()
             galleryImages = local
             try {
                 val remote = api("/v1/gallery", null, token, "GET").optJSONArray("images") ?: JSONArray()
                 val cloud = (0 until remote.length()).map { index ->
                     val item = remote.getJSONObject(index)
-                    GalleryImage("☁ " + item.optString("file_name"), File(context.cacheDir, "cloud_${item.getString("id")}.jpg"), item.getString("id"))
+                    val meta = galleryMetaFromJson(item)
+                    GalleryImage("☁ " + item.optString("file_name"),
+                        File(context.cacheDir, "cloud_${item.getString("id")}.jpg"),
+                        item.getString("id"), favorite = meta.favorite, tags = meta.tags)
                 }
                 val cloudNames = cloud.map { it.name.removePrefix("☁ ") }.toSet()
                 galleryImages = local.filterNot { it.name in cloudNames } + cloud
@@ -1235,10 +1810,17 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             val refresh = api("/v1/gallery", null, token, "GET").optJSONArray("images") ?: JSONArray()
                             val cloud = (0 until refresh.length()).map { idx ->
                                 val item = refresh.getJSONObject(idx)
-                                GalleryImage("☁ " + item.optString("file_name"), File(context.cacheDir, "cloud_${item.getString("id")}.jpg"), item.getString("id"))
+                                val meta = galleryMetaFromJson(item)
+                    GalleryImage("☁ " + item.optString("file_name"),
+                        File(context.cacheDir, "cloud_${item.getString("id")}.jpg"),
+                        item.getString("id"), favorite = meta.favorite, tags = meta.tags)
                             }
                             val cloudNames = cloud.map { it.name.removePrefix("☁ ") }.toSet()
-                            val locals = local.filterNot { it.name in cloudNames }.map { GalleryImage(it.name, it) }
+                            val locals = local.filterNot { it.name in cloudNames }.map { file ->
+                                val meta = localGalleryMeta(context, file.name)
+                                GalleryImage(file.name, file,
+                                    favorite = meta.favorite, tags = meta.tags)
+                            }
                             galleryImages = locals + cloud
                         } catch (e: Exception) { error = e.message ?: "Cloud sync failed" }
                         busy = false
@@ -1246,9 +1828,31 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = OnAccent)) {
                     Text(if (busy) "Syncing…" else "Sync device images to cloud")
                 }
+                OutlinedTextField(galleryQuery, { galleryQuery = it },
+                    Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("🔎 Search name or tag") },
+                    shape = RoundedCornerShape(999.dp))
+                val allTags = galleryImages.flatMap { it.tags }.distinct().sorted()
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (listOf("All", "Favorites") + allTags).forEach { filter ->
+                        FilterChip(selected = galleryFilter == filter,
+                            onClick = { galleryFilter = filter },
+                            label = { Text(
+                                if (filter == "Favorites") "★ Favorites" else filter,
+                                fontSize = 11.sp) })
+                    }
+                }
+                val visibleGallery = galleryImages.filter { item ->
+                    V2Logic.galleryMatches(item.name,
+                        V2Logic.GalleryMeta(item.favorite, item.tags),
+                        galleryFilter, galleryQuery)
+                }
                 if (galleryImages.isEmpty()) Text("Your gallery is empty. Create an image in Image Studio to get started.", color = Muted)
+                else if (visibleGallery.isEmpty()) Text(
+                    "Nothing matches that filter yet.", color = Muted)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(galleryImages) { item ->
+                    items(visibleGallery) { item ->
                         Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 val thumb = item.remoteId?.let { galleryThumbs[it] }
@@ -1304,6 +1908,53 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                         try { setWallpaper(context, itemBitmap); galleryStatus = "Wallpaper set 🖼️" }
                                         catch (e: Exception) { error = e.message ?: "Wallpaper failed" }
                                     }) { Text("Wallpaper", color = Mint, fontSize = 11.sp) }
+                                    TextButton(onClick = {
+                                        // Remix-to-edit: open in Studio prefilled.
+                                        selectedGalleryImage = itemBitmap
+                                        imageEditPrompt = "Remix this image: "
+                                        showGallery = false
+                                        showImageStudio = true
+                                    }) { Text("🎨 Remix", color = Mint, fontSize = 11.sp) }
+                                }
+                            }
+                            Row(Modifier.padding(start = 10.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = {
+                                    val next = item.copy(favorite = !item.favorite)
+                                    galleryImages = galleryImages.map {
+                                        if (it == item) next else it }
+                                    scope.launch {
+                                        try {
+                                            if (item.remoteId != null) {
+                                                api("/v1/gallery/${item.remoteId}/meta",
+                                                    JSONObject()
+                                                        .put("favorite", next.favorite)
+                                                        .put("tags", JSONArray(next.tags)),
+                                                    token, "PATCH")
+                                            } else {
+                                                saveLocalGalleryMeta(context, item.name,
+                                                    V2Logic.GalleryMeta(
+                                                        next.favorite, next.tags))
+                                            }
+                                        } catch (e: Exception) {
+                                            error = e.message ?: "Favorite failed"
+                                        }
+                                    }
+                                }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                    Text(if (item.favorite) "★ Favorite" else "☆ Favorite",
+                                        color = if (item.favorite) ConceptGold else Muted,
+                                        fontSize = 11.sp)
+                                }
+                                if (item.tags.isNotEmpty()) {
+                                    Text(item.tags.joinToString(" ") { "#$it" },
+                                        color = Mint, fontSize = 11.sp,
+                                        modifier = Modifier.weight(1f))
+                                } else Spacer(Modifier.weight(1f))
+                                TextButton(onClick = {
+                                    tagEditItem = item
+                                    tagEditText = item.tags.joinToString(", ")
+                                }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                    Text("🏷 Tags", color = Mint, fontSize = 11.sp)
                                 }
                             }
                         }
@@ -1474,6 +2125,9 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     try {
                         api("/v1/me", JSONObject().put("password", deletePassword),
                             token, "DELETE")
+                        OfflineStore.clearAll(context)
+                        cancelSeshNotification(context)
+                        cancelEdibleNotification(context)
                         clearToken(); token = null; clearScreens()
                     } catch (e: Exception) {
                         error = e.message ?: "Account deletion failed"
@@ -1576,13 +2230,27 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
 
     if (showJournal) {
-        LaunchedEffect(token) {
+        LaunchedEffect(token, journalReload) {
             try {
-                val arr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
-                strains = (0 until arr.length()).map { val s = arr.getJSONObject(it)
-                    StrainLog(s.optString("id"), s.optString("strain"), s.optString("effects"),
-                        s.optInt("rating", 0), s.optString("notes")) }
-            } catch (e: Exception) { error = e.message ?: "Couldn't load journal" }
+                val result = api("/v1/strains", null, token, "GET")
+                OfflineStore.cacheJson(context, "journal_" + OfflineStore.accountScope(token), result.toString())
+                val arr = result.optJSONArray("strains") ?: JSONArray()
+                strains = (0 until arr.length()).map {
+                    parseStrainLog(arr.getJSONObject(it)) }
+            } catch (e: Exception) {
+                val cached = OfflineStore.cachedJson(context, "journal_" + OfflineStore.accountScope(token))
+                if (cached != null) {
+                    try {
+                        val arr = JSONObject(cached).optJSONArray("strains")
+                            ?: JSONArray()
+                        strains = (0 until arr.length()).map {
+                            parseStrainLog(arr.getJSONObject(it)) }
+                        voiceStatus = "📴 Offline — showing your cached journal."
+                    } catch (_: Exception) {
+                        error = e.message ?: "Couldn't load journal"
+                    }
+                } else error = e.message ?: "Couldn't load journal"
+            }
         }
         Scaffold(containerColor = Color.Transparent, bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } }, topBar = {
             TopAppBar(title = { Text("Strain Journal", color = ConceptText) },
@@ -1595,6 +2263,9 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
                 Text("Log what you tried — SeshBud uses your journal when recommending strains.",
                     color = Muted, fontSize = 12.sp)
+                OutlinedButton(onClick = { showScanner = true }) {
+                    Text("📷 Scan a product label", color = Mint)
+                }
                 OutlinedTextField(strainName, { strainName = it }, Modifier.fillMaxWidth(),
                     label = { Text("Strain name") }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1612,6 +2283,30 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     label = { Text("Effects (e.g. sleepy, giggly, pain relief)") })
                 OutlinedTextField(strainNotes, { strainNotes = it }, Modifier.fillMaxWidth(),
                     label = { Text("Notes") })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(strainThc,
+                        { strainThc = it.filter { c -> c.isDigit() || c == '.' } },
+                        Modifier.weight(1f), label = { Text("THC %") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number))
+                    OutlinedTextField(strainCbd,
+                        { strainCbd = it.filter { c -> c.isDigit() || c == '.' } },
+                        Modifier.weight(1f), label = { Text("CBD %") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number))
+                    OutlinedTextField(strainPrice,
+                        { strainPrice = it.filter { c -> c.isDigit() || c == '.' } },
+                        Modifier.weight(1f), label = { Text("$/gram") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number))
+                }
+                OutlinedTextField(strainTerpenes, { strainTerpenes = it },
+                    Modifier.fillMaxWidth(),
+                    label = { Text("Terpenes (myrcene, limonene…)") },
+                    singleLine = true)
                 Button(enabled = strainName.isNotBlank() && !busy, onClick = {
                     busy = true
                     scope.launch {
@@ -1619,16 +2314,28 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             val strainBody = JSONObject().put("strain", strainName.trim())
                                 .put("effects", strainEffects.trim()).put("rating", strainRating)
                                 .put("notes", strainNotes.trim())
+                            strainThc.toDoubleOrNull()?.let {
+                                strainBody.put("thcPercent", it) }
+                            strainCbd.toDoubleOrNull()?.let {
+                                strainBody.put("cbdPercent", it) }
+                            if (strainTerpenes.isNotBlank()) {
+                                strainBody.put("terpenes", strainTerpenes.trim())
+                            }
+                            strainPrice.toDoubleOrNull()?.let {
+                                strainBody.put("pricePerGram", it) }
                             val editStrainId = editingStrainId
                             if (editStrainId != null) {
                                 api("/v1/strains/$editStrainId", strainBody, token, "PATCH")
                                 editingStrainId = null
                             } else api("/v1/strains", strainBody, token)
                             strainName = ""; strainEffects = ""; strainNotes = ""; strainRating = 5
-                            val arr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
-                            strains = (0 until arr.length()).map { val s = arr.getJSONObject(it)
-                                StrainLog(s.optString("id"), s.optString("strain"), s.optString("effects"),
-                                    s.optInt("rating", 0), s.optString("notes")) }
+                            strainThc = ""; strainCbd = ""; strainTerpenes = ""
+                            strainPrice = ""
+                            val result = api("/v1/strains", null, token, "GET")
+                            OfflineStore.cacheJson(context, "journal_" + OfflineStore.accountScope(token), result.toString())
+                            val arr = result.optJSONArray("strains") ?: JSONArray()
+                            strains = (0 until arr.length()).map {
+                                parseStrainLog(arr.getJSONObject(it)) }
                         } catch (e: Exception) { error = e.message ?: "Save failed" }
                         busy = false
                     }
@@ -1639,6 +2346,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     TextButton(onClick = {
                         editingStrainId = null; strainName = ""; strainEffects = ""
                         strainNotes = ""; strainRating = 5
+                        strainThc = ""; strainCbd = ""; strainTerpenes = ""
+                        strainPrice = ""
                     }) { Text("Cancel edit", color = Muted) }
                 }
                 if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
@@ -1652,12 +2361,19 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                     Text(log.strain, color = ConceptText, fontWeight = FontWeight.Bold)
                                     Text("★".repeat(log.rating) + "☆".repeat(5 - log.rating), color = Mint, fontSize = 13.sp)
                                     if (log.effects.isNotBlank()) Text(log.effects, color = Muted, fontSize = 12.sp)
+                                    val chem = chemLabel(log.thcPercent, log.cbdPercent,
+                                        log.terpenes, log.pricePerGram)
+                                    if (chem.isNotBlank()) Text(chem, color = Mint, fontSize = 11.sp)
                                     if (log.notes.isNotBlank()) Text(log.notes, color = Muted, fontSize = 12.sp)
                                 }
                                 TextButton(onClick = {
                                     editingStrainId = log.id; strainName = log.strain
                                     strainEffects = log.effects; strainNotes = log.notes
                                     strainRating = log.rating.coerceIn(1, 5)
+                                    strainThc = log.thcPercent?.let { trimNum(it) } ?: ""
+                                    strainCbd = log.cbdPercent?.let { trimNum(it) } ?: ""
+                                    strainTerpenes = log.terpenes
+                                    strainPrice = log.pricePerGram?.let { trimNum(it) } ?: ""
                                 }) { Text("Edit", color = Mint) }
                                 TextButton(onClick = {
                                     scope.launch {
@@ -1715,7 +2431,36 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             color = Muted, fontSize = 11.sp)
                     }
                 }
-                OnsetCurveCard(dosesToday.map { it.method to it.loggedAtMs }, Mint)
+                if (queuedCount > 0) {
+                    Surface(color = Panel, border = BorderStroke(1.dp,
+                        ConceptGold.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(V2Logic.queuedLabel(queuedCount),
+                                color = ConceptText, fontSize = 13.sp,
+                                modifier = Modifier.weight(1f))
+                            TextButton(onClick = { syncQueuedDoses() },
+                                enabled = !queueSyncing) {
+                                Text(if (queueSyncing) "Syncing…" else "Sync now",
+                                    color = Mint, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+                EdibleGuardrailCard(
+                    dosesToday.filter { it.method == "edible" }
+                        .maxOfOrNull { it.loggedAtMs },
+                    settings.edibleTimerMinutes, Mint,
+                    onStartTimer = { minutes ->
+                        showEdibleNotification(context, minutes)
+                        voiceStatus = "🍬 Edible wait notification set."
+                    })
+                OnsetCurveCard(dosesToday.map { it.method to it.loggedAtMs }, Mint,
+                    peakOverrides)
+                SweetSpotCard(token,
+                    { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) }, Mint)
                 ToleranceCard(token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) },
                     sessionsThisWeek, Mint)
                 TbreakCard(token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) }, Mint,
@@ -1753,6 +2498,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                     try {
                                         api("/v1/sesh/${running.id}/end", JSONObject(), token)
                                         activeSesh = null
+                                        cancelSeshNotification(context)
                                         voiceStatus = "Sesh ended. Hydrate 💧"
                                         refreshSesh()
                                     } catch (e: Exception) { error = e.message ?: "Couldn't end sesh" }
@@ -1833,8 +2579,27 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             }
                             doseAmount = ""; doseMg = ""
                             voiceStatus = "Dose logged 🌿"
+                            if (seshMethod == "edible") {
+                                showEdibleNotification(
+                                    context, settings.edibleTimerMinutes)
+                                voiceStatus = "🍬 Edible logged — wait " +
+                                    "${settings.edibleTimerMinutes}m before more. " +
+                                    "Timer notification is on."
+                            }
                             refreshSesh()
-                        } catch (e: Exception) { error = e.message ?: "Couldn't log dose" }
+                        } catch (e: Exception) {
+                            // Offline/failure: queue the dose, don't lose it.
+                            val queuedBody = JSONObject()
+                                .put("method", seshMethod)
+                                .put("amountLabel", doseAmount.trim())
+                                .put("strainName", seshStrain.trim())
+                            doseMg.toDoubleOrNull()?.let { queuedBody.put("mg", it) }
+                            activeSesh?.let { queuedBody.put("sessionId", it.id) }
+                            queuedCount = OfflineStore.enqueueDose(
+                                context, queuedBody, token)
+                            voiceStatus = V2Logic.queuedLabel(queuedCount)
+                            doseAmount = ""; doseMg = ""
+                        }
                         busy = false
                     }
                 }, colors = ButtonDefaults.buttonColors(containerColor = Panel, contentColor = Mint)) {
@@ -1844,6 +2609,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     Text("Today's doses", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     dosesToday.forEach { dose ->
                         Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column {
                             Row(Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Text("${dose.time} · ${dose.method}" +
@@ -1860,6 +2626,22 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                         } catch (e: Exception) { error = e.message ?: "Delete failed" }
                                     }
                                 }) { Text("Delete", color = Color(0xFFFF9C9C), fontSize = 11.sp) }
+                            }
+                            Row(Modifier.padding(start = 12.dp, bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(
+                                    onClick = { recordOnset(dose, "feeling_it") },
+                                    contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                    Text("🌿 Feeling it now", color = Mint,
+                                        fontSize = 11.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { recordOnset(dose, "peaking") },
+                                    contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                    Text("✨ Peaking", color = ConceptGold,
+                                        fontSize = 11.sp)
+                                }
+                            }
                             }
                         }
                     }
@@ -1907,17 +2689,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
 
     fun toggleVoice() {
-        if (continuousVoice || listening) {
-            continuousVoice = false
-            listening = false
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
-            speechRecognizer = null
-            voiceStatus = "Voice capture stopped."
+        if (continuousVoice || listening || speaking) {
+            stopVoiceSession("Voice stopped.")
         } else {
             continuousVoice = settings.handsFree
+            lastVoiceSent = ""
+            partialTranscript = ""
             voiceStatus = if (settings.handsFree)
-                "Hands-free listening… tap the orb again to stop."
+                "Hands-free on — talk, pause to send. Tap orb to stop."
             else "Listening…"
             startListening()
         }
@@ -1932,6 +2711,27 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     Scaffold(containerColor = Color.Transparent, bottomBar = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
         MainNavBar()
+        if (continuousVoice || listening || speaking) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(when {
+                    speaking -> "🔊 Speaking…"
+                    listening -> "🎙 Listening… pause to send"
+                    else -> "🎙 Hands-free on"
+                }, color = Mint, fontSize = 12.sp)
+                Spacer(Modifier.width(10.dp))
+                Surface(color = GlassPanel, shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFF9C9C).copy(alpha = 0.7f)),
+                    modifier = Modifier.clickable {
+                        stopVoiceSession("Voice stopped.")
+                    }) {
+                    Text("⏹ Stop voice", color = Color(0xFFFF9C9C),
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+                }
+            }
+        }
         // Suggestion chips on a fresh chat; Stop Generating while streaming.
         if (busy) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
@@ -2070,6 +2870,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             Spacer(Modifier.height(6.dp))
             val freshChat = lines.size <= 2
             val orbStatus = when {
+                listening && continuousVoice ->
+                    "hands-free listening… pause to send, tap orb to stop"
                 listening -> "listening… tap the orb to stop"
                 speaking -> "speaking…"
                 busy -> "thinking…"
@@ -2202,6 +3004,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         "Make today's ${SeshBudLogic.vibeAt(vibeIdx).name} vibe art.") {
                         goTab("Toolkit")
                     }
+                    HomeCard("📷", "Scan label",
+                        "Snap a dispensary label — strain, THC, terpenes auto-fill.") {
+                        showScanner = true
+                    }
+                    HomeCard("🎯", "Sweet Spot",
+                        "Your best method, dose and strain from your own logs.") {
+                        goTab("Sesh")
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -2225,6 +3035,18 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                 Text("Dismiss", color = Muted, fontSize = 11.sp)
                             }
                         }
+                    }
+                }
+            }
+            if (queuedCount > 0) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(V2Logic.queuedLabel(queuedCount), color = ConceptGold,
+                        fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { syncQueuedDoses() },
+                        enabled = !queueSyncing,
+                        contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(if (queueSyncing) "Syncing…" else "Sync now",
+                            color = Mint, fontSize = 11.sp)
                     }
                 }
             }
@@ -2309,6 +3131,21 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             if (line.note.isNotBlank()) {
                                 Text(line.note, color = Mint, fontSize = 11.sp,
                                     modifier = Modifier.padding(start = 6.dp, top = 3.dp))
+                            }
+                            if (line.fromBud && line.actions.isNotEmpty()) {
+                                ActionChips(
+                                    actions = line.actions,
+                                    accent = Mint,
+                                    states = line.actions.associate { action ->
+                                        action.id to
+                                            (actionStates["${line.id}:${action.id}"] ?: "")
+                                    },
+                                    onConfirm = { action ->
+                                        executeAction(line.id, action)
+                                    },
+                                    onDismiss = { action ->
+                                        setActionState(line.id, action.id, "dismissed")
+                                    })
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(line.time, color = Muted, fontSize = 10.sp,

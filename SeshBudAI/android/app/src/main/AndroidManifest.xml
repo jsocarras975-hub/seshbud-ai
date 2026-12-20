@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
@@ -10,14 +12,53 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
     </queries>
     <application android:allowBackup="false" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="SeshBud AI" android:theme="@style/Theme.SeshBud" android:usesCleartextTraffic="false">
-        <activity android:name="com.seshbud.ai.MainActivity" android:exported="true">
+        <activity android:name="com.seshbud.ai.MainActivity" android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- 2.0 Discreet Mode: neutral launcher entry, enabled at runtime
+             (and MainActivity disabled) when the user turns it on. -->
+        <activity-alias android:name="com.seshbud.ai.DiscreetAlias"
+            android:targetActivity="com.seshbud.ai.MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_discreet"
+            android:label="Daily Notes">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- Persistent sesh notification actions (Log dose / End sesh). -->
+        <receiver android:name="com.seshbud.ai.SeshActionReceiver"
+            android:exported="false" />
+        <!-- Hydration / wind-down / check-in / edible-done reminders. -->
+        <receiver android:name="com.seshbud.ai.ReminderReceiver"
+            android:exported="false" />
+        <receiver android:name="com.seshbud.ai.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <!-- Quick-Log home-screen widget. -->
+        <receiver android:name="com.seshbud.ai.QuickLogWidgetProvider"
+            android:exported="true"
+            android:label="SeshBud Quick Log">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_log_info" />
+        </receiver>
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="com.seshbud.ai.fileprovider"
             android:exported="false" android:grantUriPermissions="true">

@@ -70,7 +70,17 @@ internal data class SeshSettings(
     val checkinPromptHour: Int = 20,
     val hydrationReminders: Boolean = false,
     val windDownReminders: Boolean = false,
-    val discreetMode: Boolean = false
+    val discreetMode: Boolean = false,
+    // 2.0.0
+    val voiceSilenceSeconds: Int = 2,
+    val autoListenAfterTts: Boolean = true,
+    val appLockEnabled: Boolean = false,
+    val checkinReminders: Boolean = false,
+    val windDownHour: Int = 22,
+    val weeklyBudget: Double = 0.0,
+    val seshCardTemplate: String = "Poster",
+    val hideMgOnCard: Boolean = false,
+    val hideStrainOnCard: Boolean = false
 )
 
 internal val settingsState = mutableStateOf(SeshSettings())
@@ -108,6 +118,15 @@ internal fun SeshSettings.toJson(): JSONObject = JSONObject()
     .put("hydrationReminders", hydrationReminders)
     .put("windDownReminders", windDownReminders)
     .put("discreetMode", discreetMode)
+    .put("voiceSilenceSeconds", voiceSilenceSeconds)
+    .put("autoListenAfterTts", autoListenAfterTts)
+    .put("appLockEnabled", appLockEnabled)
+    .put("checkinReminders", checkinReminders)
+    .put("windDownHour", windDownHour)
+    .put("weeklyBudget", weeklyBudget)
+    .put("seshCardTemplate", seshCardTemplate)
+    .put("hideMgOnCard", hideMgOnCard)
+    .put("hideStrainOnCard", hideStrainOnCard)
 
 /** Tolerant parse: accepts camelCase or snake_case, missing = defaults. */
 internal fun settingsFromJson(obj: JSONObject?, base: SeshSettings = SeshSettings()): SeshSettings {
@@ -163,7 +182,23 @@ internal fun settingsFromJson(obj: JSONObject?, base: SeshSettings = SeshSetting
             base.hydrationReminders),
         windDownReminders = bool("windDownReminders", "wind_down_reminders",
             base.windDownReminders),
-        discreetMode = bool("discreetMode", "discreet_mode", base.discreetMode)
+        discreetMode = bool("discreetMode", "discreet_mode", base.discreetMode),
+        voiceSilenceSeconds = int("voiceSilenceSeconds", "voice_silence_seconds",
+            base.voiceSilenceSeconds).coerceIn(1, 10),
+        autoListenAfterTts = bool("autoListenAfterTts", "auto_listen_after_tts",
+            base.autoListenAfterTts),
+        appLockEnabled = bool("appLockEnabled", "app_lock_enabled", base.appLockEnabled),
+        checkinReminders = bool("checkinReminders", "checkin_reminders",
+            base.checkinReminders),
+        windDownHour = int("windDownHour", "wind_down_hour", base.windDownHour)
+            .coerceIn(0, 23),
+        weeklyBudget = dbl("weeklyBudget", "weekly_budget", base.weeklyBudget)
+            .coerceIn(0.0, 10000.0),
+        seshCardTemplate = V2Logic.normalizeCardTemplate(
+            str("seshCardTemplate", "sesh_card_template", base.seshCardTemplate)),
+        hideMgOnCard = bool("hideMgOnCard", "hide_mg_on_card", base.hideMgOnCard),
+        hideStrainOnCard = bool("hideStrainOnCard", "hide_strain_on_card",
+            base.hideStrainOnCard)
     )
 }
 
@@ -180,6 +215,7 @@ internal fun saveLocalSettings(context: Context, settings: SeshSettings) {
             .putString("smoke_mode", when (settings.smokeMode) {
                 "subtle" -> "Subtle"; "off" -> "Off"; else -> "Full"
             })
+            .putBoolean("discreet_mode", settings.discreetMode)
             .apply()
     } catch (_: Exception) { /* local persistence is best-effort */ }
 }
@@ -480,6 +516,10 @@ internal fun SettingsScreen(
     var deletePassword by remember { mutableStateOf("") }
     var showPrivacy by remember { mutableStateOf(false) }
     var voiceMenuOpen by remember { mutableStateOf(false) }
+    val settingsContext = LocalContext.current
+    var pinDraft by remember { mutableStateOf("") }
+    var pinStatus by remember { mutableStateOf("") }
+    var hasPin by remember { mutableStateOf(AppLockStore.hasPin(settingsContext)) }
     Scaffold(containerColor = Color.Transparent,
         bottomBar = { Column(Modifier.navigationBarsPadding()) { bottomBar() } },
         topBar = {
@@ -549,7 +589,7 @@ internal fun SettingsScreen(
             }
 
             SettingsSection("Voice & Audio", "🔊",
-                "voice spoken replies tts speed pitch hands free clean markdown test",
+                "voice spoken replies tts speed pitch hands free silence auto listen clean markdown test",
                 query, accent, scale) {
                 SwitchRow("Spoken replies", "SeshBud reads replies out loud.",
                     speakReplies, scale) { onSpeakReplies(it) }
@@ -595,10 +635,20 @@ internal fun SettingsScreen(
                     Text("▶ Test voice", color = accent)
                 }
                 SwitchRow("Hands-free",
-                    "Voice capture keeps listening between phrases instead of " +
-                        "stopping after one. Tap the orb to start/stop.",
+                    "Talk, pause, and SeshBud sends + replies by voice, then " +
+                        "listens again. Tap the orb (or Stop) to end.",
                     settings.handsFree, scale) {
                     onSettings(settings.copy(handsFree = it)) }
+                ChipRow("Auto-send after silence",
+                    listOf(1, 2, 3, 5).map { it.toString() to "${it}s" },
+                    settings.voiceSilenceSeconds.toString(), scale) {
+                    onSettings(settings.copy(
+                        voiceSilenceSeconds = it.toIntOrNull() ?: 2)) }
+                SwitchRow("Listen again after reply",
+                    "In hands-free mode, re-open the mic when SeshBud " +
+                        "finishes speaking.",
+                    settings.autoListenAfterTts, scale) {
+                    onSettings(settings.copy(autoListenAfterTts = it)) }
             }
 
             SettingsSection("Appearance & Motion", "🎨",
@@ -648,7 +698,7 @@ internal fun SettingsScreen(
 
             SettingsSection("Sesh, Stash & Alerts", "🌿",
                 "default method dose increment auto deduct edible timer checkin " +
-                    "hydration wind down reminders alerts",
+                    "hydration wind down reminders alerts budget sesh card template privacy",
                 query, accent, scale) {
                 ChipRow("Default method",
                     listOf("flower", "vape", "edible", "dab", "other")
@@ -677,13 +727,39 @@ internal fun SettingsScreen(
                     settings.checkinPromptHour.toFloat(), 0f..23f, scale, steps = 22) {
                     onSettings(settings.copy(checkinPromptHour = it.toInt())) }
                 SwitchRow("Hydration reminders",
-                    "Preference saved; reminder scheduling lands in 2.0.",
+                    "A nudge every couple of hours to drink water.",
                     settings.hydrationReminders, scale) {
                     onSettings(settings.copy(hydrationReminders = it)) }
                 SwitchRow("Wind-down reminders",
-                    "Preference saved; reminder scheduling lands in 2.0.",
+                    "Nightly nudge to dim the lights and breathe.",
                     settings.windDownReminders, scale) {
                     onSettings(settings.copy(windDownReminders = it)) }
+                SliderRow("Wind-down hour",
+                    "%02d:00".format(settings.windDownHour),
+                    settings.windDownHour.toFloat(), 0f..23f, scale, steps = 22) {
+                    onSettings(settings.copy(windDownHour = it.toInt())) }
+                SwitchRow("Check-in reminders",
+                    "Daily nudge at your check-in prompt hour.",
+                    settings.checkinReminders, scale) {
+                    onSettings(settings.copy(checkinReminders = it)) }
+                SliderRow("Weekly budget",
+                    if (settings.weeklyBudget <= 0.0) "Off"
+                    else V2Logic.formatMoney(settings.weeklyBudget),
+                    settings.weeklyBudget.toFloat(), 0f..300f, scale, steps = 59) {
+                    onSettings(settings.copy(
+                        weeklyBudget = (it / 5).toInt() * 5.0)) }
+                Text("Sesh card", color = ConceptMuted,
+                    fontSize = (12f * scale).sp, fontWeight = FontWeight.Bold)
+                ChipRow("Template",
+                    V2Logic.seshCardTemplates.map { it to it },
+                    settings.seshCardTemplate, scale) {
+                    onSettings(settings.copy(seshCardTemplate = it)) }
+                SwitchRow("Hide mg on sesh card", "Privacy for shared cards.",
+                    settings.hideMgOnCard, scale) {
+                    onSettings(settings.copy(hideMgOnCard = it)) }
+                SwitchRow("Hide strain on sesh card", "Privacy for shared cards.",
+                    settings.hideStrainOnCard, scale) {
+                    onSettings(settings.copy(hideStrainOnCard = it)) }
             }
 
             SettingsSection("Privacy, Security & Data", "🔒",
@@ -719,10 +795,56 @@ internal fun SettingsScreen(
                     Text("Update password (signs out other sessions)")
                 }
                 HorizontalDivider(color = GlassBorder)
-                SwitchRow("Biometric lock", "Coming in 2.0", false, scale,
-                    enabled = false) {}
-                SwitchRow("Discreet mode", "Coming in 2.0", settings.discreetMode,
-                    scale, enabled = false) {}
+                SwitchRow("App lock (biometric / PIN)",
+                    if (biometricAvailable(settingsContext))
+                        "Fingerprint/face or device credential, PIN fallback."
+                    else "PIN unlock (no biometrics on this device).",
+                    settings.appLockEnabled, scale) { enabled ->
+                    if (enabled && !hasPin && !biometricAvailable(settingsContext)) {
+                        pinStatus = "Set a PIN below first, then turn the lock on."
+                    } else {
+                        onSettings(settings.copy(appLockEnabled = enabled))
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(pinDraft,
+                        { pinDraft = it.filter { c -> c.isDigit() }.take(8) },
+                        Modifier.weight(1f), singleLine = true,
+                        label = { Text(if (hasPin) "Change PIN (4–8 digits)"
+                            else "Set PIN (4–8 digits)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword))
+                    Button(enabled = V2Logic.isValidPin(pinDraft), onClick = {
+                        if (AppLockStore.setPin(settingsContext, pinDraft)) {
+                            hasPin = true; pinDraft = ""
+                            pinStatus = "PIN saved (stored hashed, on this device only)."
+                        } else pinStatus = "PIN must be 4–8 digits."
+                    }, colors = ButtonDefaults.buttonColors(
+                        containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        Text("Save PIN")
+                    }
+                }
+                if (hasPin) {
+                    OutlinedButton(onClick = {
+                        AppLockStore.clearPin(settingsContext)
+                        hasPin = false
+                        if (!biometricAvailable(settingsContext)) {
+                            onSettings(settings.copy(appLockEnabled = false))
+                        }
+                        pinStatus = "PIN removed."
+                    }) { Text("Remove PIN", color = Color(0xFFFF9C9C)) }
+                }
+                if (pinStatus.isNotBlank()) Text(pinStatus, color = accent,
+                    fontSize = (11f * scale).sp)
+                SwitchRow("Discreet mode",
+                    "Neutral \"Daily Notes\" icon + generic notifications. " +
+                        "Launcher icon swaps shortly after toggling.",
+                    settings.discreetMode, scale) { enabled ->
+                    DiscreetMode.apply(settingsContext, enabled)
+                    onSettings(settings.copy(discreetMode = enabled))
+                }
                 OutlinedButton(onClick = onDiagnostics, enabled = !busy) {
                     Text("🩺 Diagnostics (/ready)", color = accent)
                 }
