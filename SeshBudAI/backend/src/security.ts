@@ -4,16 +4,21 @@
 // the global per-IP limiter. In-memory, so limits are per instance: move to
 // Redis (or the database) before running more than one API instance.
 export function createRateLimiter() {
-  const rateBuckets = new Map<string, number[]>();
+  const rateBuckets = new Map<string, { hits: number[]; expiresAt: number }>();
   return function allowRate(key: string, limit: number, windowMs: number): boolean {
     const now = Date.now();
-    const hits = (rateBuckets.get(key) ?? []).filter(ts => now - ts < windowMs);
-    if (hits.length >= limit) { rateBuckets.set(key, hits); return false; }
+    const existing = rateBuckets.get(key);
+    const hits = existing ? existing.hits.filter(ts => now - ts < windowMs) : [];
+    const expiresAt = now + windowMs;
+    if (hits.length >= limit) {
+      rateBuckets.set(key, { hits, expiresAt: existing ? Math.max(existing.expiresAt, expiresAt) : expiresAt });
+      return false;
+    }
     hits.push(now);
-    rateBuckets.set(key, hits);
+    rateBuckets.set(key, { hits, expiresAt });
     if (rateBuckets.size > 10_000) {
-      for (const [k, v] of rateBuckets) {
-        if (!v.length || now - v[v.length - 1] >= windowMs) rateBuckets.delete(k);
+      for (const [k, entry] of rateBuckets) {
+        if (!entry.hits.length || now >= entry.expiresAt) rateBuckets.delete(k);
         if (rateBuckets.size <= 10_000) break;
       }
     }
@@ -33,6 +38,7 @@ export const IMAGE_EXTENSION: Record<string, string> = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp'
 };
 export function decodeImage(base64: string, mime: string, maxBytes: number): Buffer | null {
+  if (!base64 || base64.length > Math.ceil(maxBytes / 3) * 4 + 4) return null;
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length % 4 !== 0) return null;
   const buffer = Buffer.from(base64, 'base64');
   if (!buffer.length || buffer.length > maxBytes) return null;

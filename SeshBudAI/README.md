@@ -1,6 +1,6 @@
-# SeshBud AI 1.4.0 — CI pipeline, hardened sessions, tests, release polish
+# SeshBud AI 2.1.0 — Android, Web & Backend
 
-A completely new Android-first AI companion. No application code, UI components, backend code, or brand assets are inherited from Stoner Bud-E.
+A native Android-first AI companion with a matching web client (`web/`) and Fastify/PostgreSQL backend (`backend/`). No application code, UI components, backend code, or brand assets are inherited from Stoner Bud-E.
 
 ## What's in this build
 
@@ -67,12 +67,23 @@ Then sync Gradle and run the Android app configuration.
 - `POST /v1/checkins` (upserts today), `GET /v1/checkins?days=30` — daily mood/sleep/pain check-ins.
 - `POST /v1/images/generate` accepts a prompt and optional size; requires `OPENAI_API_KEY`, or `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` for Cloudflare Workers AI (FLUX.1 Schnell, free tier). OpenAI is preferred when both are configured.
 - `POST /v1/images/edit` accepts a base64 source image and an edit prompt; requires `OPENAI_API_KEY`.
-- `POST /v1/chat` supports optional `imageData` and `imageMime` fields for vision input.
+- `POST /v1/chat` supports optional `imageData` and `imageMime` fields for vision input; `POST /v1/chat/stream` streams text-only SSE replies (`{"delta":"..."}` then `{"done":true}`).
+- `POST /v1/actions/propose` and `POST /v1/actions/execute` — natural-language action proposals and execution.
+- `POST /v1/scan/label` — dispensary label OCR/extraction.
+- `GET /v1/stash`, `POST /v1/stash`, `PATCH /v1/stash/:id`, `DELETE /v1/stash/:id` — stash inventory.
+- `GET /v1/strains`, `POST /v1/strains`, `PATCH /v1/strains/:id`, `DELETE /v1/strains/:id` — strain journal.
+- `PATCH /v1/doses/:id/onset` and `GET /v1/insights/sweet-spot` — personalized onset tracking and sweet-spot insights.
+- `GET /v1/gallery`, `POST /v1/gallery`, `GET /v1/gallery/:id`, `PATCH /v1/gallery/:id/meta`, `DELETE /v1/gallery/:id` — private cloud vault gallery.
+- `GET /v1/me/export` — JSON export of user data.
+
+## SeshBud Web
+
+A single-file companion web client lives in `web/index.html` with security headers configured in `web/vercel.json`. It targets the deployed HTTPS API (`https://seshbud-api.vercel.app`) and supports chat, streaming, stash, journal, sweet-spot insights, gallery, image studio, label scan, offline dose queueing, and account management.
 
 ## Privacy and release checklist
 
-- Memory is opt-in. The app does not silently extract or save personal facts.
-- Users can delete individual memories, all memories, or their entire account.
+- Auto-memory extraction is enabled by default (opt-out) and can be disabled via Profile/Settings (`auto_memory`).
+- Users can edit or delete individual memories, delete all memories, export their data, or delete their entire account.
 - Account deletion removes the user row; PostgreSQL cascades remove that user's memories, conversations, and conversation messages.
 - Password changes verify the current password before updating the bcrypt hash.
 - Use managed PostgreSQL, HTTPS, a strong random JWT secret, and deployment secret management.
@@ -82,7 +93,7 @@ Then sync Gradle and run the Android app configuration.
 
 ## Build status
 
-This is an actively developed source project, not a certified or release APK. The backend TypeScript build was verified locally on 2026-12-18 (`npm ci` from the committed lockfile + `npm run build`). Android compilation is exercised by CI on every push; integration tests against a configured PostgreSQL database and Groq key, and physical-device testing, are still outstanding.
+This is an actively developed source project, not a certified or release APK. The backend TypeScript build was verified locally (`npm ci` from the committed lockfile + `npm run build` + `npm run test:unit`). Android compilation, unit tests, lint, and release R8 builds are exercised by CI; integration tests against a configured PostgreSQL database and Groq key, and physical-device testing, should also be run before release.
 
 ## Image provider configuration
 
@@ -90,7 +101,7 @@ Vision requests use `GROQ_VISION_MODEL` (default `qwen/qwen3.8-27b`), a Groq mod
 
 ## Image gallery and editing
 
-Generated and edited images are saved in the app's private internal storage on the device. They are not uploaded to a user cloud gallery and are removed if the app's data is cleared or the app is uninstalled. The editing endpoint uses the OpenAI Images API edit operation with the selected image as a base64 data URL reference. Image generation and editing are rate-limited per account and per client IP. Keep the API behind HTTPS and configure provider spending limits.
+Generated and edited images are always saved in the app's private internal storage on the device. When S3/R2 cloud gallery storage is configured on the backend, generated and edited images also auto-upload to the user's private cloud vault (and device images can be synced from the Gallery screen). Local copies are removed if the app's data is cleared or the app is uninstalled. Image generation and editing are rate-limited per account and per client IP. Keep the API behind HTTPS and configure provider spending limits.
 
 ## Cloud gallery setup
 
@@ -120,7 +131,12 @@ Run `npm run db:init` to create the `object_deletion_queue` table. Account delet
 
 ## 1.2 build validation pipeline
 
-The repository root includes `.github/workflows/ci.yml` (GitHub only discovers workflows at the repo root; the app sources live in `SeshBudAI/`). GitHub Actions installs Node 22, runs `npm ci` from the committed `backend/package-lock.json`, and builds the TypeScript backend. Then it installs Java 17 / Android SDK 35 and runs `./gradlew :android:app:assembleDebug` using the committed Gradle wrapper (pinned to Gradle 8.11.1 with distribution checksum verification). A successful Android job publishes the debug APK as the `seshbud-ai-debug-apk` workflow artifact (kept 14 days). The pipeline runs on pushes to `main` / `master`, pull requests targeting those branches, and manual workflow dispatch. Set a repository variable `SESHBUD_API_BASE_URL` to your deployed HTTPS API URL so CI-built APKs can actually sign in and chat; without it, CI warns and builds with the placeholder URL from `gradle.properties`.
+The repository root includes `.github/workflows/ci.yml` (GitHub only discovers workflows at the repo root; the app sources live in `SeshBudAI/`). GitHub Actions runs three jobs:
+1. **Backend:** Node 22, `npm ci` from the committed `backend/package-lock.json`, TypeScript build, unit tests, idempotent `npm run db:init` (run twice), and integration tests against PostgreSQL 16.
+2. **Web:** validates `SeshBudAI/web/vercel.json` with `jq` and syntax-checks all inline `<script>` blocks in `SeshBudAI/web/index.html` using Node.
+3. **Android:** Java 17 / Android SDK 35, runs `./gradlew :android:app:testDebugUnitTest :android:app:lintDebug :android:app:assembleRelease --no-daemon` using the committed Gradle wrapper. Signing keystore secrets are decoded only on `push` events and deleted in an `if: always()` step. A successful Android job publishes the release APK as the `seshbud-ai-release-apk` workflow artifact (kept 14 days).
+
+Set a repository variable `SESHBUD_API_BASE_URL` to your deployed HTTPS API URL so CI-built APKs can actually sign in and chat; without it, CI warns and builds with the placeholder URL from `gradle.properties`.
 
 The Android app now also cancels and destroys any active speech recognizer when its Compose screen is disposed, preventing a microphone listener from lingering after the app UI exits. Voice input remains continuous dictation with spoken replies, not a full-duplex live voice call.
 
@@ -170,7 +186,7 @@ The Android app now also cancels and destroys any active speech recognizer when 
   against a real PostgreSQL 16 service container — auth lifecycle, session
   revocation, validation boundaries, conversation/memory ownership, and
   account deletion. Android: JVM unit tests (`testDebugUnitTest`) run before
-  the debug APK build. To run integration tests locally, start PostgreSQL,
+  the APK build. To run integration tests locally, start PostgreSQL,
   `npm run db:init`, start the API, then `npm run test:integration`.
 - **Age gate and legal drafts.** First launch requires confirming 21+;
   Profile includes a privacy summary, and `PRIVACY.md` / `TERMS.md` drafts
@@ -182,7 +198,7 @@ The Android app now also cancels and destroys any active speech recognizer when 
 
 ## Deploying the backend on Vercel
 
-The backend runs as a Vercel serverless function (`backend/api/index.ts`
+The backend runs as a Vercel serverless function (`backend/api/handler.ts`
 wraps the same Fastify app as the long-running `src/server.ts`):
 
 1. Create a Vercel project from this repo with **Root Directory**

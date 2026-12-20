@@ -59,23 +59,31 @@ internal object BiometricLogin {
     } catch (_: Exception) { false }
 
     fun disable(context: Context) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove(ENTRY).remove(EMAIL).apply()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val alias = prefs.getString("alias", KEY_ALIAS) ?: KEY_ALIAS
+        prefs.edit().remove(ENTRY).remove(EMAIL).remove("alias").apply()
+        deleteKey(alias)
+        if (alias != KEY_ALIAS) deleteKey(KEY_ALIAS)
+    }
+
+    private fun deleteKey(alias: String) {
         try {
             KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-                .deleteEntry(KEY_ALIAS)
+                .deleteEntry(alias)
         } catch (_: Exception) { }
     }
 
-    /** Prompt, then encrypt [token] under the biometric-bound key. */
+    /** Prompt, then encrypt [token] under a fresh biometric-bound key. */
     fun enroll(context: Context, token: String, email: String,
                onDone: () -> Unit, onError: (String) -> Unit) {
         val activity = context as? FragmentActivity
         if (activity == null) { onError("Biometric login unavailable here."); return }
+        val previousAlias = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("alias", KEY_ALIAS) ?: KEY_ALIAS
+        val newAlias = "${KEY_ALIAS}_${System.currentTimeMillis()}"
         try {
-            disable(context) // fresh key every enrollment
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, createKey())
+            cipher.init(Cipher.ENCRYPT_MODE, createKey(newAlias))
             prompt(activity, cipher, "Enable fingerprint login",
                 "Confirm it's you to save your sign-in on this phone",
                 onSuccess = { authed ->
@@ -86,13 +94,23 @@ internal object BiometricLogin {
                             Base64.NO_WRAP)
                         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                             .edit().putString(ENTRY, "$iv:$encrypted")
-                            .putString(EMAIL, email).remove(DECLINED).apply()
+                            .putString(EMAIL, email)
+                            .putString("alias", newAlias)
+                            .remove(DECLINED).apply()
+                        if (previousAlias != newAlias) deleteKey(previousAlias)
                         onDone()
                     } catch (e: Exception) {
+                        deleteKey(newAlias)
                         onError(e.message ?: "Couldn't enable fingerprint login.")
                     }
-                }, onError = onError)
+                }, onError = { msg ->
+                    deleteKey(newAlias)
+                    onError(msg)
+                }, onCancel = {
+                    deleteKey(newAlias)
+                })
         } catch (e: Exception) {
+            deleteKey(newAlias)
             onError(e.message ?: "Couldn't enable fingerprint login.")
         }
     }
@@ -102,13 +120,14 @@ internal object BiometricLogin {
               onError: (String) -> Unit) {
         val activity = context as? FragmentActivity
         if (activity == null) { onError("Biometric login unavailable here."); return }
-        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(ENTRY, null)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = prefs.getString(ENTRY, null)
         if (stored == null) { onError("Fingerprint login isn't set up yet."); return }
+        val alias = prefs.getString("alias", KEY_ALIAS) ?: KEY_ALIAS
         try {
             val (ivB64, cipherB64) = stored.split(":", limit = 2)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, existingKey(),
+            cipher.init(Cipher.DECRYPT_MODE, existingKey(alias),
                 GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)))
             prompt(activity, cipher, "Sign in to SeshBud",
                 "Use your fingerprint or face",
@@ -128,6 +147,14 @@ internal object BiometricLogin {
             disable(context)
             onError("Biometrics changed on this phone — sign in with your " +
                 "password, then re-enable fingerprint login.")
+        } catch (_: java.security.UnrecoverableKeyException) {
+            disable(context)
+            onError("Saved sign-in key is no longer valid — sign in with your " +
+                "password, then re-enable fingerprint login.")
+        } catch (_: IllegalStateException) {
+            disable(context)
+            onError("Saved sign-in key is missing — sign in with your " +
+                "password, then re-enable fingerprint login.")
         } catch (e: Exception) {
             onError(e.message ?: "Fingerprint login failed — use your password.")
         }
@@ -136,7 +163,8 @@ internal object BiometricLogin {
     private fun prompt(activity: FragmentActivity, cipher: Cipher,
                        title: String, subtitle: String,
                        onSuccess: (Cipher) -> Unit,
-                       onError: (String) -> Unit) {
+                       onError: (String) -> Unit,
+                       onCancel: () -> Unit = {}) {
         val prompt = BiometricPrompt(activity,
             ContextCompat.getMainExecutor(activity),
             object : BiometricPrompt.AuthenticationCallback() {
@@ -148,8 +176,10 @@ internal object BiometricLogin {
                 }
                 override fun onAuthenticationError(errorCode: Int,
                                                    errString: CharSequence) {
-                    if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
-                        errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
+                    if (errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON) {
+                        onCancel()
+                    } else {
                         onError(errString.toString())
                     }
                 }
@@ -163,16 +193,16 @@ internal object BiometricLogin {
         prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
-    private fun existingKey(): SecretKey {
+    private fun existingKey(alias: String): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        return (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)
+        return (keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry)
             ?.secretKey ?: throw IllegalStateException("No biometric key")
     }
 
-    private fun createKey(): SecretKey {
+    private fun createKey(alias: String): SecretKey {
         val generator = KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        val builder = KeyGenParameterSpec.Builder(KEY_ALIAS,
+        val builder = KeyGenParameterSpec.Builder(alias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)

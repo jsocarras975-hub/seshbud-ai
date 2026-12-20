@@ -202,3 +202,13 @@ CREATE TABLE IF NOT EXISTS rate_limit_buckets (
   window_start TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS rate_limit_buckets_window_idx ON rate_limit_buckets(window_start);
+
+-- Performance & FK-cascade indexes (audit wave 1).
+CREATE INDEX IF NOT EXISTS conversation_messages_user_created_idx
+  ON conversation_messages(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS gallery_meta_image_idx
+  ON gallery_meta(image_id);
+CREATE INDEX IF NOT EXISTS dose_logs_session_idx
+  ON dose_logs(session_id);
+CREATE INDEX IF NOT EXISTS stash_items_user_strain_lower_idx
+  ON stash_items(user_id, lower(strain_name), updated_at DESC);

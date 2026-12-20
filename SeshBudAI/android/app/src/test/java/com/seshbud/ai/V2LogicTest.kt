@@ -59,7 +59,7 @@ class V2LogicTest {
             "edible", listOf(60, 60, 60, 60), 90)
         assertTrue(learned in 60..75)
         assertEquals(30, V2Logic.personalizedPeakMinutes(
-            "edible", listOf(5, 5, 5, 5, 5, 5), 90).coerceAtLeast(30))
+            "edible", listOf(5, 5, 5, 5, 5, 5), 90))
         assertTrue(V2Logic.personalizedPeakMinutes(
             "dab", listOf(300), 10) <= 45)
         assertEquals(45, V2Logic.onsetObservationMinutes(1_000L, 1_000L + 45 * 60_000L))
@@ -70,6 +70,7 @@ class V2LogicTest {
     @Test fun onsetLevelUsesPeakOverrides() {
         val t0 = 1_700_000_000_000L
         val doses = listOf("edible" to t0)
+        assertEquals(0.0, SeshBudLogic.onsetLevel(doses, t0 - 60_000L), 0.0001)
         val personalized = SeshBudLogic.onsetLevel(
             doses, t0 + 60 * 60_000L, mapOf("edible" to 60))
         val standard = SeshBudLogic.onsetLevel(doses, t0 + 60 * 60_000L)
@@ -110,11 +111,18 @@ class V2LogicTest {
         assertFalse(V2Logic.isValidPin("123"))
         assertFalse(V2Logic.isValidPin("12a4"))
         val hash = V2Logic.hashPin("1234", "salt-one")
+        assertTrue(hash.startsWith("pbkdf2$100000$"))
         assertFalse(hash.contains("1234"))
         assertTrue(V2Logic.pinMatches("1234", "salt-one", hash))
         assertFalse(V2Logic.pinMatches("9999", "salt-one", hash))
         assertFalse(V2Logic.pinMatches("1234", "salt-two", hash))
         assertFalse(V2Logic.pinMatches("1234", "salt-one", ""))
+        // Legacy SHA-256 format remains accepted for existing users.
+        val legacyDigest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("salt-one:1234".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        assertTrue(V2Logic.pinMatches("1234", "salt-one", legacyDigest))
+        assertFalse(V2Logic.pinMatches("9999", "salt-one", legacyDigest))
     }
 
     @Test fun galleryFilterAndTags() {

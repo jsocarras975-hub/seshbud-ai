@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.1.0 — Audit wave 1 hardening (Android versionCode 24, backend/web 2.1.0)
+- Wave 1 hardening across Android, backend, web and CI: discreet mode now
+  swaps launcher aliases (MainActivity itself is never disabled and is
+  force-reconciled on launch for pre-wave discreet upgraders), PBKDF2 PIN
+  hashing (legacy SHA-256 hashes rehash on successful unlock), app-lock
+  state no longer survives saved-state restore, backup/data-extraction
+  rules exclude all domains, FileProvider narrowed to the share cache,
+  delete-account cancels sesh/edible notifications like sign-out, and
+  debug builds are never signed with the release key.
+- Backend: trust only the immediate proxy hop for client IPs (spoofed
+  X-Forwarded-For cannot defeat per-IP rate limits), PG_POOL_MAX
+  validated/clamped, settings.voice deep-merged like contextSources,
+  /v1/chat/stream body limit raised to 256KiB, user-context fence escapes
+  embedded closing tags, rate-limiter/image-decode bounds, additive
+  performance/FK indexes, graceful shutdown + serverless handler drain.
+- Web: security headers (CSP, HSTS, frame denial, nosniff, referrer and
+  permissions policies) via vercel.json.
+- CI: release (R8) APK build with lint; signing secrets gated to push
+  events; push builds fail if the keystore secret is missing or the APK
+  is unsigned, and apksigner verifies the permanent cert SHA-256
+  4713dfb283a392ebcf1ded88364652a8b34891f2c4569c97a0002bda811fd8f0.
+  Installs over 2.0.3 (same signing key). Real smoke, flashing leaves and
+  biometric login preserved; no blue/purple reintroduced.
+
 ## 2.0.3 — No-purple retheme (Android versionCode 23)
 - Juan's rule: no blue AND no purple anywhere. Full palette is now
   emerald/gold/cream/red/green/yellow/amber on Android + Web.

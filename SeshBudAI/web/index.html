@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%BF%3C/text%3E%3C/svg%3E">
 <style>
-:root{--h:140;--bg:#0b0f0c;--panel:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--text:#eef5ef;--mute:#9fb0a3;--a:hsl(var(--h) 80% 60%);--a2:hsl(42 85% 62%);--gold:#f5c542;--danger:#ff7a7a}
-:root[data-theme="light"]{--bg:#f1f6f1;--panel:rgba(0,0,0,.05);--line:rgba(0,0,0,.14);--text:#122017;--mute:#4f6355;--a:hsl(var(--h) 70% 34%);--a2:hsl(38 70% 40%)}
+:root{--h:140;--bg:#0b0f0c;--panel:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--text:#eef5ef;--mute:#9fb0a3;--a:hsl(var(--h) 80% 60%);--a2:hsl(42 85% 62%);--gold:#f5c542;--danger:#ff7a7a;--on-accent:#06100a}
+:root[data-theme="light"]{--bg:#f1f6f1;--panel:rgba(0,0,0,.05);--line:rgba(0,0,0,.14);--text:#122017;--mute:#4f6355;--a:hsl(var(--h) 70% 34%);--a2:hsl(38 70% 40%);--gold:#9a6700;--on-accent:#f6fbf7}
 :root[data-theme="oled"]{--bg:#000;--panel:rgba(255,255,255,.045);--line:rgba(255,255,255,.1)}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font-family:ui-rounded,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;transition:background .6s}
@@ -31,7 +31,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .sesh svg{width:30px;height:30px}.sesh .t{font-variant-numeric:tabular-nums}
 .vibes{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}.vibes::-webkit-scrollbar{display:none}
 .vibe{flex:0 0 auto;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:8px 14px;border-radius:999px;font:inherit;font-size:14px;cursor:pointer;backdrop-filter:blur(12px);transition:.25s}
-.vibe[aria-pressed="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:#06100a;border-color:transparent;font-weight:700;box-shadow:0 0 22px -4px var(--a)}
+.vibe[aria-pressed="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent);border-color:transparent;font-weight:700;box-shadow:0 0 22px -4px var(--a)}
 main{display:flex;flex-direction:column;min-height:0;position:relative}
 .orbwrap{display:flex;flex-direction:column;align-items:center;padding:4px 0 2px}
 .orb{width:92px;height:92px;border-radius:50%;position:relative;border:0;cursor:pointer;background:transparent;padding:0;filter:drop-shadow(0 0 28px var(--a));animation:breathe 5s ease-in-out infinite}
@@ -52,7 +52,7 @@ main{display:flex;flex-direction:column;min-height:0;position:relative}
 .chat{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:8px 2px;min-height:0;scroll-behavior:smooth}
 .msg{max-width:86%;padding:12px 15px;border-radius:18px;line-height:1.55;font-size:15px;animation:in .35s ease both;backdrop-filter:blur(14px);overflow-wrap:anywhere}
 .msg.bot{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-top-left-radius:4px}
-.msg.me{align-self:flex-end;background:linear-gradient(135deg,var(--a),var(--a2));color:#06100a;font-weight:500;border-top-right-radius:4px}
+.msg.me{align-self:flex-end;background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent);font-weight:500;border-top-right-radius:4px}
 .msg .meta{display:block;margin-top:6px;font-size:11px;opacity:.65}
 .msg img{max-width:100%;border-radius:12px;display:block;margin-top:8px}
 @keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}}
@@ -65,7 +65,7 @@ footer{display:flex;flex-direction:column;gap:8px}
 .bar2{display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:6px;backdrop-filter:blur(16px);align-items:flex-end}
 .bar2:focus-within{border-color:var(--a);box-shadow:0 0 24px -8px var(--a)}
 .bar2 textarea{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--text);font:inherit;font-size:16px;padding:10px 12px;resize:none;max-height:120px}
-.send{border:0;border-radius:16px;padding:0 18px;height:44px;font:inherit;font-weight:800;color:#06100a;background:linear-gradient(135deg,var(--a),var(--a2));cursor:pointer}
+.send{border:0;border-radius:16px;padding:0 18px;height:44px;font:inherit;font-weight:800;color:var(--on-accent);background:linear-gradient(135deg,var(--a),var(--a2));cursor:pointer}
 .send:disabled{opacity:.5}
 .note{font-size:11px;color:var(--mute);text-align:center}
 .overlay{position:fixed;inset:0;z-index:20;background:rgba(4,8,5,.82);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;padding:18px}
@@ -76,7 +76,7 @@ footer{display:flex;flex-direction:column;gap:8px}
 .field label{font-size:13px;color:var(--mute)}
 .field input,.field select,.field textarea{background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;padding:11px 12px;width:100%}
 .err{color:var(--danger);font-size:14px;min-height:20px}
-.btn{border:0;border-radius:14px;padding:12px 18px;font:inherit;font-weight:800;color:#06100a;background:linear-gradient(135deg,var(--a),var(--a2));cursor:pointer;width:100%}
+.btn{border:0;border-radius:14px;padding:12px 18px;font:inherit;font-weight:800;color:var(--on-accent);background:linear-gradient(135deg,var(--a),var(--a2));cursor:pointer;width:100%}
 .btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);font-weight:600}
 .btn.small{width:auto;padding:8px 14px;font-size:14px}
 .linkbtn{background:none;border:0;color:var(--a);font:inherit;cursor:pointer;padding:4px}
@@ -85,7 +85,7 @@ footer{display:flex;flex-direction:column;gap:8px}
 .dh{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .tabs{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
 .tab{flex:0 0 auto;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
-.tab[aria-selected="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:#06100a;font-weight:700;border-color:transparent}
+.tab[aria-selected="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent);font-weight:700;border-color:transparent}
 .pane{overflow-y:auto;min-height:0;padding-bottom:6px}
 .pane[hidden]{display:none}
 .tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
@@ -105,7 +105,7 @@ input[type=number],input[type=text],input[type=url],select{background:var(--pane
 .grams button{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer;font-size:16px}
 .seg{display:flex;gap:4px}
 .seg button{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer;font:inherit}
-.seg button[aria-pressed="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:#06100a;font-weight:800;border-color:transparent}
+.seg button[aria-pressed="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent);font-weight:800;border-color:transparent}
 .gauge{height:14px;border-radius:99px;background:var(--line);overflow:hidden}
 .gauge i{display:block;height:100%;background:linear-gradient(90deg,var(--a),var(--gold),#ff8a5c);border-radius:99px;transition:width .6s}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
@@ -133,7 +133,7 @@ a{color:var(--a)}
 
 .actionbar{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .actionchip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--gold);background:rgba(245,197,66,.12);color:var(--text);border-radius:999px;padding:5px 6px 5px 12px;font-size:13px}
-.actionchip button{border:0;border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;background:linear-gradient(135deg,var(--a),var(--a2));color:#06100a}
+.actionchip button{border:0;border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent)}
 .actionchip button.dismiss{background:transparent;color:var(--mute);border:1px solid var(--line)}
 .actionchip.done{opacity:.65;border-color:var(--line)}
 .warn{border:1px solid var(--gold);background:rgba(245,197,66,.13);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45}
@@ -735,7 +735,7 @@ function setStatus(s) { statusEl.textContent = s; }
 
 async function ensureConversation() {
   if (conversationId) return conversationId;
-  const data = await api("/v1/conversations", { body: { title: "SeshBud Web" } });
+  const data = await api("/v1/conversations", { body: {} });
   conversationId = data.conversation.id;
   store.set("conversationId", conversationId);
   return conversationId;
@@ -797,18 +797,6 @@ async function sendChat(text) {
       bubble.appendChild(note);
     }
     cacheChat();
-    if (!actions.length && /\b(log|start|end|add|remind|timer|stash|journal|dose|edible|sesh|check[- ]?in)\b/i.test(text)) {
-      // Propose fallback: ask backend for confirmable actions; never auto-run.
-      try {
-        let prop = null;
-        try { prop = await api("/v1/chat/propose", { body: { message: text, conversationId } }); }
-        catch (e1) {
-          if (!/404|not found/i.test(e1.message)) throw e1;
-          prop = await api("/v1/actions/propose", { body: { message: text, conversationId } });
-        }
-        if (Array.isArray(prop?.actions)) actions = prop.actions;
-      } catch {}
-    }
     if (actions.length) renderActionChips(bubble, actions);
     speak(answer);
   } catch (err) {
@@ -1315,8 +1303,26 @@ $("authForm").onsubmit = async e => {
 };
 function signOut(expired) {
   token = null; me = null; activeSesh = null;
-  conversationId = null; store.del("conversationId");
-  store.del("token");
+  conversationId = null; settings = {};
+  if (typeof stashItems !== "undefined") stashItems = [];
+  if (typeof journal !== "undefined") journal = [];
+  if (typeof galleryItems !== "undefined") galleryItems = [];
+  if (typeof seshData !== "undefined") seshData = null;
+  if (typeof doses30 !== "undefined") doses30 = [];
+  if (typeof editImage !== "undefined") editImage = null;
+  if (typeof scanImage !== "undefined") scanImage = null;
+  try {
+    if (typeof clockTimer !== "undefined" && clockTimer) { clearInterval(clockTimer); clockTimer = null; }
+    if (typeof edibleTimer !== "undefined" && edibleTimer) { clearInterval(edibleTimer); edibleTimer = null; }
+    if (typeof wdTimer !== "undefined" && wdTimer) { clearInterval(wdTimer); wdTimer = null; }
+    if (typeof breathTimer !== "undefined" && breathTimer) { clearInterval(breathTimer); breathTimer = null; }
+  } catch {}
+  try {
+    Object.keys(localStorage).forEach(k => {
+      if (k.startsWith("sbw_") && k !== "sbw_theme" && k !== "sbw_age21") localStorage.removeItem(k);
+    });
+  } catch {}
+  if (chatEl) chatEl.innerHTML = "";
   if (expired) toast("Session expired — sign in again. 🌿");
   showAuth();
 }
@@ -1359,6 +1365,7 @@ async function boot(fresh) {
   if (!store.get("age21", false)) { $("ageGate").hidden = false; return; }
   if (!token) { showAuth(); return; }
   hideAuth();
+  let offlineBoot = false;
   try {
     const data = await api("/v1/me");
     me = data.user;
@@ -1366,15 +1373,27 @@ async function boot(fresh) {
     store.set("settingsCache", settings);
     applySettings();
     paintSettingsForm();
-  } catch { return; }
+  } catch (err) {
+    if (!token) return; // 401 triggered signOut
+    offlineBoot = true;
+    settings = store.get("settingsCache", {}) || {};
+    applySettings();
+    paintSettingsForm();
+    toast("📴 Offline mode — showing cached data.");
+  }
   const hadHistory = await loadHistory();
   if (!hadHistory) {
     chatEl.innerHTML = "";
-    addMsg("Yo" + (me.display_name ? " " + me.display_name : "") + ", I'm SeshBud — now on the web, synced with your app. Pick a vibe above, tap the orb to talk, or open 🧰 for your sesh tools. 🌿", "bot");
+    addMsg("Yo" + (me?.display_name ? " " + me.display_name : "") + ", I'm SeshBud — now on the web, synced with your app. Pick a vibe above, tap the orb to talk, or open 🧰 for your sesh tools. 🌿", "bot");
   } else if (fresh) {
     toast("Signed in — welcome back 🌿");
   }
-  paintNet(); syncDoseQueue(); refreshSession(); refreshStash(); refreshJournal(); paintTbreak(); refreshSweetSpot();
+  paintNet();
+  if (!offlineBoot) {
+    syncDoseQueue(); refreshSession(); refreshStash(); refreshJournal(); paintTbreak(); refreshSweetSpot();
+  } else {
+    refreshStash(); refreshJournal(); paintTbreak();
+  }
 }
 $("ageYes").onclick = () => { store.set("age21", true); $("ageGate").hidden = true; boot(false); };
 
@@ -1472,8 +1491,8 @@ function paintDoses(doses) {
   });
   doses.forEach(d => {
     const row = document.createElement("div"); row.className = "item";
-    const feelingAt = d.feeling_at || d.onset_feeling_at || d.feelingAt;
-    const peakingAt = d.peaking_at || d.onset_peaking_at || d.peakingAt;
+    const feelingAt = d.onset_feeling_at || d.feeling_at || d.feelingAt;
+    const peakingAt = d.onset_peak_at || d.peaking_at || d.onset_peaking_at || d.peakingAt;
     const onsetNote = [feelingAt ? "feeling it " + new Date(feelingAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "",
       peakingAt ? "peaking " + new Date(peakingAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""].filter(Boolean).join(" · ");
     row.innerHTML = '<div class="grow"><div class="t">' + esc(d.strain_name || d.method) + '</div><div class="s">' +
@@ -1486,9 +1505,7 @@ function paintDoses(doses) {
       b.onclick = async () => {
         b.disabled = true;
         try {
-          const at = new Date().toISOString();
-          await api("/v1/doses/" + d.id + "/onset", { method: "PATCH",
-            body: { stage, at, feelingAt: stage === "feeling" ? at : undefined, peakingAt: stage === "peaking" ? at : undefined } });
+          await api("/v1/doses/" + d.id + "/onset", { method: "PATCH", body: { phase: stage } });
           toast(stage === "feeling" ? "🌱 Noted — feeling it" : "✨ Noted — peaking");
           refreshSession(); refreshSweetSpot();
         } catch (e) { b.disabled = false; toast(e.message); }
@@ -1500,23 +1517,38 @@ function paintDoses(doses) {
     row.appendChild(del); list.appendChild(row);
   });
 }
+let syncingQueue = false;
 async function syncDoseQueue() {
-  if (!token || !navigator.onLine) { paintNet(); return; }
+  if (syncingQueue || !token || !navigator.onLine) { paintNet(); return; }
   let queue = store.get("doseQueue", []) || [];
   if (!queue.length) { paintNet(); return; }
-  const left = [];
-  for (const q of queue) {
-    try {
-      await api("/v1/doses", { body: q.body });
-      if (q.stashId) {
-        const item = stashItems.find(x => x.id === q.stashId);
-        if (item) await api("/v1/stash/" + q.stashId, { method: "PATCH", body: { grams: Math.max(0, Math.round((item.grams - 0.5) * 100) / 100) } }).catch(() => {});
+  syncingQueue = true;
+  try {
+    const left = [];
+    for (const q of queue) {
+      try {
+        await api("/v1/doses", { body: q.body });
+        if (q.stashId) {
+          const item = stashItems.find(x => x.id === q.stashId);
+          if (item) {
+            const nextGrams = Math.max(0, Math.round((Number(item.grams) - 0.5) * 100) / 100);
+            item.grams = nextGrams;
+            await api("/v1/stash/" + q.stashId, { method: "PATCH", body: { grams: nextGrams } }).catch(() => {});
+          }
+        }
+      } catch (err) {
+        const msg = String(err?.message || "");
+        // Drop permanent client validation/missing-ref errors (keep 401/429/5xx/network).
+        if (/^Invalid dose|Sesh not found|400|404/i.test(msg)) continue;
+        left.push(q);
       }
-    } catch { left.push(q); }
+    }
+    store.set("doseQueue", left);
+    paintNet();
+    if (left.length < queue.length) { toast("📴→🌿 Queued dose(s) synced"); refreshSession(); refreshStash(); }
+  } finally {
+    syncingQueue = false;
   }
-  store.set("doseQueue", left);
-  paintNet();
-  if (left.length < queue.length) { toast("📴→🌿 Queued dose(s) synced"); refreshSession(); refreshStash(); }
 }
 function paintEdibleWarn() {
   const el = $("edibleWarn"); if (!el) return;
@@ -1901,10 +1933,29 @@ function paintPlaylists() {
     const open = document.createElement("button");
     open.className = "btn small"; open.textContent = "Open";
     open.disabled = !links[v.n];
-    open.onclick = () => window.open(links[v.n], "_blank", "noopener");
+    open.onclick = () => {
+      try {
+        const u = new URL(links[v.n]);
+        if (u.protocol !== "https:") throw new Error("unsafe");
+        window.open(u.href, "_blank", "noopener,noreferrer");
+      } catch { toast("Invalid playlist URL — must start with https://"); }
+    };
     row.append(label, input, open);
     list.appendChild(row);
   });
+}
+
+function safeImageMime(m) {
+  return /^image\/(jpeg|png|webp)$/.test(String(m || "")) ? String(m) : "image/jpeg";
+}
+function showSafeImg(container, src, alt) {
+  if (!container) return;
+  container.innerHTML = "";
+  const im = document.createElement("img");
+  im.src = src;
+  im.alt = alt || "Image";
+  im.style.cssText = "width:100%;border-radius:14px;border:1px solid var(--line)";
+  container.appendChild(im);
 }
 
 /* ---------- create + gallery ---------- */
@@ -1912,8 +1963,8 @@ async function generateArt(prompt) {
   if (!token) { showAuth(); return null; }
   $("artState").textContent = "Painting… 🎨";
   const data = await api("/v1/images/generate", { body: { prompt } });
-  const src = "data:" + (data.mimeType || "image/jpeg") + ";base64," + data.imageBase64;
-  $("artOut").innerHTML = '<img src="' + src + '" alt="Generated art" style="width:100%;border-radius:14px;border:1px solid var(--line)">';
+  const src = "data:" + safeImageMime(data.mimeType) + ";base64," + data.imageBase64;
+  showSafeImg($("artOut"), src, "Generated art");
   $("artState").textContent = data.galleryId ? "Saved to your cloud vault ☁️" : "Done (vault save skipped).";
   refreshGallery();
   return data;
@@ -1935,7 +1986,7 @@ $("dailyArt").onclick = async () => {
   try { await generateArt(prompt); } catch (err) { $("artState").textContent = err.message; }
   $("dailyArt").disabled = false;
 };
-let galleryLoaded = false, galleryItems = [];
+let galleryLoaded = false, galleryItems = [], galleryTagTimer = null;
 const galFav = img => img.favorite === true || img.is_favorite === true || img.isFavorite === true;
 const galTags = img => terpList(img.tags);
 function paintGallery() {
@@ -1983,10 +2034,10 @@ function paintGallery() {
       remix.disabled = true; remix.textContent = "Loading…";
       try {
         const d = img._src ? null : await api("/v1/gallery/" + img.id);
-        const src = img._src || ("data:" + d.mimeType + ";base64," + d.imageBase64);
+        const src = img._src || ("data:" + safeImageMime(d.mimeType) + ";base64," + d.imageBase64);
         img._src = src;
         editImage = { imageData: src.split(",")[1], imageMime: (src.match(/^data:([^;]+)/) || [])[1] || "image/jpeg" };
-        $("editPreview").innerHTML = '<img src="' + src + '" alt="Image to remix" style="width:100%;border-radius:14px;border:1px solid var(--line)">';
+        showSafeImg($("editPreview"), src, "Image to remix");
         $("editState").textContent = "Remix loaded — describe the change and hit Edit. 🪄";
         $("editPrompt").focus();
         $("editPrompt").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -2008,10 +2059,16 @@ function paintGallery() {
     const cap = document.createElement("figcaption");
     cap.textContent = galTags(img).map(t => "#" + t).join(" ");
     fig.append(el, fav, del, btns, cap); grid.appendChild(fig);
-    if (!img._src)
+    if (!img._src && !img._loading) {
+      img._loading = true;
       api("/v1/gallery/" + img.id)
-        .then(d => { img._src = "data:" + d.mimeType + ";base64," + d.imageBase64; el.src = img._src; })
-        .catch(() => {});
+        .then(d => {
+          img._src = "data:" + safeImageMime(d.mimeType) + ";base64," + d.imageBase64;
+          el.src = img._src;
+        })
+        .catch(() => {})
+        .finally(() => { img._loading = false; });
+    }
   }
 }
 async function refreshGallery() {
@@ -2027,10 +2084,13 @@ async function refreshGallery() {
 }
 $("galleryRefresh").onclick = refreshGallery;
 $("galleryFilter").onchange = paintGallery;
-$("galleryTag").addEventListener("input", paintGallery);
+$("galleryTag").addEventListener("input", () => {
+  clearTimeout(galleryTagTimer);
+  galleryTagTimer = setTimeout(paintGallery, 200);
+});
 
 /* ---------- social: sesh card ---------- */
-let cardBlob = null;
+let cardBlob = null, cardUrl = null;
 (function restoreCardPrefs() {
   const cp = store.get("cardPrefs", null); if (!cp) return;
   if (cp.tpl) $("cardTemplate").value = cp.tpl;
@@ -2083,10 +2143,11 @@ $("cardMake").onclick = () => {
   cx.font = "700 38px system-ui"; cx.fillStyle = "#f5c542";
   cx.fillText("🌿 seshbud-web.vercel.app", 540, 1240);
   cv.toBlob(blob => {
+    if (cardUrl) URL.revokeObjectURL(cardUrl);
     cardBlob = blob;
-    const url = URL.createObjectURL(blob);
-    $("cardOut").innerHTML = '<img src="' + url + '" alt="Your sesh card" style="width:100%;border-radius:14px;border:1px solid var(--line)">';
-    const dl = $("cardDownload"); dl.href = url; dl.hidden = false;
+    cardUrl = URL.createObjectURL(blob);
+    showSafeImg($("cardOut"), cardUrl, "Your sesh card");
+    const dl = $("cardDownload"); dl.href = cardUrl; dl.hidden = false;
     $("cardShare").hidden = !(navigator.canShare && navigator.canShare({ files: [new File([blob], "seshbud-card.png", { type: "image/png" })] }));
   }, "image/png");
 };
@@ -2147,14 +2208,16 @@ $("wdStart").onclick = () => {
   const end = Date.now() + mins * 60000;
   const overlay = $("winddown");
   overlay.classList.add("on");
+  overlay.setAttribute("aria-hidden", "false");
   openDrawer("toolkit");
   startBreathing();
+  setTimeout(() => { try { $("wdCancel").focus(); } catch {} }, 100);
   const tick = () => {
     const left = Math.max(0, end - Date.now());
     const done = 1 - left / (mins * 60000);
     overlay.style.opacity = String(0.25 + done * 0.7);
     $("wdClock").textContent = fmtDur(left);
-    $("wdPhase").textContent = left <= 0 ? "Lights out. Sleep well. 🌙" : "Dimming slowly… breathe with the ball in the toolkit.";
+    $("wdPhase").textContent = left <= 0 ? "Lights out. Sleep well. 🌙" : "Dimming slowly… breathe calmly.";
     if (left <= 0) { clearInterval(wdTimer); wdTimer = null; stopBreathing(); }
   };
   tick(); clearInterval(wdTimer); wdTimer = setInterval(tick, 1000);
@@ -2163,6 +2226,7 @@ $("wdStart").onclick = () => {
 $("wdCancel").onclick = () => {
   clearInterval(wdTimer); wdTimer = null;
   $("winddown").classList.remove("on");
+  $("winddown").setAttribute("aria-hidden", "true");
   $("winddown").style.opacity = "0";
   stopBreathing();
 };
@@ -2211,6 +2275,12 @@ $("settingsBtn").onclick = () => { if (!token) { showAuth(); return; } openDrawe
 $("setSave").onclick = async () => {
   if (!token) { showAuth(); return; }
   const edible = Math.min(240, Math.max(5, Math.round(Number($("setEdible").value) || 120)));
+  const voiceObj = {
+    autoSend: $("voiceAutoSend").checked,
+    silenceSec: Math.min(10, Math.max(1, Math.round(Number($("voiceSilence").value) || 2))),
+    autoListen: $("voiceAutoListen").checked
+  };
+  store.set("voicePrefs", voiceObj);
   $("setSave").disabled = true; $("setState").textContent = "Saving…";
   try {
     const data = await api("/v1/me", { method: "PATCH", body: {
@@ -2230,21 +2300,13 @@ $("setSave").onclick = async () => {
         smokeMode: $("setSmoke").value,
         defaultMethod: $("setMethod").value,
         edibleTimerMinutes: edible,
-        voice: {
-          autoSend: $("voiceAutoSend").checked,
-          silenceSec: Math.min(10, Math.max(1, Number($("voiceSilence").value) || 2)),
-          autoListen: $("voiceAutoListen").checked
-        }
+        voice: voiceObj
       }
     }});
     me = data.user;
     settings = me.settings || {};
     store.set("settingsCache", settings);
-    store.set("voicePrefs", settings.voice || {
-      autoSend: $("voiceAutoSend").checked,
-      silenceSec: Math.min(10, Math.max(1, Number($("voiceSilence").value) || 2)),
-      autoListen: $("voiceAutoListen").checked
-    });
+    store.set("voicePrefs", settings.voice || voiceObj);
     applySettings(); paintSettingsForm();
     $("setState").textContent = "Saved — synced with the app. 🌿";
     toast("Settings saved 🌿");
@@ -2455,13 +2517,20 @@ $("jrSave").onclick = async () => {
   const strain = $("jrStrain").value.trim();
   if (!strain) { toast("Name the strain first."); return; }
   const thc = numOrNull($("jrThc").value), cbd = numOrNull($("jrCbd").value), ppg = numOrNull($("jrPrice").value);
-  const body = {
-    strain, effects: $("jrEffects").value.trim(),
-    rating: Number($("jrRating").value), notes: $("jrNotes").value.trim(),
-    ...(thc != null ? { thcPercent: thc } : {}), ...(cbd != null ? { cbdPercent: cbd } : {}),
-    ...(ppg != null ? { pricePerGram: ppg } : {}),
-    ...(terpList($("jrTerpenes").value).length ? { terpenes: terpList($("jrTerpenes").value) } : {})
-  };
+  const terps = terpList($("jrTerpenes").value);
+  const body = editingStrainId
+    ? {
+        strain, effects: $("jrEffects").value.trim(),
+        rating: Number($("jrRating").value), notes: $("jrNotes").value.trim(),
+        thcPercent: thc, cbdPercent: cbd, pricePerGram: ppg, terpenes: terps
+      }
+    : {
+        strain, effects: $("jrEffects").value.trim(),
+        rating: Number($("jrRating").value), notes: $("jrNotes").value.trim(),
+        ...(thc != null ? { thcPercent: thc } : {}), ...(cbd != null ? { cbdPercent: cbd } : {}),
+        ...(ppg != null ? { pricePerGram: ppg } : {}),
+        ...(terps.length ? { terpenes: terps } : {})
+      };
   try {
     if (editingStrainId) {
       await api("/v1/strains/" + editingStrainId, { method: "PATCH", body });
@@ -2492,7 +2561,7 @@ $("editFile").onchange = () => {
     cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
     const dataUrl = cv.toDataURL("image/jpeg", .88);
     editImage = { imageData: dataUrl.split(",")[1], imageMime: "image/jpeg" };
-    $("editPreview").innerHTML = '<img src="' + dataUrl + '" alt="Image to edit" style="width:100%;border-radius:14px;border:1px solid var(--line)">';
+    showSafeImg($("editPreview"), dataUrl, "Image to edit");
     $("editState").textContent = "Ready — describe the edit and hit Edit. 🪄";
     URL.revokeObjectURL(url);
   };
@@ -2507,8 +2576,8 @@ $("editGo").onclick = async () => {
   $("editGo").disabled = true; $("editState").textContent = "Remixing… 🪄";
   try {
     const data = await api("/v1/images/edit", { body: { prompt, imageData: editImage.imageData, imageMime: editImage.imageMime } });
-    const src = "data:" + (data.mimeType || "image/jpeg") + ";base64," + data.imageBase64;
-    $("editOut").innerHTML = '<img src="' + src + '" alt="Edited image" style="width:100%;border-radius:14px;border:1px solid var(--line)">';
+    const src = "data:" + safeImageMime(data.mimeType) + ";base64," + data.imageBase64;
+    showSafeImg($("editOut"), src, "Edited image");
     $("editState").textContent = data.galleryId ? "Done — saved to your cloud vault ☁️" : "Done (vault save skipped).";
     refreshGallery();
   } catch (err) { $("editState").textContent = err.message; }
@@ -2521,22 +2590,27 @@ async function refreshSweetSpot() {
   const el = $("sweetSpot"); if (!el || !token) return;
   try {
     const data = await api("/v1/insights/sweet-spot");
-    const d = data.sweetSpot || data.insight || data.insights || data || {};
     const bits = [];
-    if (d.summary || d.message || d.headline) bits.push(d.summary || d.message || d.headline);
-    const strain = d.bestStrain || d.strain || d.topStrain;
-    const method = d.bestMethod || d.method || d.topMethod;
-    const dose = d.doseMg ?? d.mg ?? d.bestDoseMg ?? d.amountLabel ?? d.dose;
-    if (strain) bits.push("🌿 Strain: " + strain);
-    if (method) bits.push("Method: " + method);
-    if (dose != null && dose !== "") bits.push("Dose: " + dose + (typeof dose === "number" ? "mg" : ""));
-    const terps = terpList(d.terpenes || d.topTerpenes);
-    if (terps.length) bits.push("Terpenes: " + terps.join(", "));
-    if (d.timeOfDay || d.bestTime) bits.push("Best time: " + (d.timeOfDay || d.bestTime));
-    if (d.avgRating ?? d.rating) bits.push("Avg rating: " + Number(d.avgRating ?? d.rating).toFixed(1) + "/5");
-    const n = d.sampleSize ?? d.count ?? d.basedOn;
-    if (n) bits.push("based on " + n + " logged sesh(es)");
-    if (d.confidence != null) bits.push("confidence " + Math.round(Number(d.confidence) <= 1 ? Number(d.confidence) * 100 : Number(d.confidence)) + "%");
+    if (data && Array.isArray(data.insights) && data.insights.length) {
+      bits.push(data.insights.join(" "));
+    } else if (data && typeof data === "object") {
+      if (data.idealDoseMg != null) bits.push("Edible sweet spot: " + data.idealDoseMg + "mg");
+      if (data.idealAmountGrams != null) bits.push("Typical amount: " + data.idealAmountGrams + "g");
+      if (data.bestTiming && data.bestTiming.hourBucket) {
+        bits.push("Best window: " + data.bestTiming.hourBucket +
+          (data.bestTiming.avgMood != null ? " (mood " + data.bestTiming.avgMood + "/5)" : ""));
+      }
+      if (Array.isArray(data.topStrains) && data.topStrains[0]) {
+        const s = data.topStrains[0];
+        bits.push("Top strain: " + s.strain + " (" + s.avgRating + "/5)");
+      }
+      if (Array.isArray(data.topTerpenes) && data.topTerpenes.length) {
+        bits.push("Terpenes: " + data.topTerpenes.map(t => typeof t === "string" ? t : t.name).filter(Boolean).slice(0, 3).join(", "));
+      }
+      if (data.weeklySpend && data.weeklySpend.estimated != null) {
+        bits.push("Est. 7-day spend: $" + Number(data.weeklySpend.estimated).toFixed(2));
+      }
+    }
     el.textContent = bits.length ? bits.join(" · ")
       : "Not enough logged data yet — log doses, tap 🌱 Feeling / ✨ Peaking, and rate strains in your journal.";
   } catch (err) {

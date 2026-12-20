@@ -505,7 +505,7 @@ internal fun SettingsScreen(
     onExport: () -> Unit,
     onChangePassword: (String, String) -> Unit,
     onSignOut: () -> Unit,
-    onEnableBiometricLogin: () -> Unit = {},
+    onEnableBiometricLogin: ((Boolean) -> Unit) -> Unit = { _ -> },
     onDeleteAccount: (String) -> Unit,
     diagnostics: String, onDiagnostics: () -> Unit,
     busy: Boolean, status: String, error: String,
@@ -804,14 +804,13 @@ internal fun SettingsScreen(
                 SwitchRow("Fingerprint login",
                     if (BiometricLogin.canUse(settingsContext))
                         "Sign in with fingerprint/face instead of your " +
-                            "password. Turning off, signing out, or changing " +
-                            "your password removes it."
+                            "password. Stays available across sign-out; removed " +
+                            "when turned off, changing your password, or deleting your account."
                     else "No strong fingerprint/face enrolled on this phone.",
                     bioLoginOn, scale) { enabled ->
                     if (enabled) {
                         if (BiometricLogin.canUse(settingsContext)) {
-                            onEnableBiometricLogin()
-                            bioLoginOn = true
+                            onEnableBiometricLogin { ok -> bioLoginOn = ok }
                         }
                     } else {
                         BiometricLogin.disable(settingsContext)

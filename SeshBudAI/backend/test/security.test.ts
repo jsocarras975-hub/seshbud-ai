@@ -47,3 +47,13 @@ test('rate limiter window slides', async () => {
   await new Promise(resolve => setTimeout(resolve, 45));
   assert.equal(allow('k', 1, 30), true);
 });
+
+test('rate limiter preserves long-window buckets during eviction', async () => {
+  const allow = createRateLimiter();
+  assert.equal(allow('long', 1, 60_000), true);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  for (let i = 0; i < 10_005; i++) {
+    allow(`short-${i}`, 1, 1);
+  }
+  assert.equal(allow('long', 1, 60_000), false);
+});

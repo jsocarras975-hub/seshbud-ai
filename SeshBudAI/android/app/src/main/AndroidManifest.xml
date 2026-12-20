@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -16,16 +17,25 @@
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
     </queries>
-    <application android:allowBackup="false" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="SeshBud AI" android:theme="@style/Theme.SeshBud" android:usesCleartextTraffic="false">
-        <activity android:name="com.seshbud.ai.MainActivity" android:exported="true"
-            android:launchMode="singleTop">
+    <application android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="SeshBud AI" android:theme="@style/Theme.SeshBud" android:usesCleartextTraffic="false">
+        <activity android:name="com.seshbud.ai.MainActivity" android:exported="false"
+            android:launchMode="singleTop" />
+        <!-- Keep MainActivity always enabled; toggle between DefaultLauncherAlias
+             and DiscreetAlias so launcher swaps never break PendingIntents or
+             expose MainActivity directly to third-party quick_action spoofing. -->
+        <activity-alias android:name="com.seshbud.ai.DefaultLauncherAlias"
+            android:targetActivity="com.seshbud.ai.MainActivity"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="SeshBud AI">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
-        <!-- 2.0 Discreet Mode: neutral launcher entry, enabled at runtime
-             (and MainActivity disabled) when the user turns it on. -->
+        </activity-alias>
+        <!-- 2.0 Discreet Mode: neutral launcher entry enabled at runtime. -->
         <activity-alias android:name="com.seshbud.ai.DiscreetAlias"
             android:targetActivity="com.seshbud.ai.MainActivity"
             android:enabled="false"

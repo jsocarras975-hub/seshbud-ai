@@ -13,8 +13,8 @@ android {
         applicationId = "com.seshbud.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "2.0.3"
+        versionCode = 24
+        versionName = "2.1.0"
         buildConfigField("String", "SESHBUD_API_BASE_URL", "\"$seshBudApiBaseUrl\"")
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -37,9 +37,7 @@ android {
     }
     buildTypes {
         debug {
-            if (!System.getenv("SESHBUD_KEYSTORE_PATH").isNullOrBlank()) {
-                signingConfig = signingConfigs.getByName("seshbud")
-            }
+            // Never sign debuggable builds with the permanent release keystore.
         }
         release {
             if (!System.getenv("SESHBUD_KEYSTORE_PATH").isNullOrBlank()) {
@@ -63,7 +61,6 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")

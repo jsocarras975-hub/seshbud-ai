@@ -128,7 +128,18 @@ internal object AppLockStore {
     fun verifyPin(context: Context, pin: String): Boolean {
         val salt = prefs(context).getString("pin_salt", "") ?: ""
         val hash = prefs(context).getString("pin_hash", "") ?: ""
-        return V2Logic.pinMatches(pin, salt, hash)
+        val ok = V2Logic.pinMatches(pin, salt, hash)
+        if (ok && !hash.startsWith("pbkdf2$")) {
+            // Legacy unsalted-iteration SHA-256 hash verified: upgrade it
+            // in place to PBKDF2 (same salt) so the weak hash does not
+            // survive past this successful unlock.
+            try {
+                prefs(context).edit()
+                    .putString("pin_hash", V2Logic.hashPin(pin, salt))
+                    .apply()
+            } catch (_: Exception) { /* rehash is best-effort */ }
+        }
+        return ok
     }
 
     fun clearPin(context: Context) {
@@ -171,8 +182,40 @@ internal object OnsetCalibration {
 }
 
 internal object DiscreetMode {
-    private const val MAIN = "com.seshbud.ai.MainActivity"
-    private const val ALIAS = "com.seshbud.ai.DiscreetAlias"
+    private const val MAIN_ACTIVITY = "com.seshbud.ai.MainActivity"
+    private const val DEFAULT_ALIAS = "com.seshbud.ai.DefaultLauncherAlias"
+    private const val DISCREET_ALIAS = "com.seshbud.ai.DiscreetAlias"
+
+    /**
+     * 2.1.0 migration: pre-wave builds disabled MainActivity itself in
+     * discreet mode; the alias-only scheme would leave discreet upgraders
+     * with a disabled target activity (bricked / both icons leaking).
+     * On launch, force MainActivity back to enabled (it has no launcher
+     * intent-filter and is not exported, so this exposes no icon) and
+     * reconcile the two launcher aliases from the discreet_mode pref:
+     * exactly one alias enabled, matching the pref.
+     */
+    fun reconcileOnLaunch(context: Context) {
+        try {
+            val pm = context.packageManager
+            val main = ComponentName(context.packageName, MAIN_ACTIVITY)
+            val defaultAlias = ComponentName(context.packageName, DEFAULT_ALIAS)
+            val discreetAlias = ComponentName(context.packageName, DISCREET_ALIAS)
+            val enable = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            val disable = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            val flags = PackageManager.DONT_KILL_APP
+            // Enable the wanted alias first so an icon always exists.
+            if (isDiscreet(context)) {
+                pm.setComponentEnabledSetting(discreetAlias, enable, flags)
+                pm.setComponentEnabledSetting(main, enable, flags)
+                pm.setComponentEnabledSetting(defaultAlias, disable, flags)
+            } else {
+                pm.setComponentEnabledSetting(defaultAlias, enable, flags)
+                pm.setComponentEnabledSetting(main, enable, flags)
+                pm.setComponentEnabledSetting(discreetAlias, disable, flags)
+            }
+        } catch (_: Exception) { /* migration is best-effort; app still runs */ }
+    }
 
     fun isDiscreet(context: Context): Boolean = try {
         context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
@@ -180,28 +223,42 @@ internal object DiscreetMode {
     } catch (_: Exception) { false }
 
     /**
-     * Swap the launcher entry to the neutral "Daily Notes" alias (or back).
+     * Swap the launcher entry between DefaultLauncherAlias and the neutral
+     * "Daily Notes" DiscreetAlias while keeping MainActivity always enabled.
      * The new component is enabled before the old one is disabled so the
-     * app never loses its launcher icon mid-swap. Takes effect on the
-     * launcher shortly after; the running app is unaffected.
+     * app never loses its launcher icon mid-swap. Also refreshes widgets.
      */
     fun apply(context: Context, discreet: Boolean) {
         try {
             val pm = context.packageManager
-            val main = ComponentName(context.packageName, MAIN)
-            val alias = ComponentName(context.packageName, ALIAS)
+            val main = ComponentName(context.packageName, MAIN_ACTIVITY)
+            val defaultAlias = ComponentName(context.packageName, DEFAULT_ALIAS)
+            val discreetAlias = ComponentName(context.packageName, DISCREET_ALIAS)
             val enable = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             val disable = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             val flags = PackageManager.DONT_KILL_APP
+            // MainActivity itself must never be disabled (see reconcileOnLaunch).
+            pm.setComponentEnabledSetting(main, enable, flags)
             if (discreet) {
-                pm.setComponentEnabledSetting(alias, enable, flags)
-                pm.setComponentEnabledSetting(main, disable, flags)
+                pm.setComponentEnabledSetting(discreetAlias, enable, flags)
+                pm.setComponentEnabledSetting(defaultAlias, disable, flags)
             } else {
-                pm.setComponentEnabledSetting(main, enable, flags)
-                pm.setComponentEnabledSetting(alias, disable, flags)
+                pm.setComponentEnabledSetting(defaultAlias, enable, flags)
+                pm.setComponentEnabledSetting(discreetAlias, disable, flags)
             }
             context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
                 .edit().putBoolean("discreet_mode", discreet).apply()
+            // Refresh any placed Quick-Log widgets immediately.
+            val mgr = android.appwidget.AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(
+                ComponentName(context, QuickLogWidgetProvider::class.java))
+            if (ids.isNotEmpty()) {
+                val update = android.content.Intent(context, QuickLogWidgetProvider::class.java).apply {
+                    action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                    putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                }
+                context.sendBroadcast(update)
+            }
         } catch (_: Exception) { /* launcher swap is best-effort */ }
     }
 }

@@ -325,7 +325,7 @@ internal fun LabelScannerSheet(
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf<ScanDraft?>(null) }
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraUriStr by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
 
     fun sendScan(base64: String) {
         busy = true; status = "Reading the label… 🔎"
@@ -345,42 +345,48 @@ internal fun LabelScannerSheet(
         }
     }
 
-    fun handleBitmap(bitmap: Bitmap) {
-        val ratio = minOf(1.0, 1280.0 / maxOf(bitmap.width, bitmap.height))
-        val resized = if (ratio < 1.0) Bitmap.createScaledBitmap(
-            bitmap, (bitmap.width * ratio).toInt(),
-            (bitmap.height * ratio).toInt(), true) else bitmap
-        val output = java.io.ByteArrayOutputStream()
-        resized.compress(Bitmap.CompressFormat.JPEG, 85, output)
-        sendScan(Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP))
+    fun processUri(uri: Uri, failMsg: String) {
+        busy = true; status = "Preparing photo…"
+        scope.launch {
+            val base64Result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, bounds)
+                    } ?: throw IllegalStateException(failMsg)
+                    var sample = 1
+                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                    while (maxDim / sample > 2560) sample *= 2
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val bitmap = context.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, opts)
+                    } ?: throw IllegalStateException("That image couldn't be opened.")
+                    val ratio = minOf(1.0, 1280.0 / maxOf(bitmap.width, bitmap.height))
+                    val resized = if (ratio < 1.0) Bitmap.createScaledBitmap(
+                        bitmap, (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                        (bitmap.height * ratio).toInt().coerceAtLeast(1), true) else bitmap
+                    val output = java.io.ByteArrayOutputStream()
+                    resized.compress(Bitmap.CompressFormat.JPEG, 85, output)
+                    if (resized !== bitmap) resized.recycle()
+                    bitmap.recycle()
+                    Result.success(Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP))
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+            base64Result.onSuccess { sendScan(it) }
+                .onFailure { busy = false; status = it.message ?: failMsg }
+        }
     }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            try {
-                val raw = context.contentResolver.openInputStream(uri)
-                    ?.use { it.readBytes() }
-                    ?: throw IllegalStateException("Couldn't read that image.")
-                val bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size)
-                    ?: throw IllegalStateException("That image couldn't be opened.")
-                handleBitmap(bitmap)
-            } catch (e: Exception) { status = e.message ?: "Couldn't open image" }
-        }
+        if (uri != null) processUri(uri, "Couldn't read that image.")
     }
     val camera = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()) { success ->
-        val uri = cameraUri
-        if (success && uri != null) {
-            try {
-                val raw = context.contentResolver.openInputStream(uri)
-                    ?.use { it.readBytes() }
-                    ?: throw IllegalStateException("Couldn't read the photo.")
-                val bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size)
-                    ?: throw IllegalStateException("That photo couldn't be opened.")
-                handleBitmap(bitmap)
-            } catch (e: Exception) { status = e.message ?: "Couldn't open photo" }
-        }
+        val uri = cameraUriStr?.let { Uri.parse(it) }
+        if (success && uri != null) processUri(uri, "Couldn't read the photo.")
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = SheetColor,
@@ -398,11 +404,12 @@ internal fun LabelScannerSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy, onClick = {
                     try {
-                        val file = File(context.cacheDir,
+                        val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
+                        val file = File(shareDir,
                             "label_scan_${System.currentTimeMillis()}.jpg")
                         val uri = FileProvider.getUriForFile(
                             context, context.packageName + ".fileprovider", file)
-                        cameraUri = uri
+                        cameraUriStr = uri.toString()
                         camera.launch(uri)
                     } catch (e: Exception) {
                         status = e.message ?: "Camera unavailable — pick a photo instead."
@@ -575,6 +582,9 @@ internal fun AppLockScreen(accent: Color, onUnlocked: () -> Unit) {
     val hasPin = remember { AppLockStore.hasPin(context) }
     val canBiometric = remember { biometricAvailable(context) }
     var prompted by remember { mutableStateOf(false) }
+    var failCount by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    var lockoutUntilMs by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0L) }
+    val discreet = remember { DiscreetMode.isDiscreet(context) }
     LaunchedEffect(Unit) {
         if (canBiometric && !prompted) {
             prompted = true
@@ -583,11 +593,12 @@ internal fun AppLockScreen(accent: Color, onUnlocked: () -> Unit) {
     }
     Scaffold(containerColor = Color.Transparent) { pad ->
         Column(
-            Modifier.fillMaxSize().padding(pad).padding(24.dp),
+            Modifier.fillMaxSize().padding(pad).imePadding()
+                .verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (DiscreetMode.isDiscreet(context)) {
+            if (discreet) {
                 Text("📓", fontSize = 64.sp)
                 Text("Daily Notes", color = ConceptText, fontSize = 20.sp,
                     fontWeight = FontWeight.Bold)
@@ -597,7 +608,9 @@ internal fun AppLockScreen(accent: Color, onUnlocked: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Text("🔒 Locked", color = ConceptText, fontSize = 22.sp,
                 fontWeight = FontWeight.Black)
-            Text("Your stash, journal and chats stay private.",
+            Text(
+                if (discreet) "Enter your PIN or use biometrics to continue."
+                else "Your stash, journal and chats stay private.",
                 color = ConceptMuted, fontSize = 13.sp)
             Spacer(Modifier.height(20.dp))
             if (canBiometric) {
@@ -618,11 +631,26 @@ internal fun AppLockScreen(accent: Color, onUnlocked: () -> Unit) {
                     shape = RoundedCornerShape(999.dp))
                 Spacer(Modifier.height(10.dp))
                 Button(enabled = pin.length >= 4, onClick = {
-                    if (AppLockStore.verifyPin(context, pin)) {
-                        pin = ""; onUnlocked()
-                    } else {
-                        error = "Wrong PIN. Try again."
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now < lockoutUntilMs) {
+                        val secs = ((lockoutUntilMs - now) / 1000L).coerceAtLeast(1L)
+                        error = "Too many attempts. Try again in ${secs}s."
                         pin = ""
+                        return@Button
+                    }
+                    if (AppLockStore.verifyPin(context, pin)) {
+                        failCount = 0; lockoutUntilMs = 0L; pin = ""; onUnlocked()
+                    } else {
+                        failCount += 1
+                        pin = ""
+                        if (failCount >= 5) {
+                            val mult = 1L shl (failCount - 5).coerceAtMost(4)
+                            val delayMs = (30_000L * mult).coerceAtMost(300_000L)
+                            lockoutUntilMs = now + delayMs
+                            error = "Too many attempts. Locked for ${delayMs / 1000L}s."
+                        } else {
+                            error = "Wrong PIN. Try again (${5 - failCount} left before cooldown)."
+                        }
                     }
                 }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(

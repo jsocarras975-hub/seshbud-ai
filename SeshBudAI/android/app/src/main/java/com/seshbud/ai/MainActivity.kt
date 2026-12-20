@@ -141,7 +141,12 @@ private val Themes = linkedMapOf(
     "Sunset" to PistilOrange
 )
 private val Muted: Color get() = ConceptMuted
-private val http = OkHttpClient.Builder().callTimeout(150, TimeUnit.SECONDS).build()
+private val http = OkHttpClient.Builder()
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(120, TimeUnit.SECONDS)
+    .writeTimeout(60, TimeUnit.SECONDS)
+    .callTimeout(150, TimeUnit.SECONDS)
+    .build()
 private val jsonType = "application/json; charset=utf-8".toMediaType()
 
 /**
@@ -203,15 +208,15 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        backgroundedAtMs = System.currentTimeMillis()
+        backgroundedAtMs = android.os.SystemClock.elapsedRealtime()
     }
 
     override fun onStart() {
         super.onStart()
         // Re-lock after 2+ minutes in the background (quick photo-picker /
-        // camera trips don't trigger it).
+        // camera trips don't trigger it). Uses monotonic clock.
         if (backgroundedAtMs > 0L &&
-            System.currentTimeMillis() - backgroundedAtMs > 120_000L) {
+            android.os.SystemClock.elapsedRealtime() - backgroundedAtMs > 120_000L) {
             AppLockBus.relock.value = true
         }
         backgroundedAtMs = 0L
@@ -227,6 +232,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 2.1.0: heal discreet-mode component states from pre-wave builds
+        // (MainActivity disabled itself) before anything else runs.
+        DiscreetMode.reconcileOnLaunch(this)
         enableEdgeToEdge()
         // Smoke default: honor the saved choice; if none was ever made and
         // battery saver or reduced-motion (animator scale 0) is on, start
@@ -252,19 +260,40 @@ class MainActivity : FragmentActivity() {
             smokeMode = when (smokeModeState.value) {
                 "Subtle" -> "subtle"; "Off" -> "off"; else -> "full"
             })
+        val initialToken = SecureTokenStore.get(this)
         val activity = this
-        setContent { SeshBudTheme { SeshBudApp(SecureTokenStore.get(activity), { token ->
-            SecureTokenStore.put(activity, token)
-        }, { SecureTokenStore.put(activity, null) }) } }
+        setContent {
+            val s by settingsState
+            LaunchedEffect(s.discreetMode, s.appLockEnabled) {
+                if (s.discreetMode || s.appLockEnabled) {
+                    activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+            SeshBudTheme(activity) { SeshBudApp(initialToken, { token ->
+                SecureTokenStore.put(activity, token)
+            }, { SecureTokenStore.put(activity, null) }) }
+        }
     }
 }
 
 @Composable
-private fun SeshBudTheme(content: @Composable () -> Unit) {
+private fun SeshBudTheme(activity: FragmentActivity, content: @Composable () -> Unit) {
     val settings by settingsState
     val systemDark = isSystemInDarkTheme()
     val palette = paletteFor(settings.colorMode, systemDark)
     SideEffect { if (paletteState.value != palette) paletteState.value = palette }
+    DisposableEffect(palette.isLight) {
+        val style = if (palette.isLight) {
+            androidx.activity.SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        } else {
+            androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        }
+        activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        onDispose {}
+    }
     val scheme = if (palette.isLight) {
         lightColorScheme(background = palette.bg, surface = palette.sheet,
             primary = Mint, onBackground = palette.text, onSurface = palette.text,
@@ -331,10 +360,13 @@ private data class DoseLog(val id: String, val method: String, val amount: Strin
 private data class ActiveSesh(val id: String, val method: String, val strain: String, val startedAtMs: Long)
 
 private fun parseIsoMs(iso: String): Long = try {
-    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(iso)?.time
-        ?: System.currentTimeMillis()
-} catch (_: Exception) { System.currentTimeMillis() }
+    if (iso.isBlank()) 0L
+    else try { java.time.Instant.parse(iso).toEpochMilli() }
+    catch (_: Exception) {
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(iso)?.time ?: 0L
+    }
+} catch (_: Exception) { 0L }
 
 private fun saveBitmapToPhone(context: Context, bitmap: Bitmap): String {
     val name = "seshbud_${System.currentTimeMillis()}.jpg"
@@ -356,7 +388,8 @@ private fun saveBitmapToPhone(context: Context, bitmap: Bitmap): String {
 }
 
 private fun shareBitmap(context: Context, bitmap: Bitmap) {
-    val file = File(context.cacheDir, "seshbud_share.jpg")
+    val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
+    val file = File(shareDir, "seshbud_share.jpg")
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 92, it) }
     val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
     val share = Intent(Intent.ACTION_SEND).apply {
@@ -434,6 +467,9 @@ private data class GalleryImage(
 )
 private fun apiUrl(path: String) = SeshBudLogic.buildApiUrl(BuildConfig.SESHBUD_API_BASE_URL, path)
 
+internal class SessionExpiredException(message: String) : IllegalStateException(message)
+internal val sessionExpiredBus = mutableStateOf(false)
+
 internal suspend fun api(path: String, body: JSONObject?, token: String? = null, method: String = "POST"): JSONObject =
     withContext(Dispatchers.IO) {
         val builder = Request.Builder().url(apiUrl(path))
@@ -445,6 +481,10 @@ internal suspend fun api(path: String, body: JSONObject?, token: String? = null,
         else builder.post((body ?: JSONObject()).toString().toRequestBody(jsonType))
         http.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
+            if (response.code == 401 && token != null && !path.startsWith("/v1/auth/") && !path.startsWith("/v1/me/password")) {
+                sessionExpiredBus.value = true
+                throw SessionExpiredException("Session expired. Sign in again.")
+            }
             if (!response.isSuccessful) throw IllegalStateException(
                 try { JSONObject(text).optString("error", "Request failed (${response.code})") }
                 catch (_: Exception) { "Request failed (${response.code})" })
@@ -586,6 +626,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var showScanner by remember { mutableStateOf(false) }
     // Locked only when the lock was already on at cold start; turning it
     // on in Settings doesn't lock you out mid-session.
+    // remember, NOT rememberSaveable: a saved-state restore (process death /
+    // task restore) must never resurrect an unlocked session past app lock.
     var unlocked by remember {
         mutableStateOf(!settingsState.value.appLockEnabled) }
     var peakOverrides by remember { mutableStateOf(mapOf<String, Int>()) }
@@ -727,15 +769,17 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
         // Drives the orb's speaking mouth (1.8.2 glass smoke orb).
         engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) { speaking = true }
+            override fun onStart(utteranceId: String?) { voiceHandler.post { speaking = true } }
             override fun onDone(utteranceId: String?) {
-                speaking = false
-                // Hands-free: re-open the mic after the reply (2.0).
-                voiceHandler.post { onTtsDoneState.value?.invoke() }
+                voiceHandler.post {
+                    speaking = false
+                    // Hands-free: re-open the mic after the reply (2.0).
+                    onTtsDoneState.value?.invoke()
+                }
             }
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { speaking = false }
-            override fun onError(utteranceId: String?, errorCode: Int) { speaking = false }
+            override fun onError(utteranceId: String?) { voiceHandler.post { speaking = false } }
+            override fun onError(utteranceId: String?, errorCode: Int) { voiceHandler.post { speaking = false } }
         })
         tts = engine
         onDispose { engine?.stop(); engine?.shutdown(); tts = null; speaking = false }
@@ -900,6 +944,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
     DisposableEffect(Unit) {
         onDispose {
+            voiceHandler.removeCallbacksAndMessages(null)
             speechRecognizer?.cancel()
             speechRecognizer?.destroy()
             speechRecognizer = null
@@ -951,7 +996,47 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         scheduleSettingsSync()
     }
     fun savePrefs() = scheduleSettingsSync()
-    LaunchedEffect(token) {
+    fun wipeLocalUserData(wipeBiometric: Boolean, wipeGallery: Boolean) {
+        OfflineStore.clearAll(context)
+        context.getSharedPreferences("seshbud_onset_v2", Context.MODE_PRIVATE).edit().clear().apply()
+        context.getSharedPreferences("seshbud_gallery_meta", Context.MODE_PRIVATE).edit().clear().apply()
+        context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE).edit()
+            .remove("settings_json")
+            .remove("active_sesh_id").remove("active_sesh_method")
+            .remove("active_sesh_strain").remove("active_sesh_started_ms")
+            .remove("edible_wait_end_ms")
+            .apply()
+        try { File(context.cacheDir, "share").deleteRecursively() } catch (_: Exception) {}
+        if (wipeGallery) {
+            try { File(context.filesDir, "seshbud_gallery").deleteRecursively() } catch (_: Exception) {}
+        }
+        if (wipeBiometric) BiometricLogin.disable(context)
+        galleryThumbs.clear()
+        galleryImages = emptyList()
+        lines = listOf(ChatLine("Yo. I'm SeshBud. Fresh brain, fresh start. What's good?", true))
+        conversationId = null
+        conversations = emptyList()
+        memories = emptyList()
+        activeSesh = null
+        queuedCount = 0
+        cacheLoadedFor = ""
+    }
+    val sessionExpired by sessionExpiredBus
+    LaunchedEffect(sessionExpired) {
+        if (sessionExpired) {
+            sessionExpiredBus.value = false
+            clearScreens()
+            cancelSeshNotification(context)
+            cancelEdibleNotification(context)
+            wipeLocalUserData(wipeBiometric = false, wipeGallery = false)
+            unlocked = true
+            token = null
+            clearToken()
+            error = "Session expired — sign in again."
+        }
+    }
+    val isAppLocked = token != null && settings.appLockEnabled && !unlocked
+    LaunchedEffect(token, isAppLocked) {
         val prefs = context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
         voiceStyle = prefs.getString("voice_style", "Warm") ?: "Warm"
         themeName = prefs.getString("theme", "Mint") ?: "Mint"
@@ -971,6 +1056,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
         applySettingsSideEffects()
         seshMethod = settings.defaultMethod
+        if (isAppLocked) return@LaunchedEffect
         val current = token ?: return@LaunchedEffect
         try {
             val user = api("/v1/me", null, current, "GET").optJSONObject("user")
@@ -1373,8 +1459,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             }
         }
     }
-    LaunchedEffect(token) {
-        if (token != null) {
+    LaunchedEffect(token, isAppLocked) {
+        if (token != null && !isAppLocked) {
             refreshSesh()
             syncQueuedDoses()
             peakOverrides = OnsetCalibration.peakOverrides(context)
@@ -1382,7 +1468,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
     }
     // Offline cache: restore last chat for this account, then keep it fresh.
-    LaunchedEffect(token) {
+    LaunchedEffect(token, isAppLocked) {
+        if (isAppLocked) return@LaunchedEffect
         val current = token ?: return@LaunchedEffect
         val scopeKey = OfflineStore.accountScope(current)
         if (cacheLoadedFor == scopeKey) return@LaunchedEffect
@@ -1406,7 +1493,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             }
         }
     }
-    LaunchedEffect(lines, conversationId, token, busy) {
+    LaunchedEffect(lines, conversationId, token, busy, isAppLocked) {
+        if (isAppLocked) return@LaunchedEffect
         val current = token ?: return@LaunchedEffect
         if (lines.isEmpty() || busy) return@LaunchedEffect
         val arr = JSONArray()
@@ -1416,12 +1504,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
         OfflineStore.cacheChat(context, current, arr.toString(), conversationId)
     }
-    // Sync the dose queue when connectivity returns.
-    DisposableEffect(token) {
+    // Sync the dose queue when connectivity returns (marshaled onto main thread).
+    DisposableEffect(token, isAppLocked) {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE)
             as? ConnectivityManager
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { syncQueuedDoses() }
+            override fun onAvailable(network: Network) {
+                voiceHandler.post { if (!isAppLocked) syncQueuedDoses() }
+            }
         }
         try {
             manager?.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
@@ -1432,7 +1522,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         }
     }
     // Persistent sesh notification follows the active sesh (+ discreet mode).
-    LaunchedEffect(activeSesh?.id, settings.discreetMode) {
+    LaunchedEffect(activeSesh?.id, settings.discreetMode, isAppLocked) {
+        if (isAppLocked) return@LaunchedEffect
         val running = activeSesh
         if (running != null) {
             if (Build.VERSION.SDK_INT >= 33 &&
@@ -1453,37 +1544,54 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             AppLockBus.relock.value = false
         }
     }
-    // Widget / notification quick actions.
+    // Widget / notification quick actions (gated on lock & never silently mutating).
     val pendingQuick by QuickActionBus.pending
-    LaunchedEffect(pendingQuick, token, ageConfirmed) {
+    LaunchedEffect(pendingQuick, token, ageConfirmed, isAppLocked) {
         val action = pendingQuick ?: return@LaunchedEffect
-        if (token == null || !ageConfirmed) return@LaunchedEffect
+        if (token == null || !ageConfirmed || isAppLocked) return@LaunchedEffect
         QuickActionBus.pending.value = null
         when (action) {
-            QuickActionBus.LOG_DOSE -> quickLogDose()
+            QuickActionBus.LOG_DOSE -> { clearScreens(); showSesh = true }
             QuickActionBus.OPEN_SESH -> { clearScreens(); showSesh = true }
             QuickActionBus.SCAN_LABEL -> showScanner = true
         }
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            try {
-                val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("Couldn't read that image.")
-                val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size)
-                    ?: throw IllegalStateException("That image format couldn't be opened.")
-                val ratio = minOf(1.0, 1280.0 / maxOf(decoded.width, decoded.height))
-                val resized = if (ratio < 1.0) Bitmap.createScaledBitmap(
-                    decoded, (decoded.width * ratio).toInt(), (decoded.height * ratio).toInt(), true
-                ) else decoded
-                val output = java.io.ByteArrayOutputStream()
-                resized.compress(Bitmap.CompressFormat.JPEG, 82, output)
-                attachedImageBase64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
-                attachedImageMime = "image/jpeg"
-                if (resized !== decoded) resized.recycle()
-                if (decoded !== resized) decoded.recycle()
-                voiceStatus = "Image attached. Ask SeshBud about it."
-            } catch (e: Exception) { error = e.message ?: "Couldn't attach image" }
+            voiceStatus = "Attaching image…"
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    try {
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        context.contentResolver.openInputStream(uri)?.use {
+                            BitmapFactory.decodeStream(it, null, bounds)
+                        } ?: throw IllegalStateException("Couldn't read that image.")
+                        var sample = 1
+                        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                        while (maxDim / sample > 2560) sample *= 2
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        val decoded = context.contentResolver.openInputStream(uri)?.use {
+                            BitmapFactory.decodeStream(it, null, opts)
+                        } ?: throw IllegalStateException("That image format couldn't be opened.")
+                        val ratio = minOf(1.0, 1280.0 / maxOf(decoded.width, decoded.height))
+                        val resized = if (ratio < 1.0) Bitmap.createScaledBitmap(
+                            decoded, (decoded.width * ratio).toInt().coerceAtLeast(1),
+                            (decoded.height * ratio).toInt().coerceAtLeast(1), true
+                        ) else decoded
+                        val output = java.io.ByteArrayOutputStream()
+                        resized.compress(Bitmap.CompressFormat.JPEG, 82, output)
+                        val b64 = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                        if (resized !== decoded) resized.recycle()
+                        decoded.recycle()
+                        Result.success(b64)
+                    } catch (e: Exception) { Result.failure(e) }
+                }
+                res.onSuccess {
+                    attachedImageBase64 = it
+                    attachedImageMime = "image/jpeg"
+                    voiceStatus = "Image attached. Ask SeshBud about it."
+                }.onFailure { error = it.message ?: "Couldn't attach image" }
+            }
         }
     }
 
@@ -1503,15 +1611,15 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
 
     // 2.0 app lock (biometric/PIN) gates everything on cold start and
-    // after long backgrounding.
-    if (settings.appLockEnabled && !unlocked) {
+    // after long backgrounding (only when signed in).
+    if (isAppLocked) {
         AppLockScreen(Mint) { unlocked = true }
         return
     }
 
     if (!ageConfirmed) {
         Scaffold(containerColor = Color.Transparent) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad).padding(24.dp), verticalArrangement = Arrangement.Center,
+            Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 BudOrb(150.dp, accentState.value, active = false, listening = false, onTap = {})
                 Text("vibing", color = Muted, fontSize = 12.sp)
@@ -1549,7 +1657,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
 
     if (token == null) {
         Scaffold(containerColor = Color.Transparent) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad).padding(24.dp), verticalArrangement = Arrangement.Center,
+            Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 BudOrb(150.dp, accentState.value, active = busy, listening = false, onTap = {})
                 Text(if (busy) "thinking…" else "vibing", color = Muted, fontSize = 12.sp)
@@ -1575,6 +1683,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         try {
                             val result = api(if (register) "/v1/auth/register" else "/v1/auth/login",
                                 JSONObject().put("email", email.trim()).put("password", password))
+                            password = ""
+                            unlocked = true
                             token = result.getString("token"); saveToken(token!!)
                             if (BiometricLogin.canUse(context) &&
                                 !BiometricLogin.isEnabled(context) &&
@@ -1594,7 +1704,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     OutlinedButton(enabled = !busy, onClick = {
                         error = ""
                         BiometricLogin.login(context, onToken = { saved ->
-                            token = saved; saveToken(saved); password = ""
+                            unlocked = true; token = saved; saveToken(saved); password = ""
                         }, onError = { error = it })
                     }, modifier = Modifier.fillMaxWidth()) {
                         Text("👆 Use fingerprint", color = Mint)
@@ -1663,18 +1773,18 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
             title = { Text("Sign out?") },
-            text = { Text("You'll need your email and password to sign back in. " +
+            text = { Text("You'll need your email and password (or fingerprint login if enabled) to sign back in. " +
                 "Your account, memories, journal and stash stay saved.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSignOut = false
                     clearScreens()
-                    BiometricLogin.disable(context)
-                    OfflineStore.clearAll(context)
                     cancelSeshNotification(context)
                     cancelEdibleNotification(context)
-                    queuedCount = 0
-                    unlocked = false
+                    // Keep BiometricLogin enrolled across normal sign-out so
+                    // fingerprint login is reachable on the sign-in screen.
+                    wipeLocalUserData(wipeBiometric = false, wipeGallery = false)
+                    unlocked = true
                     token = null
                     clearToken()
                 }) { Text("Sign out", color = Color(0xFFFF9C9C)) }
@@ -1826,8 +1936,17 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     if (galleryThumbs.containsKey(id)) continue
                     try {
                         val remote = api("/v1/gallery/$id", null, token, "GET")
-                        val bytes = Base64.decode(remote.getString("imageBase64"), Base64.DEFAULT)
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { galleryThumbs[id] = it }
+                        val bmp = withContext(Dispatchers.IO) {
+                            val bytes = Base64.decode(remote.getString("imageBase64"), Base64.DEFAULT)
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                            var sample = 1
+                            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                            while (maxDim / sample > 320) sample *= 2
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                                BitmapFactory.Options().apply { inSampleSize = sample })
+                        }
+                        bmp?.let { galleryThumbs[id] = it }
                     } catch (_: Exception) { /* thumbnail is best-effort */ }
                 }
             } catch (_: Exception) {
@@ -1907,109 +2026,149 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 else if (visibleGallery.isEmpty()) Text(
                     "Nothing matches that filter yet.", color = Muted)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(visibleGallery) { item ->
-                        Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                val thumb = item.remoteId?.let { galleryThumbs[it] }
-                                    ?: if (item.remoteId == null) BitmapFactory.decodeFile(item.file.absolutePath) else null
-                                if (thumb != null) {
-                                    Image(thumb.asImageBitmap(), contentDescription = item.name,
-                                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
-                                        contentScale = ContentScale.Crop)
-                                    Spacer(Modifier.width(10.dp))
+                    items(visibleGallery, key = { it.remoteId ?: it.file.absolutePath }) { item ->
+                        val itemBitmap by produceState<Bitmap?>(
+                            initialValue = item.remoteId?.let { galleryThumbs[it] },
+                            key1 = item.file.absolutePath,
+                            key2 = item.remoteId,
+                            key3 = item.remoteId?.let { galleryThumbs[it] }
+                        ) {
+                            if (item.remoteId != null) {
+                                value = galleryThumbs[item.remoteId]
+                            } else {
+                                value = withContext(Dispatchers.IO) {
+                                    try {
+                                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        BitmapFactory.decodeFile(item.file.absolutePath, bounds)
+                                        var sample = 1
+                                        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                                        while (maxDim / sample > 256) sample *= 2
+                                        BitmapFactory.decodeFile(item.file.absolutePath,
+                                            BitmapFactory.Options().apply { inSampleSize = sample })
+                                    } catch (_: Exception) { null }
                                 }
-                                Text(item.name, color = ConceptText, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                                TextButton(onClick = {
-                                    if (item.remoteId == null) {
-                                        selectedGalleryImage = BitmapFactory.decodeFile(item.file.absolutePath)
-                                        showGallery = false
-                                        showImageStudio = true
-                                    } else {
-                                        busy = true
+                            }
+                        }
+                        Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    val thumb = itemBitmap
+                                    if (thumb != null) {
+                                        Image(thumb.asImageBitmap(), contentDescription = item.name,
+                                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
+                                            contentScale = ContentScale.Crop)
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                    Text(item.name, color = ConceptText, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                                    TextButton(onClick = {
+                                        if (item.remoteId == null) {
+                                            scope.launch {
+                                                selectedGalleryImage = withContext(Dispatchers.IO) {
+                                                    BitmapFactory.decodeFile(item.file.absolutePath)
+                                                }
+                                                showGallery = false
+                                                showImageStudio = true
+                                            }
+                                        } else {
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    val remote = api("/v1/gallery/${item.remoteId}", null, token, "GET")
+                                                    selectedGalleryImage = withContext(Dispatchers.IO) {
+                                                        val bytes = Base64.decode(remote.getString("imageBase64"), Base64.DEFAULT)
+                                                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                                    }
+                                                    showGallery = false; showImageStudio = true
+                                                } catch (e: Exception) { error = e.message ?: "Cloud image download failed" }
+                                                busy = false
+                                            }
+                                        }
+                                    }) { Text("Open", color = Mint) }
+                                    TextButton(onClick = {
                                         scope.launch {
                                             try {
-                                                val remote = api("/v1/gallery/${item.remoteId}", null, token, "GET")
-                                                val bytes = Base64.decode(remote.getString("imageBase64"), Base64.DEFAULT)
-                                                selectedGalleryImage = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                                showGallery = false; showImageStudio = true
-                                            } catch (e: Exception) { error = e.message ?: "Cloud image download failed" }
-                                            busy = false
+                                                if (item.remoteId != null) {
+                                                    api("/v1/gallery/${item.remoteId}", null, token, "DELETE")
+                                                    galleryThumbs.remove(item.remoteId)
+                                                } else {
+                                                    withContext(Dispatchers.IO) { item.file.delete() }
+                                                }
+                                                galleryImages = galleryImages.filterNot { it == item }
+                                            } catch (e: Exception) { error = e.message ?: "Image delete failed" }
                                         }
-                                    }
-                                }) { Text("Open", color = Mint) }
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        try {
-                                            if (item.remoteId != null) api("/v1/gallery/${item.remoteId}", null, token, "DELETE")
-                                            else item.file.delete()
-                                            galleryImages = galleryImages.filterNot { it == item }
-                                        } catch (e: Exception) { error = e.message ?: "Image delete failed" }
-                                    }
-                                }) { Text("Delete", color = Color(0xFFFF9C9C)) }
-                            }
-                            val itemBitmap = item.remoteId?.let { galleryThumbs[it] }
-                                ?: if (item.remoteId == null) BitmapFactory.decodeFile(item.file.absolutePath) else null
-                            if (itemBitmap != null) {
-                                Row(Modifier.padding(start = 10.dp, bottom = 6.dp)) {
-                                    TextButton(onClick = {
-                                        try { galleryStatus = saveBitmapToPhone(context, itemBitmap) }
-                                        catch (e: Exception) { error = e.message ?: "Save failed" }
-                                    }) { Text("Save", color = Mint, fontSize = 11.sp) }
-                                    TextButton(onClick = {
-                                        try { shareBitmap(context, itemBitmap) }
-                                        catch (e: Exception) { error = e.message ?: "Share failed" }
-                                    }) { Text("Share", color = Mint, fontSize = 11.sp) }
-                                    TextButton(onClick = {
-                                        try { setWallpaper(context, itemBitmap); galleryStatus = "Wallpaper set 🖼️" }
-                                        catch (e: Exception) { error = e.message ?: "Wallpaper failed" }
-                                    }) { Text("Wallpaper", color = Mint, fontSize = 11.sp) }
-                                    TextButton(onClick = {
-                                        // Remix-to-edit: open in Studio prefilled.
-                                        selectedGalleryImage = itemBitmap
-                                        imageEditPrompt = "Remix this image: "
-                                        showGallery = false
-                                        showImageStudio = true
-                                    }) { Text("🎨 Remix", color = Mint, fontSize = 11.sp) }
+                                    }) { Text("Delete", color = Color(0xFFFF9C9C)) }
                                 }
-                            }
-                            Row(Modifier.padding(start = 10.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = {
-                                    val next = item.copy(favorite = !item.favorite)
-                                    galleryImages = galleryImages.map {
-                                        if (it == item) next else it }
-                                    scope.launch {
-                                        try {
-                                            if (item.remoteId != null) {
-                                                api("/v1/gallery/${item.remoteId}/meta",
-                                                    JSONObject()
-                                                        .put("favorite", next.favorite)
-                                                        .put("tags", JSONArray(next.tags)),
-                                                    token, "PATCH")
-                                            } else {
-                                                saveLocalGalleryMeta(context, item.name,
-                                                    V2Logic.GalleryMeta(
-                                                        next.favorite, next.tags))
+                                if (itemBitmap != null) {
+                                    val bmp = itemBitmap!!
+                                    Row(Modifier.padding(start = 10.dp, bottom = 6.dp)) {
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                try { galleryStatus = withContext(Dispatchers.IO) { saveBitmapToPhone(context, bmp) } }
+                                                catch (e: Exception) { error = e.message ?: "Save failed" }
                                             }
-                                        } catch (e: Exception) {
-                                            error = e.message ?: "Favorite failed"
-                                        }
+                                        }) { Text("Save", color = Mint, fontSize = 11.sp) }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                try { withContext(Dispatchers.IO) { shareBitmap(context, bmp) } }
+                                                catch (e: Exception) { error = e.message ?: "Share failed" }
+                                            }
+                                        }) { Text("Share", color = Mint, fontSize = 11.sp) }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) { setWallpaper(context, bmp) }
+                                                    galleryStatus = "Wallpaper set 🖼️"
+                                                } catch (e: Exception) { error = e.message ?: "Wallpaper failed" }
+                                            }
+                                        }) { Text("Wallpaper", color = Mint, fontSize = 11.sp) }
+                                        TextButton(onClick = {
+                                            // Remix-to-edit: open in Studio prefilled.
+                                            selectedGalleryImage = bmp
+                                            imageEditPrompt = "Remix this image: "
+                                            showGallery = false
+                                            showImageStudio = true
+                                        }) { Text("🎨 Remix", color = Mint, fontSize = 11.sp) }
                                     }
-                                }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                    Text(if (item.favorite) "★ Favorite" else "☆ Favorite",
-                                        color = if (item.favorite) ConceptGold else Muted,
-                                        fontSize = 11.sp)
                                 }
-                                if (item.tags.isNotEmpty()) {
-                                    Text(item.tags.joinToString(" ") { "#$it" },
-                                        color = Mint, fontSize = 11.sp,
-                                        modifier = Modifier.weight(1f))
-                                } else Spacer(Modifier.weight(1f))
-                                TextButton(onClick = {
-                                    tagEditItem = item
-                                    tagEditText = item.tags.joinToString(", ")
-                                }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                    Text("🏷 Tags", color = Mint, fontSize = 11.sp)
+                                Row(Modifier.padding(start = 10.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = {
+                                        val next = item.copy(favorite = !item.favorite)
+                                        galleryImages = galleryImages.map {
+                                            if (it == item) next else it }
+                                        scope.launch {
+                                            try {
+                                                if (item.remoteId != null) {
+                                                    api("/v1/gallery/${item.remoteId}/meta",
+                                                        JSONObject()
+                                                            .put("favorite", next.favorite)
+                                                            .put("tags", JSONArray(next.tags)),
+                                                        token, "PATCH")
+                                                } else {
+                                                    saveLocalGalleryMeta(context, item.name,
+                                                        V2Logic.GalleryMeta(
+                                                            next.favorite, next.tags))
+                                                }
+                                            } catch (e: Exception) {
+                                                error = e.message ?: "Favorite failed"
+                                            }
+                                        }
+                                    }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text(if (item.favorite) "★ Favorite" else "☆ Favorite",
+                                            color = if (item.favorite) ConceptGold else Muted,
+                                            fontSize = 11.sp)
+                                    }
+                                    if (item.tags.isNotEmpty()) {
+                                        Text(item.tags.joinToString(" ") { "#$it" },
+                                            color = Mint, fontSize = 11.sp,
+                                            modifier = Modifier.weight(1f))
+                                    } else Spacer(Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        tagEditItem = item
+                                        tagEditText = item.tags.joinToString(", ")
+                                    }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                        Text("🏷 Tags", color = Mint, fontSize = 11.sp)
+                                    }
                                 }
                             }
                         }
@@ -2027,7 +2186,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 actions = { TextButton(onClick = { showGallery = true; showImageStudio = false }) { Text("Gallery", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
         }) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SegmentedRow(listOf("Create", "Vault"), "Create", Mint) {
                     if (it == "Vault") goTab("Vault")
                 }
@@ -2040,13 +2199,23 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         scope.launch {
                             try {
                                 val result = api("/v1/images/generate", JSONObject().put("prompt", imagePrompt), token)
-                                val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
-                                generatedImage = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                    ?: throw IllegalStateException("The generated image could not be decoded.")
-                                saveImageToGallery(generatedImage!!)
+                                val (decoded, files) = withContext(Dispatchers.IO) {
+                                    val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
+                                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                        ?: throw IllegalStateException("The generated image could not be decoded.")
+                                    val directory = File(context.filesDir, "seshbud_gallery").apply { mkdirs() }
+                                    val file = File(directory, "seshbud_${System.currentTimeMillis()}.jpg")
+                                    file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                                    val list = directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg","jpeg","png") }
+                                        ?.sortedByDescending { it.lastModified() }?.map { GalleryImage(it.name, it) } ?: emptyList()
+                                    bmp to list
+                                }
+                                generatedImage = decoded
+                                galleryImages = files
                                 selectedGalleryImage = null
                                 voiceStatus = if ((!result.isNull("galleryId") && result.optString("galleryId").isNotBlank()))
-                                    "Saved to your cloud vault ☁" else "Saved on this device."} catch (e: Exception) { error = e.message ?: "Image generation failed" }
+                                    "Saved to your cloud vault ☁" else "Saved on this device."
+                            } catch (e: Exception) { error = e.message ?: "Image generation failed" }
                             busy = false
                         }
                     }, enabled = !busy && imagePrompt.trim().length >= 3,
@@ -2061,16 +2230,24 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         modifier = Modifier.fillMaxWidth().weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = {
-                            try { voiceStatus = saveBitmapToPhone(context, bitmap) }
-                            catch (e: Exception) { error = e.message ?: "Save failed" }
+                            scope.launch {
+                                try { voiceStatus = withContext(Dispatchers.IO) { saveBitmapToPhone(context, bitmap) } }
+                                catch (e: Exception) { error = e.message ?: "Save failed" }
+                            }
                         }) { Text("Save to phone", color = Mint, fontSize = 11.sp) }
                         OutlinedButton(onClick = {
-                            try { shareBitmap(context, bitmap) }
-                            catch (e: Exception) { error = e.message ?: "Share failed" }
+                            scope.launch {
+                                try { withContext(Dispatchers.IO) { shareBitmap(context, bitmap) } }
+                                catch (e: Exception) { error = e.message ?: "Share failed" }
+                            }
                         }) { Text("Share", color = Mint, fontSize = 11.sp) }
                         OutlinedButton(onClick = {
-                            try { setWallpaper(context, bitmap); voiceStatus = "Wallpaper set 🖼️" }
-                            catch (e: Exception) { error = e.message ?: "Wallpaper failed" }
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { setWallpaper(context, bitmap) }
+                                    voiceStatus = "Wallpaper set 🖼️"
+                                } catch (e: Exception) { error = e.message ?: "Wallpaper failed" }
+                            }
                         }) { Text("Wallpaper", color = Mint, fontSize = 11.sp) }
                     }
                     if (voiceStatus.isNotBlank()) Text(voiceStatus, color = Mint, fontSize = 11.sp)
@@ -2081,16 +2258,25 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         busy = true; error = ""
                         scope.launch {
                             try {
+                                val encoded = withContext(Dispatchers.IO) { bitmapToBase64(downscaleForEdit(bitmap)) }
                                 val result = api("/v1/images/edit", JSONObject()
                                     .put("prompt", imageEditPrompt)
-                                    .put("imageData", bitmapToBase64(downscaleForEdit(bitmap)))
+                                    .put("imageData", encoded)
                                     .put("imageMime", "image/jpeg"), token)
-                                val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
-                                val edited = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                    ?: throw IllegalStateException("The edited image could not be decoded.")
+                                val (edited, files) = withContext(Dispatchers.IO) {
+                                    val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
+                                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                        ?: throw IllegalStateException("The edited image could not be decoded.")
+                                    val directory = File(context.filesDir, "seshbud_gallery").apply { mkdirs() }
+                                    val file = File(directory, "seshbud_${System.currentTimeMillis()}.jpg")
+                                    file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                                    val list = directory.listFiles()?.filter { it.isFile && it.extension.lowercase() in listOf("jpg","jpeg","png") }
+                                        ?.sortedByDescending { it.lastModified() }?.map { GalleryImage(it.name, it) } ?: emptyList()
+                                    bmp to list
+                                }
                                 generatedImage = edited
+                                galleryImages = files
                                 selectedGalleryImage = null
-                                saveImageToGallery(edited)
                                 voiceStatus = if ((!result.isNull("galleryId") && result.optString("galleryId").isNotBlank()))
                                     "Edit saved to your cloud vault ☁" else "Edit saved on this device."
                                 imageEditPrompt = ""
@@ -2138,8 +2324,10 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 scope.launch {
                     try {
                         val result = api("/v1/me/export", null, token, "GET")
-                        val file = File(context.cacheDir, "seshbud-export.json")
-                        file.writeText(result.toString(2))
+                        val file = withContext(Dispatchers.IO) {
+                            val dir = File(context.cacheDir, "share").apply { mkdirs() }
+                            File(dir, "seshbud-export.json").apply { writeText(result.toString(2)) }
+                        }
                         val uri = FileProvider.getUriForFile(context,
                             context.packageName + ".fileprovider", file)
                         val share = Intent(Intent.ACTION_SEND).apply {
@@ -2181,14 +2369,22 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
             },
             onSignOut = { confirmSignOut = true },
-            onEnableBiometricLogin = {
+            onEnableBiometricLogin = { onResult ->
                 val current = token
                 if (current != null) {
                     BiometricLogin.enroll(context, current,
                         email.trim().ifBlank {
                             BiometricLogin.savedEmail(context) },
-                        onDone = { voiceStatus = "Fingerprint login on 👆" },
-                        onError = { error = it })
+                        onDone = {
+                            voiceStatus = "Fingerprint login on 👆"
+                            onResult(true)
+                        },
+                        onError = {
+                            error = it
+                            onResult(false)
+                        })
+                } else {
+                    onResult(false)
                 }
             },
             onDeleteAccount = { deletePassword ->
@@ -2197,10 +2393,12 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     try {
                         api("/v1/me", JSONObject().put("password", deletePassword),
                             token, "DELETE")
-                        OfflineStore.clearAll(context)
+                        // Same notification teardown as sign-out: no sesh /
+                        // edible notification may outlive the deleted account.
                         cancelSeshNotification(context)
                         cancelEdibleNotification(context)
-                        BiometricLogin.disable(context)
+                        wipeLocalUserData(wipeBiometric = true, wipeGallery = true)
+                        unlocked = true
                         clearToken(); token = null; clearScreens()
                     } catch (e: Exception) {
                         error = e.message ?: "Account deletion failed"
@@ -2228,12 +2426,34 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
 
     if (showMemories) {
+        var confirmDeleteAllMemories by remember { mutableStateOf(false) }
         LaunchedEffect(token) {
             try {
                 val result = api("/v1/memories", null, token, "GET")
                 val arr = result.optJSONArray("memories") ?: JSONArray()
                 memories = (0 until arr.length()).map { val m = arr.getJSONObject(it); m.optString("id") to m.optString("content") }
             } catch (e: Exception) { error = e.message ?: "Couldn't load memories" }
+        }
+        if (confirmDeleteAllMemories) {
+            AlertDialog(
+                onDismissRequest = { confirmDeleteAllMemories = false },
+                title = { Text("Delete all memories?") },
+                text = { Text("This permanently removes every saved memory from your account.") },
+                confirmButton = {
+                    TextButton(enabled = !busy, onClick = {
+                        confirmDeleteAllMemories = false
+                        busy = true
+                        scope.launch {
+                            try { api("/v1/memories", null, token, "DELETE"); memories = emptyList() }
+                            catch (e: Exception) { error = e.message ?: "Delete failed" }
+                            busy = false
+                        }
+                    }) { Text("Delete all", color = Color(0xFFFF9C9C)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDeleteAllMemories = false }) { Text("Cancel") }
+                }
+            )
         }
         Scaffold(containerColor = Color.Transparent, bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } }, topBar = {
             TopAppBar(title = { Text("Your Bud's Memory", color = ConceptText) },
@@ -2272,14 +2492,13 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         Text("Cancel edit", color = Muted)
                     }
                 }
-                TextButton(onClick = {
-                    busy = true
-                    scope.launch { try { api("/v1/memories", null, token, "DELETE"); memories = emptyList() }
-                        catch (e: Exception) { error = e.message ?: "Delete failed" }; busy = false }
-                }) { Text("Delete all memories", color = Color(0xFFFF9C9C)) }
+                TextButton(enabled = memories.isNotEmpty() && !busy,
+                    onClick = { confirmDeleteAllMemories = true }) {
+                    Text("Delete all memories", color = Color(0xFFFF9C9C))
+                }
                 if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(memories) { memory -> Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                    items(memories, key = { it.first }) { memory -> Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(memory.second, Modifier.weight(1f), color = ConceptText)
                             TextButton(onClick = {
@@ -2426,7 +2645,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
                 if (strains.isEmpty()) Text("Nothing logged yet. Your first entry teaches SeshBud your taste.", color = Muted)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(strains) { log ->
+                    items(strains, key = { it.id }) { log ->
                         Surface(color = Panel, border = BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -3332,7 +3551,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         "No conversations yet. Say hi to your Bud 💬",
                         color = Muted, fontSize = 12.sp)
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(conversations) { item ->
+                        items(conversations, key = { it.first }) { item ->
                             Surface(color = Panel,
                                 border = BorderStroke(1.dp, GlassBorder),
                                 shape = RoundedCornerShape(18.dp),

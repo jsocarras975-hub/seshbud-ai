@@ -59,6 +59,7 @@ internal object SeshBudLogic {
         peakOverrides: Map<String, Int> = emptyMap()
     ): Double =
         doses.sumOf { (method, loggedAtMs) ->
+            if (atMs < loggedAtMs) return@sumOf 0.0
             val (defaultPeakMin, sigmaMin) =
                 onsetWindows[method] ?: onsetWindows.getValue("other")
             val peakMin = peakOverrides[method] ?: defaultPeakMin

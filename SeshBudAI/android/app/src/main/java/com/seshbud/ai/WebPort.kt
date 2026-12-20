@@ -114,8 +114,12 @@ private fun JSONObject.optTerpenes(): String {
 }
 
 private fun parseIsoMsWp(iso: String): Long = try {
-    if (iso.isBlank()) 0L else SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(iso)?.time ?: 0L
+    if (iso.isBlank()) 0L
+    else try { java.time.Instant.parse(iso).toEpochMilli() }
+    catch (_: Exception) {
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(iso)?.time ?: 0L
+    }
 } catch (_: Exception) { 0L }
 
 internal fun parseStashItems(result: JSONObject): List<StashItem> {
@@ -151,11 +155,11 @@ internal fun chemLabel(
 
 internal fun trimNum(v: Double): String =
     if (v % 1.0 == 0.0) v.toInt().toString()
-    else "%.1f".format(v)
+    else "%.1f".format(Locale.US, v)
 
 internal fun fmtClock(totalSec: Long): String {
     val s = maxOf(0, totalSec)
-    return "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
+    return "%d:%02d:%02d".format(Locale.US, s / 3600, (s % 3600) / 60, s % 60)
 }
 
 internal fun fmtDuration(ms: Long): String {
@@ -165,7 +169,10 @@ internal fun fmtDuration(ms: Long): String {
 
 internal fun openUrl(context: Context, url: String) {
     try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        val uri = Uri.parse(url.trim())
+        val scheme = uri.scheme?.lowercase(Locale.US)
+        if (scheme != "https" && scheme != "http") return
+        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
     } catch (_: Exception) { /* no browser/app for this link */ }
 }
 
@@ -193,7 +200,8 @@ internal fun wpSaveBitmap(context: Context, bitmap: Bitmap, png: Boolean = false
 
 internal fun wpShareBitmap(context: Context, bitmap: Bitmap, png: Boolean = false) {
     val ext = if (png) "png" else "jpg"
-    val file = File(context.cacheDir, "seshbud_share.$ext")
+    val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
+    val file = File(shareDir, "seshbud_share.$ext")
     file.outputStream().use {
         bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it)
     }
@@ -309,10 +317,7 @@ internal fun ToleranceCard(token: String?, api: WpApi, sessionsThisWeek: Int, ac
             var d7 = 0
             for (i in 0 until arr.length()) {
                 val logged = arr.getJSONObject(i).optString("logged_at")
-                val ms = try {
-                    SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-                        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(logged)?.time ?: 0L
-                } catch (_: Exception) { 0L }
+                val ms = parseIsoMsWp(logged)
                 if (ms >= weekAgo) d7++
             }
             pct = SeshBudLogic.tolerancePct(d7, sessionsThisWeek)
@@ -500,7 +505,7 @@ internal fun StashScreen(
                                 if (chem.isNotBlank()) Text(chem, color = accent,
                                     fontSize = 11.sp)
                             }
-                            Text("%.1fg".format(item.grams), color = accent,
+                            Text("%.1fg".format(Locale.US, item.grams), color = accent,
                                 fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -516,7 +521,7 @@ internal fun StashScreen(
                                     busy = false
                                 }
                             }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("−${"%.1f".format(doseIncrementGrams)}g", color = accent, fontSize = 12.sp)
+                                Text("−${"%.1f".format(Locale.US, doseIncrementGrams)}g", color = accent, fontSize = 12.sp)
                             }
                             OutlinedButton(enabled = !busy, onClick = {
                                 busy = true
@@ -529,7 +534,7 @@ internal fun StashScreen(
                                     busy = false
                                 }
                             }, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text("+${"%.1f".format(doseIncrementGrams)}g", color = accent, fontSize = 12.sp)
+                                Text("+${"%.1f".format(Locale.US, doseIncrementGrams)}g", color = accent, fontSize = 12.sp)
                             }
                             Spacer(Modifier.weight(1f))
                             TextButton(onClick = {
@@ -619,7 +624,10 @@ internal fun StashScreen(
                     Text(if (editing != null) "Save changes" else "Add to stash")
                 }
                 if (editing != null) {
-                    OutlinedButton(onClick = { editing = null; name = ""; grams = ""; notes = "" }) {
+                    OutlinedButton(onClick = {
+                        editing = null; name = ""; grams = ""; notes = ""
+                        thc = ""; cbd = ""; terpenes = ""; pricePerGram = ""
+                    }) {
                         Text("Cancel edit", color = accent)
                     }
                 }
@@ -784,7 +792,7 @@ internal fun renderSeshCardV2(
                     0f, 0f, 0f, h.toFloat(),
                     intArrayOf(
                         android.graphics.Color.rgb(10, 26, 16),
-                        android.graphics.Color.rgb(38, 18, 58)),
+                        android.graphics.Color.rgb(16, 36, 18)),
                     null, android.graphics.Shader.TileMode.CLAMP)
             }
             cx.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
@@ -828,7 +836,7 @@ internal fun renderSeshCardV2(
             shape.close()
             cx.drawPath(shape, android.graphics.Paint(
                 android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.argb(120, 196, 166, 255)
+                color = android.graphics.Color.argb(120, 245, 197, 66)
                 style = android.graphics.Paint.Style.FILL
             })
             cx.drawPath(shape, android.graphics.Paint(
@@ -849,7 +857,7 @@ internal fun renderSeshCardV2(
                     0f, 0f, w.toFloat(), h.toFloat(),
                     intArrayOf(
                         android.graphics.Color.rgb(7, 19, 11),
-                        android.graphics.Color.rgb(24, 14, 44)),
+                        android.graphics.Color.rgb(18, 32, 16)),
                     null, android.graphics.Shader.TileMode.CLAMP)
             }
             cx.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
@@ -929,7 +937,6 @@ internal fun ToolkitScreen(
                 edibleEndMs = null
                 status = "🍬 Edible wait complete — check in with yourself before taking more."
                 onStatus(status)
-                notifyEdibleDone(context)
                 break
             }
             delay(1000)

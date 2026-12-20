@@ -62,8 +62,9 @@ function parseClause(rawClause: string): ProposedAction | null {
   const text = clause.toLowerCase();
 
   // Safety rails: questions and negations never become proposals.
+  if (/\?$/.test(clause)) return null;
   if (/^(should|can|could|would|what|when|where|why|how|is|are|do|does|did)\b/.test(text)) return null;
-  if (/\b(don'?t|do not|never|stop logging|no need to)\b/.test(text)) return null;
+  if (/\b(don'?t|do not|didn'?t|did not|haven'?t|won'?t|never|stop logging|no need to)\b/.test(text)) return null;
 
   // --- remember / add_memory -------------------------------------------
   const memory = clause.match(/^(?:please\s+)?remember(?:\s+that)?\s+(.+)$/i)
@@ -101,11 +102,13 @@ function parseClause(rawClause: string): ProposedAction | null {
     const amount = Number(stashMatch[2]);
     if (Number.isFinite(amount) && amount > 0 && amount <= 100000) {
       const negative = ['subtract', 'remove', 'removed', 'deduct', 'take', 'took', 'use', 'used'].includes(verb);
-      const strain = cleanName((stashMatch[3] ?? stashMatch[4])?.replace(/\s+(?:to|from)\s+(?:my\s+)?stash.*$/i, ''));
+      const rawStrain = (stashMatch[3] ?? stashMatch[4])?.replace(/\s+(?:to|from)\s+(?:my\s+)?stash.*$/i, '');
+      const strain = cleanName(rawStrain).replace(/^(?:my|the|your)$/i, '').trim();
+      if (!strain) return null; // executor requires strainName or stashItemId
       const deltaGrams = negative ? -amount : amount;
       return propose('adjust_stash',
-        `${negative ? 'Subtract' : 'Add'} ${amount}g ${negative ? 'from' : 'to'} ${strain ? titleCaseName(strain) : 'your stash'}`,
-        { deltaGrams, strainName: strain ? titleCaseName(strain) : '' });
+        `${negative ? 'Subtract' : 'Add'} ${amount}g ${negative ? 'from' : 'to'} ${titleCaseName(strain)}`,
+        { deltaGrams, strainName: titleCaseName(strain) });
     }
   }
 
@@ -131,9 +134,14 @@ function parseClause(rawClause: string): ProposedAction | null {
     const body = journal[1].trim();
     const ratingMatch = body.match(/\b([1-5])\s*(?:stars?|\/\s*5)\b/i);
     const rating = ratingMatch ? Number(ratingMatch[1]) : 3;
-    // Strain is the text before the first comma / dash / "was|made|felt".
-    const strainPart = cleanName(body.split(/\s*(?:,|—|–|-|\bwas\b|\bmade\b|\bfelt\b|\bgave\b)/i)[0]);
-    const rest = body.slice(strainPart.length).replace(/^[\s,—–-]+/, '')
+    // Strain is the text before the first comma / dash / "was|made|felt|gave".
+    const sepMatch = body.match(/\s*(?:,|—|–|-|\bwas\b|\bmade\b|\bfelt\b|\bgave\b)\s*/i);
+    const rawStrain = sepMatch && sepMatch.index !== undefined ? body.slice(0, sepMatch.index) : body;
+    const rawRest = sepMatch && sepMatch.index !== undefined
+      ? body.slice(sepMatch.index + sepMatch[0].length)
+      : '';
+    const strainPart = cleanName(rawStrain);
+    const rest = rawRest.replace(/^[\s,—–-]+/, '')
       .replace(/\b[1-5]\s*(?:stars?|\/\s*5)\b/i, '').trim();
     if (strainPart) {
       return propose('add_journal',
@@ -148,9 +156,15 @@ function parseClause(rawClause: string): ProposedAction | null {
   const mgMatch = text.match(/\b(\d+(?:\.\d+)?)\s*mg\b/);
   const gramMatch = text.match(/\b(\d+(?:\.\d+)?)\s*(?:g|grams?)\b/);
   if (doseVerb && (mgMatch || gramMatch || /\b(edible|gummy|bowl|joint|blunt|hit|dab)\b/.test(text))) {
+    const parsedMg = mgMatch ? Number(mgMatch[1]) : null;
+    if (parsedMg !== null && !(Number.isFinite(parsedMg) && parsedMg > 0 && parsedMg <= 10000)) {
+      return null;
+    }
     const method = methodFrom(text);
     const timerMatch = text.match(/\btimer\s+(?:for\s+)?(\d{1,3})\s*(?:min|minutes?)\b/)
       ?? text.match(/\bremind me in\s+(\d{1,3})\s*(?:min|minutes?)\b/);
+    const parsedTimer = timerMatch ? Number(timerMatch[1]) : null;
+    const validTimer = parsedTimer !== null && parsedTimer >= 5 && parsedTimer <= 240 ? parsedTimer : null;
     const strain = cleanName(clause.match(/\bof\s+([A-Za-z][A-Za-z0-9' -]{1,60})$/i)?.[1]);
     const payload: Record<string, unknown> = {
       method,
@@ -159,10 +173,10 @@ function parseClause(rawClause: string): ProposedAction | null {
         : (text.match(/\b(1\s+)?(gummy|bowl|joint|blunt|hit|dab|edible)\b/)?.[0] ?? ''),
       strainName: strain ? titleCaseName(strain) : ''
     };
-    if (mgMatch) payload.mg = Number(mgMatch[1]);
+    if (parsedMg !== null) payload.mg = parsedMg;
     // Edibles get an onset timer by default (90 min) unless one was named.
-    if (method === 'edible') payload.timerMinutes = timerMatch ? Number(timerMatch[1]) : 90;
-    else if (timerMatch) payload.timerMinutes = Number(timerMatch[1]);
+    if (method === 'edible') payload.timerMinutes = validTimer ?? 90;
+    else if (validTimer !== null) payload.timerMinutes = validTimer;
     const labelBits = [payload.amountLabel, method, payload.strainName].filter(Boolean).join(' ');
     return propose('log_dose',
       `Log dose: ${labelBits}${payload.timerMinutes ? ` + ${payload.timerMinutes} min timer` : ''}`,
@@ -174,15 +188,21 @@ function parseClause(rawClause: string): ProposedAction | null {
 
 /**
  * Parse a chat message into zero or more proposed actions. Clauses split on
- * "then" / ";" / " and " so "log a 10mg gummy and start a sesh" proposes
- * both. Pure: no I/O, no execution.
+ * "and then" / "then" / ";" / " and " so "log a 10mg gummy and start a sesh"
+ * proposes both. Pure: no I/O, no execution.
  */
 export function parseActions(message: string): ProposedAction[] {
   if (typeof message !== 'string') return [];
   const trimmed = message.trim().slice(0, 2000);
   if (!trimmed) return [];
+  // Keep explicit "remember ..." statements intact so internal "then" isn't split.
+  if (/^(?:please\s+)?remember(?:\s+that)?\s+/i.test(trimmed) ||
+      /^(?:please\s+)?(?:save|note)\s+(?:a\s+)?memory[:\s]+/i.test(trimmed)) {
+    const single = parseClause(trimmed);
+    return single ? [single] : [];
+  }
   const clauses = trimmed
-    .split(/\s*(?:;|\bthen\b|\band then\b)\s*/i)
+    .split(/\s*(?:;|\band\s+then\b|\bthen\b)\s*/i)
     .flatMap(part => part.split(/\s+and\s+(?=(?:log|start|end|add|subtract|remove|remember|check|journal|take|took)\b)/i));
   const actions: ProposedAction[] = [];
   for (const clause of clauses) {

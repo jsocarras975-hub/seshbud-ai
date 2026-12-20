@@ -65,7 +65,10 @@ export function computeSweetSpot(input: {
   const strains = input.strains ?? [];
   const stash = input.stash ?? [];
 
-  const dayKey = (d: string | Date) => new Date(d).toISOString().slice(0, 10);
+  const dayKey = (d: string | Date) =>
+    typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d)
+      ? d.slice(0, 10)
+      : new Date(d).toISOString().slice(0, 10);
   const moodByDay = new Map<string, number>();
   for (const c of checkins) moodByDay.set(dayKey(c.day), Number(c.mood));
 
@@ -88,8 +91,11 @@ export function computeSweetSpot(input: {
   if (doses.length) {
     const perBucket = BUCKETS.map(b => ({ ...b, count: 0, moods: [] as number[] }));
     for (const d of doses) {
-      const hour = new Date(d.logged_at).getUTCHours();
+      const dt = new Date(d.logged_at);
+      if (Number.isNaN(dt.getTime())) continue;
+      const hour = dt.getUTCHours();
       const bucket = perBucket[Math.floor(hour / 3)];
+      if (!bucket) continue;
       bucket.count += 1;
       const mood = moodByDay.get(dayKey(d.logged_at));
       if (mood !== undefined) bucket.moods.push(mood);
@@ -125,17 +131,18 @@ export function computeSweetSpot(input: {
     .sort((a, b) => b.count - a.count || (b.avgRating ?? 0) - (a.avgRating ?? 0))
     .slice(0, 5);
 
-  const strainStats = new Map<string, { count: number; ratingSum: number }>();
+  const strainStats = new Map<string, { display: string; count: number; ratingSum: number }>();
   for (const s of strains) {
-    const key = s.strain.trim();
-    if (!key) continue;
-    const cur = strainStats.get(key) ?? { count: 0, ratingSum: 0 };
+    const rawName = s.strain.trim();
+    if (!rawName) continue;
+    const key = rawName.toLowerCase();
+    const cur = strainStats.get(key) ?? { display: rawName, count: 0, ratingSum: 0 };
     cur.count += 1;
     cur.ratingSum += Number(s.rating);
     strainStats.set(key, cur);
   }
-  const topStrains = [...strainStats.entries()]
-    .map(([strain, s]) => ({ strain, count: s.count, avgRating: round1(s.ratingSum / s.count) }))
+  const topStrains = [...strainStats.values()]
+    .map(s => ({ strain: s.display, count: s.count, avgRating: round1(s.ratingSum / s.count) }))
     .sort((a, b) => b.avgRating - a.avgRating || b.count - a.count)
     .slice(0, 5);
 
@@ -153,10 +160,12 @@ export function computeSweetSpot(input: {
   let weeklyGrams = 0;
   let assumedDoses = 0;
   for (const d of doses) {
-    if (new Date(d.logged_at).getTime() < weekAgo) continue;
+    if (d.method === 'edible') continue;
+    const ts = new Date(d.logged_at).getTime();
+    if (!Number.isFinite(ts) || ts < weekAgo) continue;
     const grams = gramsFromLabel(d.amount_label);
     if (grams) weeklyGrams += grams;
-    else if (d.method !== 'edible') { weeklyGrams += 0.5; assumedDoses += 1; }
+    else { weeklyGrams += 0.5; assumedDoses += 1; }
   }
   const weeklySpend = {
     estimated: avgPricePerGram === null ? null : round2(weeklyGrams * avgPricePerGram),

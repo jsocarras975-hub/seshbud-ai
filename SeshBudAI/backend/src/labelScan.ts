@@ -17,7 +17,17 @@ export const EMPTY_LABEL: LabelExtraction = {
 };
 
 const clampNumber = (value: unknown, min: number, max: number): number | null => {
-  const n = typeof value === 'string' ? Number(value.replace(/%$/, '')) : Number(value);
+  if (value === null || value === undefined || typeof value === 'boolean') return null;
+  let n: number;
+  if (typeof value === 'string') {
+    const trimmed = value.trim().replace(/(?:%|grams?|g)$/i, '').trim();
+    if (!trimmed) return null;
+    n = Number(trimmed);
+  } else if (typeof value === 'number') {
+    n = value;
+  } else {
+    return null;
+  }
   if (!Number.isFinite(n)) return null;
   return Math.min(max, Math.max(min, Math.round(n * 100) / 100));
 };

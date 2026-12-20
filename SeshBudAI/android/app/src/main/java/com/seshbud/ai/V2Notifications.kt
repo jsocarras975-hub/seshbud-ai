@@ -26,13 +26,24 @@ import java.util.Calendar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 internal const val SESH_NOTIF_ID = 2001
 internal const val EDIBLE_NOTIF_ID = 2002
 internal const val REMINDER_NOTIF_ID = 2003
+internal const val REMINDER_WIND_DOWN_ID = 2004
+internal const val REMINDER_CHECKIN_ID = 2005
+internal const val REMINDER_EDIBLE_DONE_ID = 2006
 private const val CHANNEL_SESH = "seshbud_sesh"
 private const val CHANNEL_REMINDERS = "seshbud_reminders"
+private val quickHttp = okhttp3.OkHttpClient.Builder()
+    .connectTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+    .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+    .writeTimeout(4, java.util.concurrent.TimeUnit.SECONDS)
+    .callTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+    .build()
 
 internal fun ensureV2Channels(context: Context) {
     if (Build.VERSION.SDK_INT < 26) return
@@ -40,26 +51,22 @@ internal fun ensureV2Channels(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as NotificationManager
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_SESH, "Active sesh",
+            NotificationChannel(CHANNEL_SESH, "Active timer",
                 NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Ongoing sesh and edible wait timers"
+                description = "Ongoing timer notifications"
             })
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_REMINDERS, "Reminders",
                 NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Hydration, wind-down and check-in reminders"
+                description = "Scheduled reminders and check-ins"
             })
     } catch (_: Exception) { /* best-effort */ }
 }
 
 private fun openAppIntent(context: Context, quickAction: String?, requestCode: Int): PendingIntent {
-    // In discreet mode MainActivity's component is disabled; the neutral
-    // alias is the launchable entry point.
-    val component = android.content.ComponentName(
-        context.packageName,
-        if (DiscreetMode.isDiscreet(context)) "com.seshbud.ai.DiscreetAlias"
-        else "com.seshbud.ai.MainActivity")
-    val intent = Intent().setComponent(component).apply {
+    // MainActivity stays always enabled even in discreet mode (only launcher
+    // aliases swap), so targeting MainActivity directly never breaks.
+    val intent = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         if (quickAction != null) putExtra("quick_action", quickAction)
     }
@@ -164,6 +171,8 @@ internal fun showEdibleNotification(context: Context, waitMinutes: Int, doseLabe
 
 internal fun cancelEdibleNotification(context: Context) {
     try {
+        context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE).edit()
+            .remove("edible_wait_end_ms").apply()
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
             .cancel(EDIBLE_NOTIF_ID)
         ReminderScheduler.cancel(context, ReminderScheduler.KIND_EDIBLE_DONE)
@@ -178,6 +187,17 @@ class SeshActionReceiver : BroadcastReceiver() {
         const val ACTION_END_EDIBLE = "com.seshbud.ai.action.END_EDIBLE"
     }
 
+    private fun quickPost(path: String, body: JSONObject, token: String) {
+        val url = SeshBudLogic.buildApiUrl(BuildConfig.SESHBUD_API_BASE_URL, path)
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+        val reqBody = body.toString().toRequestBody(mediaType)
+        val req = okhttp3.Request.Builder().url(url).post(reqBody)
+            .header("Authorization", "Bearer $token").build()
+        quickHttp.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
+        }
+    }
+
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action == ACTION_END_EDIBLE) {
@@ -185,10 +205,15 @@ class SeshActionReceiver : BroadcastReceiver() {
             return
         }
         val prefs = context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+        val discreet = DiscreetMode.isDiscreet(context)
         val seshId = prefs.getString("active_sesh_id", "") ?: ""
         val method = prefs.getString("active_sesh_method", "flower") ?: "flower"
         val strain = prefs.getString("active_sesh_strain", "") ?: ""
         val token = SecureTokenStore.get(context)
+        if (token.isNullOrBlank()) {
+            toast(context, if (discreet) "Open app to continue" else "Sign in to log")
+            return
+        }
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -199,22 +224,21 @@ class SeshActionReceiver : BroadcastReceiver() {
                             .put("strainName", strain)
                         if (seshId.isNotBlank()) body.put("sessionId", seshId)
                         try {
-                            if (token == null) throw IllegalStateException("signed out")
-                            api("/v1/doses", body, token)
-                            toast(context, "Dose logged 🌿")
+                            quickPost("/v1/doses", body, token)
+                            toast(context, if (discreet) "Logged" else "Dose logged 🌿")
                         } catch (_: Exception) {
                             OfflineStore.enqueueDose(context, body, token)
-                            toast(context, "Offline — dose queued ⏳")
+                            toast(context, if (discreet) "Queued offline" else "Offline — dose queued ⏳")
                         }
                     }
                     ACTION_END_SESH -> {
                         try {
-                            if (token != null && seshId.isNotBlank()) {
-                                api("/v1/sesh/$seshId/end", JSONObject(), token)
+                            if (seshId.isNotBlank()) {
+                                quickPost("/v1/sesh/$seshId/end", JSONObject(), token)
                             }
-                            toast(context, "Sesh ended. Hydrate 💧")
+                            toast(context, if (discreet) "Done" else "Sesh ended. Hydrate 💧")
                         } catch (_: Exception) {
-                            toast(context, "Couldn't end sesh — open the app to retry.")
+                            toast(context, if (discreet) "Open app to retry" else "Couldn't end sesh — open the app to retry.")
                         }
                         cancelSeshNotification(context)
                     }
@@ -273,7 +297,7 @@ internal object ReminderScheduler {
         } catch (_: Exception) { /* best-effort */ }
     }
 
-    private fun nextDailyMs(hour: Int): Long {
+    internal fun nextDailyMs(hour: Int): Long {
         val now = System.currentTimeMillis()
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
@@ -309,17 +333,16 @@ class ReminderReceiver : BroadcastReceiver() {
         try {
             ensureV2Channels(context)
             val discreet = DiscreetMode.isDiscreet(context)
-            val (title, text) = when (kind) {
+            val (title, text, notifId, reqCode) = when (kind) {
                 ReminderScheduler.KIND_HYDRATION ->
-                    "💧 Hydration check" to "Water break, friend. Cottonmouth is real."
+                    ReminderPayload("💧 Hydration check", "Water break, friend. Cottonmouth is real.", REMINDER_NOTIF_ID, 41)
                 ReminderScheduler.KIND_WIND_DOWN ->
-                    "🌙 Wind-down time" to "Lights low, pace slow. Box breathing in the Toolkit?"
+                    ReminderPayload("🌙 Wind-down time", "Lights low, pace slow. Box breathing in the Toolkit?", REMINDER_WIND_DOWN_ID, 42)
                 ReminderScheduler.KIND_CHECKIN ->
-                    "💚 Daily check-in" to "Mood, sleep, pain — 20 seconds in the Sesh tab."
+                    ReminderPayload("💚 Daily check-in", "Mood, sleep, pain — 20 seconds in the Sesh tab.", REMINDER_CHECKIN_ID, 43)
                 ReminderScheduler.KIND_EDIBLE_DONE -> {
                     cancelEdibleNotification(context)
-                    "🍬 Edible wait is up" to
-                        "Check in with yourself before taking more."
+                    ReminderPayload("🍬 Edible wait is up", "Check in with yourself before taking more.", REMINDER_EDIBLE_DONE_ID, 44)
                 }
                 else -> return
             }
@@ -332,29 +355,31 @@ class ReminderReceiver : BroadcastReceiver() {
                     context,
                     if (kind == ReminderScheduler.KIND_CHECKIN)
                         QuickActionBus.OPEN_SESH else null,
-                    41))
+                    reqCode))
                 .build()
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .notify(REMINDER_NOTIF_ID, notification)
-            // Daily kinds re-arm for tomorrow; hydration repeats on its own.
+                .notify(notifId, notification)
+            // Daily kinds re-arm using nextDailyMs to avoid DST/Doze drift.
             val settings = loadLocalSettings(context)
             if (settings != null) {
                 when (kind) {
                     ReminderScheduler.KIND_WIND_DOWN -> if (settings.windDownReminders) {
                         ReminderScheduler.scheduleOnce(context, kind,
-                            System.currentTimeMillis() + 86_400_000L)
+                            ReminderScheduler.nextDailyMs(settings.windDownHour))
                     }
                     ReminderScheduler.KIND_CHECKIN -> if (settings.checkinReminders) {
                         ReminderScheduler.scheduleOnce(context, kind,
-                            System.currentTimeMillis() + 86_400_000L)
+                            ReminderScheduler.nextDailyMs(settings.checkinPromptHour))
                     }
                 }
             }
         } catch (_: Exception) { /* best-effort */ }
     }
+
+    private data class ReminderPayload(val title: String, val text: String, val notifId: Int, val reqCode: Int)
 }
 
-/** Re-arm reminders + restore the sesh notification after reboot. */
+/** Re-arm reminders + restore active sesh / edible notifications after reboot. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
@@ -368,6 +393,12 @@ class BootReceiver : BroadcastReceiver() {
                     prefs.getString("active_sesh_method", "flower") ?: "flower",
                     prefs.getString("active_sesh_strain", "") ?: "",
                     prefs.getLong("active_sesh_started_ms", System.currentTimeMillis()))
+            }
+            val edibleEndMs = prefs.getLong("edible_wait_end_ms", 0L)
+            val now = System.currentTimeMillis()
+            if (edibleEndMs > now) {
+                val minsLeft = ((edibleEndMs - now) / 60_000L).toInt().coerceAtLeast(1)
+                showEdibleNotification(context, minsLeft)
             }
         } catch (_: Exception) { /* best-effort */ }
     }

@@ -223,7 +223,7 @@ internal object V2Logic {
     }
 
     fun formatMoney(amount: Double): String =
-        "$" + "%.2f".format(amount.coerceAtLeast(0.0))
+        "$" + "%.2f".format(java.util.Locale.US, amount.coerceAtLeast(0.0))
 
     fun budgetLabel(weeklySpend: Double, weeklyBudget: Double): String = when {
         weeklyBudget <= 0.0 -> "No weekly budget set."
@@ -259,19 +259,41 @@ internal object V2Logic {
 
     // --- PIN lock ---------------------------------------------------------------
 
+    private const val PBKDF2_ITERATIONS = 100_000
+
     fun isValidPin(pin: String): Boolean =
         pin.length in 4..8 && pin.all { it.isDigit() }
 
-    /** Salted SHA-256 hex. The raw PIN is never stored. */
-    fun hashPin(pin: String, salt: String): String {
+    private fun pbkdf2Hex(pin: String, salt: String, iterations: Int): String {
+        val spec = javax.crypto.spec.PBEKeySpec(
+            pin.toCharArray(), salt.toByteArray(Charsets.UTF_8), iterations, 256
+        )
+        val bytes = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(spec).encoded
+        spec.clearPassword()
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun legacySha256Hex(pin: String, salt: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest("$salt:$pin".toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
     }
 
+    /** Salted PBKDF2WithHmacSHA256 hash. The raw PIN is never stored. */
+    fun hashPin(pin: String, salt: String): String =
+        "pbkdf2$$PBKDF2_ITERATIONS$${pbkdf2Hex(pin, salt, PBKDF2_ITERATIONS)}"
+
     fun pinMatches(pin: String, salt: String, expectedHash: String): Boolean {
         if (expectedHash.isBlank()) return false
-        val actual = hashPin(pin, salt)
+        val actual = if (expectedHash.startsWith("pbkdf2$")) {
+            val parts = expectedHash.split('$')
+            val iterations = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1_000, 1_000_000)
+                ?: return false
+            "pbkdf2$$iterations$${pbkdf2Hex(pin, salt, iterations)}"
+        } else {
+            legacySha256Hex(pin, salt)
+        }
         // Constant-time-ish comparison.
         if (actual.length != expectedHash.length) return false
         var diff = 0

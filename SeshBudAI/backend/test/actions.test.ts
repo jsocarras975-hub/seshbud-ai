@@ -144,5 +144,51 @@ test('label extraction tolerates fenced JSON and percent strings', () => {
 test('label extraction returns null for unusable replies (manual fallback)', () => {
   assert.equal(parseLabelExtraction('I cannot read this label'), null);
   assert.equal(parseLabelExtraction('{"strain":null,"thcPercent":null,"terpenes":[]}'), null);
+  assert.equal(parseLabelExtraction('{"strain":null,"thcPercent":"","cbd":null,"confidence":null}'), null);
   assert.equal(parseLabelExtraction(''), null);
+});
+
+test('label extraction preserves null confidence instead of coercing to 0', () => {
+  const out = parseLabelExtraction('{"strain":"Gelato","thcPercent":22,"cbdPercent":false,"confidence":null}');
+  assert.equal(out?.strain, 'Gelato');
+  assert.equal(out?.thcPercent, 22);
+  assert.equal(out?.cbdPercent, null);
+  assert.equal(out?.confidence, null);
+});
+
+test('actions regression tests for wave 1 safety and splitting fixes', () => {
+  assert.deepEqual(parseActions('add 3.5g to my stash'), []);
+  assert.deepEqual(parseActions("I didn't take a 10mg gummy"), []);
+  assert.deepEqual(parseActions('maybe log 10mg edible?'), []);
+  assert.deepEqual(parseActions('log 0mg edible'), []);
+  const split = parseActions('log a 10mg gummy and then start a sesh');
+  assert.deepEqual(split.map(a => a.type), ['log_dose', 'start_sesh']);
+  const remembered = parseActions('remember that I eat dinner then relax');
+  assert.equal(remembered.length, 1);
+  assert.equal(remembered[0].type, 'add_memory');
+  const journal = parseActions('journal:   Blue   Dream, sleepy');
+  assert.equal(journal[0].payload.strain, 'Blue Dream');
+  assert.equal(journal[0].payload.effects, 'sleepy');
+});
+
+test('insights exclude gram-labeled edibles from weeklySpend and merge strain casing', () => {
+  const now = new Date('2026-12-19T20:00:00Z');
+  const out = computeSweetSpot({
+    now,
+    doses: [
+      { method: 'edible', amount_label: '1g gummy', mg: 10, strain_name: 'Gelato', logged_at: '2026-12-19T18:00:00Z' },
+      { method: 'flower', amount_label: '0.5g', mg: null, strain_name: 'Gelato', logged_at: '2026-12-19T19:00:00Z' }
+    ],
+    checkins: [],
+    strains: [
+      { strain: 'Blue Dream', rating: 4 },
+      { strain: 'blue dream', rating: 5 }
+    ],
+    stash: [{ strain_name: 'Gelato', grams: 7, price_per_gram: 10 }]
+  });
+  assert.equal(out.weeklySpend.gramsLast7Days, 0.5);
+  assert.equal(out.weeklySpend.estimated, 5);
+  assert.equal(out.topStrains.length, 1);
+  assert.equal(out.topStrains[0].count, 2);
+  assert.equal(out.topStrains[0].avgRating, 4.5);
 });
