@@ -3,7 +3,7 @@ package com.seshbud.ai
 /**
  * Concept UI kit. Recreates Juan's SeshBud concept look natively:
  * drifting smoke, Bud orb artwork (1.9.0), glass panels, gradient logo,
- * sesh clock pill. Palette green/purple/gold only — no blue.
+ * sesh clock pill. Palette emerald/gold/amber only — no blue, no purple.
  */
 
 import androidx.compose.animation.core.LinearEasing
@@ -69,7 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.sin
 
-// Cannabisy palette: deep forest, bud/leaf greens, purple haze, pistil
+// Cannabisy palette: deep forest, bud/leaf greens, amber haze, pistil
 // orange-gold. No blue anywhere. 1.9.0: the surface/text tokens below are
 // backed by paletteState so Dark / OLED / Light / System actually apply
 // everywhere the tokens are read during composition, without threading a
@@ -111,16 +111,16 @@ internal val LeafGreenRaw = Color(0xFF7CF29A)
 internal val BudGreen = Color(0xFF2E9E57)
 internal val DeepBud = Color(0xFF14532D)
 internal val PistilOrange = Color(0xFFFF9E4F)
-internal val PurpleHaze = Color(0xFFC4A6FF)
+internal val AmberHaze = Color(0xFFFFC46B)
 
-/** Secondary accent = hue rotated toward purple/gold family, never blue. */
+/** Secondary accent from the emerald/gold/amber/red family — no blue, no purple. */
 internal fun accentPartner(accent: Color): Color = when {
-    accent == LeafGreenRaw || accent == LeafGreen -> PurpleHaze // chill leaf green -> purple haze
-    accent == Color(0xFFC4A6FF) -> Color(0xFFFF8FCE) // creative purple haze -> pink
+    accent == LeafGreenRaw || accent == LeafGreen -> AmberHaze // chill leaf green -> amber haze
+    accent == Color(0xFFFFC46B) -> Color(0xFFFF7A66) // creative amber haze -> coral red
     accent == PistilOrange -> ConceptGold // munchies pistil orange -> gold
-    accent == Color(0xFFA78BFA) -> LeafGreen // sleepy deep purple -> leaf
-    accent == Color(0xFFFF8FCE) -> Color(0xFFC4A6FF) // social pink-purple -> purple
-    else -> PurpleHaze
+    accent == Color(0xFFE8A33D) -> LeafGreen // sleepy deep amber -> leaf
+    accent == Color(0xFFFF7A66) -> Color(0xFFFFC46B) // social coral red -> amber
+    else -> AmberHaze
 }
 
 /**
@@ -128,7 +128,7 @@ internal fun accentPartner(accent: Color): Color = when {
  * smoking in a dark room — NOT fog blobs. API 33+: AGSL RuntimeShader with
  * domain-warped fbm; narrow gaussian plume columns whose centers sway and
  * warp more with height, widen + erode + dissipate as they rise, 3 depth
- * layers (different speed/scale/alpha), white-green/purple vibe tint.
+ * layers (different speed/scale/alpha), white-green/amber vibe tint.
  * API <33 fallback: procedurally generated value-noise alpha bitmap tiles
  * (plume-shaped, blurred by downscale/upscale) scrolling upward in
  * parallax layers. No hard-edged shapes anywhere.
@@ -219,15 +219,15 @@ half4 main(float2 fragCoord) {
         * smoothstep(0.4, 0.9, puffN) * quality;
     d += ring * 0.35;
     float alpha = clamp(d, 0.0, 1.0) * intensity;
-    // Artwork match: purple haze + bud-green mist are always in the mix,
+    // Artwork match: amber haze + bud-green mist are always in the mix,
     // whatever the vibe accent is; the vibe tint rides on top.
-    float3 purpleHaze = float3(0.73, 0.63, 1.0);
-    float3 darkBase = mix(float3(0.70, 0.95, 0.79), purpleHaze, 0.22 + uv.x * 0.58);
+    float3 amberHaze = float3(1.0, 0.72, 0.38);
+    float3 darkBase = mix(float3(0.70, 0.95, 0.79), amberHaze, 0.22 + uv.x * 0.58);
     float3 darkSmoke = mix(darkBase, mix(tintA, tintB, uv.x), 0.38);
-    float3 lightBase = mix(float3(0.40, 0.60, 0.46), purpleHaze * 0.72, uv.x * 0.45);
+    float3 lightBase = mix(float3(0.40, 0.60, 0.46), amberHaze * 0.72, uv.x * 0.45);
     float3 lightSmoke = mix(lightBase, mix(tintA, tintB, uv.x), 0.22);
     float3 col = mix(darkSmoke, lightSmoke, lightMode);
-    // Lit-smoke look: near-white core where density is high, green/purple
+    // Lit-smoke look: near-white core where density is high, green/amber
     // tint surviving at the wispy edges, plus a soft scattering glow.
     float core = smoothstep(0.45, 1.05, d);
     col = mix(col, float3(0.97, 0.99, 0.97), core * (1.0 - lightMode * 0.75) * 0.82);
@@ -380,7 +380,7 @@ internal fun SmokeBackground(accent: Color, mode: String = "Full") {
                         alpha = alpha.coerceIn(0f, 1f),
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
                             if (index == 0) lerp(animatedAccent, LeafGreenRaw, 0.20f)
-                            else lerp(partner, PurpleHaze, 0.45f)),
+                            else lerp(partner, AmberHaze, 0.45f)),
                         filterQuality = androidx.compose.ui.graphics.FilterQuality.High
                     )
                     y += tileH
@@ -442,7 +442,7 @@ private fun OrbSmokeOverlay(
                         alpha = alpha.coerceIn(0f, 1f),
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
                             if (index == 0) lerp(accent, LeafGreenRaw, 0.20f)
-                            else lerp(partner, PurpleHaze, 0.45f)),
+                            else lerp(partner, AmberHaze, 0.45f)),
                         filterQuality = androidx.compose.ui.graphics.FilterQuality.High
                     )
                     y += tileH
@@ -503,7 +503,7 @@ private fun cannabisLeafPath(): Path {
 
 /**
  * The Bud orb (1.9.0): Juan's reference artwork — glossy green glass orb
- * face, beanie with neon "SeshBud AI", purple headphones, blunt + smoke.
+ * face, beanie with neon "SeshBud AI", gold headphones, blunt + smoke.
  * Hero sizes (>= 110dp, age gate / login / fresh chat) show the wide
  * orb_hero crop in a rounded-corner frame centered in the square box;
  * small sizes (compact chat header) show the tight orb_face crop in a

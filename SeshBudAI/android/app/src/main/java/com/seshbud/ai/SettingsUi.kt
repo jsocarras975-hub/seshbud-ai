@@ -85,17 +85,20 @@ internal data class SeshSettings(
 
 internal val settingsState = mutableStateOf(SeshSettings())
 
-/** Fixed-accent choices (id, label, raw color). Cannabisy, no blue. */
+/** Fixed-accent choices (id, label, raw color). Cannabisy, no blue/purple. */
 internal val FixedAccents = listOf(
     Triple("leaf", "Leaf", Color(0xFF7CF29A)),
     Triple("bud", "Bud", Color(0xFF2E9E57)),
-    Triple("purpleHaze", "Purple Haze", Color(0xFFC4A6FF)),
+    Triple("amberHaze", "Amber Haze", Color(0xFFFFC46B)),
     Triple("pistil", "Pistil", Color(0xFFFF9E4F)),
     Triple("gold", "Gold", Color(0xFFF5C542)),
-    Triple("pink", "Pink", Color(0xFFFF8FCE))
+    Triple("coral", "Coral", Color(0xFFFF7A66))
 )
 internal fun fixedAccentColor(id: String): Color =
-    FixedAccents.firstOrNull { it.first == id }?.third ?: LeafGreenRaw
+    // Legacy ids from before the 2.0.3 no-purple retheme migrate gracefully.
+    FixedAccents.firstOrNull { it.first == when (id) {
+        "purpleHaze" -> "amberHaze"; "pink" -> "coral"; else -> id
+    } }?.third ?: LeafGreenRaw
 
 internal fun SeshSettings.toJson(): JSONObject = JSONObject()
     .put("customInstructions", customInstructions)

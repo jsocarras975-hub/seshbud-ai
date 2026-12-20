@@ -127,17 +127,17 @@ private val Mint: Color get() {
     return when (raw) {
         LeafGreenRaw -> Color(0xFF1E7A3C)
         Color(0xFF2E9E57) -> Color(0xFF1E7A3C)
-        Color(0xFFC4A6FF) -> Color(0xFF6D3FC4)
-        Color(0xFFA78BFA) -> Color(0xFF5E3FB8)
+        Color(0xFFFFC46B) -> Color(0xFF9C5A00)
+        Color(0xFFE8A33D) -> Color(0xFF8A4B08)
         PistilOrange -> Color(0xFFB85A0E)
-        Color(0xFFFF8FCE) -> Color(0xFFB83A78)
+        Color(0xFFFF7A66) -> Color(0xFFC23B2E)
         ConceptGold -> Color(0xFF8A6500)
         else -> raw
     }
 }
 private val Themes = linkedMapOf(
     "Mint" to LeafGreenRaw,
-    "Purple Haze" to Color(0xFFC4A6FF),
+    "Amber Haze" to Color(0xFFFFC46B),
     "Sunset" to PistilOrange
 )
 private val Muted: Color get() = ConceptMuted
@@ -268,11 +268,11 @@ private fun SeshBudTheme(content: @Composable () -> Unit) {
     val scheme = if (palette.isLight) {
         lightColorScheme(background = palette.bg, surface = palette.sheet,
             primary = Mint, onBackground = palette.text, onSurface = palette.text,
-            secondary = Color(0xFF6D3FC4))
+            secondary = Color(0xFF9C5A00))
     } else {
         darkColorScheme(background = palette.bg, surface = palette.sheet,
             primary = Mint, onBackground = palette.text, onSurface = palette.text,
-            secondary = Color(0xFFB9A0FF))
+            secondary = Color(0xFFFFD28A))
     }
     MaterialTheme(colorScheme = scheme) {
         Box(Modifier.fillMaxSize().background(palette.bg)) {
@@ -966,7 +966,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 voicePitch = when (voiceStyle) { "Bright" -> 1.12f; "Slow" -> 0.92f; else -> 0.98f },
                 accentMode = if (prefs.getBoolean("vibe_set", false)) "followVibe" else "fixed",
                 fixedAccent = when (themeName) {
-                    "Purple Haze" -> "purpleHaze"; "Sunset" -> "pistil"; else -> "leaf"
+                    "Purple Haze", "Amber Haze" -> "amberHaze"; "Sunset" -> "pistil"; else -> "leaf"
                 })
         }
         applySettingsSideEffects()

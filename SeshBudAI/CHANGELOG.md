@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.3 — No-purple retheme (Android versionCode 23)
+- Juan's rule: no blue AND no purple anywhere. Full palette is now
+  emerald/gold/cream/red/green/yellow/amber on Android + Web.
+- Smoke shaders (AGSL + WebGL): purple haze -> amber/gold lit smoke,
+  green edges, white cores unchanged.
+- Purple Haze theme/accent -> Amber Haze; Pink -> Coral; Creative vibe
+  gold, Sleepy ember, Social red. Saved purpleHaze/pink settings migrate.
+- Orb artwork, logo and launcher icons recolored: purple headphones/smoke
+  -> gold/amber, green face preserved. Sesh cards, widget, gradients and
+  daily-art prompts updated. Signed with the permanent key; installs
+  over 2.0.2.
+
 ## 2.0.2 — Flashing marijuana leaves (Android versionCode 22)
 - The flashing star sparkles around SeshBud are now flashing/twinkling
   marijuana leaves (seven-leaflet serrated vector leaf, green/gold/amber

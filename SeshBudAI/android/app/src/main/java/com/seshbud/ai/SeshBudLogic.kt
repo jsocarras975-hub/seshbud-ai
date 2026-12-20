@@ -26,13 +26,13 @@ internal object SeshBudLogic {
     val vibes = listOf(
         Vibe("Chill", "🌿", 140, "chill",
             "Easy does it. We're keeping this one mellow. What's the plan, friend?"),
-        Vibe("Creative", "🎨", 280, "classic",
+        Vibe("Creative", "🎨", 45, "classic",
             "Ooh, creative mode. Let's chase some ideas. Music, art, or a wild shower thought?"),
         Vibe("Munchies", "🍕", 32, "comedian",
             "The munchies have entered the chat. Sweet, salty, or both? Be honest."),
-        Vibe("Sleepy", "🌙", 262, "chill",
+        Vibe("Sleepy", "🌙", 18, "chill",
             "Winding down. Lights low, pace slow. Want the wind-down mode from the Toolkit?"),
-        Vibe("Social", "🫂", 330, "comedian",
+        Vibe("Social", "🫂", 8, "comedian",
             "Party's on. Want game ideas, a vibe check for the group, or a host checklist?")
     )
 

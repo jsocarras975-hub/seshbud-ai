@@ -37,8 +37,8 @@ class SeshBudLogicTest {
         assertTrue(SeshBudLogic.vibes.all { it.persona in SeshBudLogic.personas })
         assertEquals("Chill", SeshBudLogic.vibeAt(-3).name)
         assertEquals("Social", SeshBudLogic.vibeAt(99).name)
-        // Sleepy hue is purple (262), never blue.
-        assertEquals(262, SeshBudLogic.vibes[3].hue)
+        // Sleepy hue is ember amber (18) — no blue, no purple.
+        assertEquals(18, SeshBudLogic.vibes[3].hue)
     }
 
     @Test fun onsetCurvePeaksAndPhases() {

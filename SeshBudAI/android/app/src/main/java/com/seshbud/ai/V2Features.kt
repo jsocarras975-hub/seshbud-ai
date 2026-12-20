@@ -3,7 +3,7 @@ package com.seshbud.ai
 /**
  * 2.0.0 feature UI: inline action confirmation chips, label scanner,
  * Sweet Spot insights, edible guardrail card, biometric/PIN lock screen.
- * Cannabisy palette only (leaf/purple/gold), no blue.
+ * Cannabisy palette only (leaf/gold/amber), no blue/purple.
  */
 
 import android.content.Context

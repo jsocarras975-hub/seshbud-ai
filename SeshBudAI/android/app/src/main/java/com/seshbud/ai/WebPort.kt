@@ -5,7 +5,7 @@ package com.seshbud.ai
  * vibes, toolkit (edible timer, munchie roulette deluxe, box breathing,
  * vibe playlists, strain battle, sesh card, daily themed art, sleepy
  * wind-down), stash tracker, onset curve, tolerance meter, T-break planner.
- * Palette is green/purple/gold only — no blue anywhere.
+ * Palette is emerald/gold/amber/red only — no blue, no purple.
  */
 
 import android.Manifest
@@ -72,13 +72,13 @@ internal val WpMuted: Color get() = ConceptMuted
 internal val WpGold = Color(0xFFF5C542)
 internal val WpRed = Color(0xFFFF9C9C)
 
-/** Accent color per vibe hue (green/purple/gold/pink family, never blue). */
+/** Accent color per vibe hue (emerald/gold/amber/red family). */
 internal fun vibeColor(vibe: SeshBudLogic.Vibe): Color = when (vibe.name) {
     "Chill" -> LeafGreen
-    "Creative" -> Color(0xFFC4A6FF)
+    "Creative" -> Color(0xFFFFC46B)
     "Munchies" -> PistilOrange
-    "Sleepy" -> Color(0xFFA78BFA)
-    "Social" -> Color(0xFFFF8FCE)
+    "Sleepy" -> Color(0xFFE8A33D)
+    "Social" -> Color(0xFFFF7A66)
     else -> LeafGreen
 }
 
@@ -649,12 +649,12 @@ internal fun renderSeshCard(
     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val cx = android.graphics.Canvas(bitmap)
     val accentInt = android.graphics.Color.HSVToColor(floatArrayOf(vibe.hue.toFloat(), 0.65f, 0.35f))
-    val purpleInt = android.graphics.Color.HSVToColor(floatArrayOf(280f, 0.60f, 0.35f))
+    val amberInt = android.graphics.Color.HSVToColor(floatArrayOf(38f, 0.60f, 0.35f))
     val goldDarkInt = android.graphics.Color.HSVToColor(floatArrayOf(42f, 0.70f, 0.35f))
     val bgPaint = android.graphics.Paint().apply {
         shader = android.graphics.LinearGradient(
             0f, 0f, w.toFloat(), h.toFloat(),
-            intArrayOf(accentInt, purpleInt, goldDarkInt),
+            intArrayOf(accentInt, amberInt, goldDarkInt),
             floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
     }
     cx.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
@@ -662,7 +662,7 @@ internal fun renderSeshCard(
     val dotPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     repeat(60) {
         dotPaint.color = android.graphics.Color.HSVToColor(
-            128, floatArrayOf((vibe.hue + rnd.nextInt(120)).toFloat() % 360f, 0.85f, 0.85f))
+            128, floatArrayOf(floatArrayOf(140f, 42f, 18f, 8f)[rnd.nextInt(4)], 0.85f, 0.85f))
         cx.drawCircle(rnd.nextFloat() * w, rnd.nextFloat() * h, 2f + rnd.nextFloat() * 5f, dotPaint)
     }
     val orbPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -670,8 +670,8 @@ internal fun renderSeshCard(
             540f, 520f, 330f,
             intArrayOf(
                 android.graphics.Color.HSVToColor(242, floatArrayOf(vibe.hue.toFloat(), 0.90f, 0.90f)),
-                android.graphics.Color.HSVToColor(204, floatArrayOf(((vibe.hue + 55) % 360).toFloat(), 0.85f, 0.70f)),
-                android.graphics.Color.HSVToColor(0, floatArrayOf(280f, 0.80f, 0.55f))),
+                android.graphics.Color.HSVToColor(204, floatArrayOf(42f, 0.85f, 0.70f)),
+                android.graphics.Color.HSVToColor(0, floatArrayOf(38f, 0.80f, 0.55f))),
             floatArrayOf(0f, 0.6f, 1f), android.graphics.Shader.TileMode.CLAMP)
     }
     cx.drawCircle(540f, 520f, 330f, orbPaint)
@@ -1346,7 +1346,7 @@ internal fun ToolkitScreen(
                                 val strain = activeStrain.ifBlank { stashStrain }.ifBlank { "cosmic bud" }
                                 val day = SimpleDateFormat("EEEE", Locale.US).format(Date())
                                 val prompt = "Maximalist poster art: a cannabis bud mascot with gold headphones, " +
-                                    "${vibe.name.lowercase()} mood, inspired by $strain, neon green purple and gold, " +
+                                    "${vibe.name.lowercase()} mood, inspired by $strain, neon green amber and gold, " +
                                     "smoke swirls, $day energy, rich detail, no text"
                                 val result = api("/v1/images/generate", JSONObject().put("prompt", prompt), token, "POST")
                                 val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
