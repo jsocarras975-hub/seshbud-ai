@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.1 — Permanent signing + biometric login (Android versionCode 21)
+- FIX: every CI build previously used a fresh ephemeral debug key, so no
+  APK installed over the previous one. Builds are now signed with the
+  dedicated SeshBud key (CN=N3xUs Konc3ptz, cert SHA-256
+  4713dfb283a392ebcf1ded88364652a8b34891f2c4569c97a0002bda811fd8f0)
+  injected via GitHub Actions secrets. One uninstall of any pre-2.0.1
+  build is required; after that, updates install over each other.
+- Biometric LOGIN: after password sign-in, opt in to fingerprint/face
+  sign-in. Session token encrypted under a biometric-bound Android
+  Keystore key (CryptoObject, strong biometrics, invalidated by new
+  biometric enrollment). Password fallback always available; toggle in
+  Settings > Privacy, Security & Data; wiped on sign-out, password
+  change, and account deletion.
+
 ## 2.0.0 — Smart Companion (audit Phase 3; Android versionCode 20, backend/web 2.0.0)
 - Chat action proposals with inline Confirm/Dismiss chips (dose/edible timer, sesh, stash, check-in, journal, memory); nothing executes until confirmed.
 - Hands-free voice loop, dispensary label scanner with editable confirm form, Sweet Spot insights, edible guardrail + onset calibration.

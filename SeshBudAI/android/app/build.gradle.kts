@@ -13,13 +13,38 @@ android {
         applicationId = "com.seshbud.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.0.0"
+        versionCode = 21
+        versionName = "2.0.1"
         buildConfigField("String", "SESHBUD_API_BASE_URL", "\"$seshBudApiBaseUrl\"")
     }
     buildFeatures { compose = true; buildConfig = true }
+    // 2.0.1: permanent signing key. CI injects the dedicated SeshBud
+    // keystore via repo secrets (SESHBUD_KEYSTORE_BASE64 etc.) so every
+    // APK installs over the last. Without the env vars (local dev, forks,
+    // PRs) Gradle falls back to the ephemeral debug key — those APKs will
+    // NOT install over a properly signed build. Never commit the keystore.
+    signingConfigs {
+        create("seshbud") {
+            val ksPath = System.getenv("SESHBUD_KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("SESHBUD_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("SESHBUD_KEY_ALIAS") ?: "seshbud"
+                keyPassword = System.getenv("SESHBUD_KEY_PASSWORD")
+                    ?: System.getenv("SESHBUD_KEYSTORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (!System.getenv("SESHBUD_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("seshbud")
+            }
+        }
         release {
+            if (!System.getenv("SESHBUD_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("seshbud")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

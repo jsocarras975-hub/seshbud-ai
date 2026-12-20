@@ -502,6 +502,7 @@ internal fun SettingsScreen(
     onExport: () -> Unit,
     onChangePassword: (String, String) -> Unit,
     onSignOut: () -> Unit,
+    onEnableBiometricLogin: () -> Unit = {},
     onDeleteAccount: (String) -> Unit,
     diagnostics: String, onDiagnostics: () -> Unit,
     busy: Boolean, status: String, error: String,
@@ -520,6 +521,8 @@ internal fun SettingsScreen(
     var pinDraft by remember { mutableStateOf("") }
     var pinStatus by remember { mutableStateOf("") }
     var hasPin by remember { mutableStateOf(AppLockStore.hasPin(settingsContext)) }
+    var bioLoginOn by remember {
+        mutableStateOf(BiometricLogin.isEnabled(settingsContext)) }
     Scaffold(containerColor = Color.Transparent,
         bottomBar = { Column(Modifier.navigationBarsPadding()) { bottomBar() } },
         topBar = {
@@ -795,6 +798,23 @@ internal fun SettingsScreen(
                     Text("Update password (signs out other sessions)")
                 }
                 HorizontalDivider(color = GlassBorder)
+                SwitchRow("Fingerprint login",
+                    if (BiometricLogin.canUse(settingsContext))
+                        "Sign in with fingerprint/face instead of your " +
+                            "password. Turning off, signing out, or changing " +
+                            "your password removes it."
+                    else "No strong fingerprint/face enrolled on this phone.",
+                    bioLoginOn, scale) { enabled ->
+                    if (enabled) {
+                        if (BiometricLogin.canUse(settingsContext)) {
+                            onEnableBiometricLogin()
+                            bioLoginOn = true
+                        }
+                    } else {
+                        BiometricLogin.disable(settingsContext)
+                        bioLoginOn = false
+                    }
+                }
                 SwitchRow("App lock (biometric / PIN)",
                     if (biometricAvailable(settingsContext))
                         "Fingerprint/face or device credential, PIN fallback."

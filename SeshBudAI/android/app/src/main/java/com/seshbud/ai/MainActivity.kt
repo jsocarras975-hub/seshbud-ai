@@ -508,6 +508,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var register by remember { mutableStateOf(false) }
+    var showBioOffer by remember { mutableStateOf(false) }
+    var bioOfferEmail by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var draft by rememberSaveable { mutableStateOf("") }
@@ -1557,6 +1559,11 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 Spacer(Modifier.height(28.dp))
                 Text(if (register) "Create your account" else "Welcome back", color = ConceptText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
+                LaunchedEffect(Unit) {
+                    if (email.isBlank() && BiometricLogin.isEnabled(context)) {
+                        email = BiometricLogin.savedEmail(context)
+                    }
+                }
                 OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password (10+ characters)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
@@ -1569,11 +1576,29 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             val result = api(if (register) "/v1/auth/register" else "/v1/auth/login",
                                 JSONObject().put("email", email.trim()).put("password", password))
                             token = result.getString("token"); saveToken(token!!)
+                            if (BiometricLogin.canUse(context) &&
+                                !BiometricLogin.isEnabled(context) &&
+                                !BiometricLogin.wasDeclined(context)) {
+                                bioOfferEmail = email.trim()
+                                showBioOffer = true
+                            }
                         } catch (e: Exception) { error = e.message ?: "Couldn't connect to SeshBud" }
                         busy = false
                     }
                 }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = OnAccent)) {
                     Text(if (busy) "Connecting…" else if (register) "Create account" else "Sign in")
+                }
+                if (!register && BiometricLogin.isEnabled(context) &&
+                    BiometricLogin.canUse(context)) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(enabled = !busy, onClick = {
+                        error = ""
+                        BiometricLogin.login(context, onToken = { saved ->
+                            token = saved; saveToken(saved); password = ""
+                        }, onError = { error = it })
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("👆 Use fingerprint", color = Mint)
+                    }
                 }
                 TextButton(onClick = { register = !register; error = "" }) {
                     Text(if (register) "Already have an account? Sign in" else "New here? Create an account", color = Mint)
@@ -1605,6 +1630,35 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             }
         }
     }
+    if (showBioOffer && token != null) {
+        AlertDialog(
+            onDismissRequest = { showBioOffer = false },
+            title = { Text("👆 Fingerprint login?") },
+            text = { Text("Sign in with your fingerprint or face next time " +
+                "instead of typing your password. Your password still works " +
+                "as a backup, and you can turn this off in Settings.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBioOffer = false
+                    val current = token
+                    if (current != null) {
+                        BiometricLogin.enroll(context, current,
+                            bioOfferEmail.ifBlank {
+                                BiometricLogin.savedEmail(context) },
+                            onDone = { voiceStatus =
+                                "Fingerprint login on 👆" },
+                            onError = { error = it })
+                    }
+                }) { Text("Enable", color = Mint) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showBioOffer = false
+                    BiometricLogin.markDeclined(context)
+                }) { Text("Not now") }
+            }
+        )
+    }
     if (confirmSignOut) {
         AlertDialog(
             onDismissRequest = { confirmSignOut = false },
@@ -1615,6 +1669,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 TextButton(onClick = {
                     confirmSignOut = false
                     clearScreens()
+                    BiometricLogin.disable(context)
                     OfflineStore.clearAll(context)
                     cancelSeshNotification(context)
                     cancelEdibleNotification(context)
@@ -2110,6 +2165,13 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         val freshToken = result.optString("token")
                         if (freshToken.isNotBlank()) {
                             saveToken(freshToken); token = freshToken
+                            if (BiometricLogin.isEnabled(context)) {
+                                // Old saved token is revoked server-side.
+                                bioOfferEmail =
+                                    BiometricLogin.savedEmail(context)
+                                BiometricLogin.disable(context)
+                                showBioOffer = true
+                            }
                         }
                         voiceStatus = "Password updated. Other sessions signed out."
                     } catch (e: Exception) {
@@ -2119,6 +2181,16 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
             },
             onSignOut = { confirmSignOut = true },
+            onEnableBiometricLogin = {
+                val current = token
+                if (current != null) {
+                    BiometricLogin.enroll(context, current,
+                        email.trim().ifBlank {
+                            BiometricLogin.savedEmail(context) },
+                        onDone = { voiceStatus = "Fingerprint login on 👆" },
+                        onError = { error = it })
+                }
+            },
             onDeleteAccount = { deletePassword ->
                 busy = true; error = ""
                 scope.launch {
@@ -2128,6 +2200,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         OfflineStore.clearAll(context)
                         cancelSeshNotification(context)
                         cancelEdibleNotification(context)
+                        BiometricLogin.disable(context)
                         clearToken(); token = null; clearScreens()
                     } catch (e: Exception) {
                         error = e.message ?: "Account deletion failed"
