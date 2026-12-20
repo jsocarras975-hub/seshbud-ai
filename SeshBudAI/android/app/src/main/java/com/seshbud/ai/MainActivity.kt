@@ -341,7 +341,7 @@ private fun richText(raw: String): AnnotatedString {
 /** Strip markdown syntax the model emits so bubbles/TTS read as plain text. */
 private fun cleanMarkdown(raw: String): String =
     raw.replace(Regex("```[a-zA-Z]*"), "")
-        .replace(Regex("\[([^\]]+)\]\([^)]*\)"), "$1")
+        .replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)"), "$1")
         .lines()
         .filterNot { it.trim().matches(Regex("\\|?[\\s:|-]+\\|?")) && it.contains("-") }
         .joinToString("\n") { line ->

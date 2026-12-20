@@ -109,7 +109,7 @@ internal val LeafGreenRaw = Color(0xFF7CF29A)
 internal val BudGreen = Color(0xFF2E9E57)
 internal val DeepBud = Color(0xFF14532D)
 internal val PistilOrange = Color(0xFFFF9E4F)
-internal val PurpleHaze = PurpleHaze
+internal val PurpleHaze = Color(0xFFC4A6FF)
 
 /** Secondary accent = hue rotated toward purple/gold family, never blue. */
 internal fun accentPartner(accent: Color): Color = when {
