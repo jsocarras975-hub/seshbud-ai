@@ -53,20 +53,26 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal val ConceptBg = Color(0xFF0B0F0C)
-internal val GlassPanel = Color(0x14FFFFFF)
-internal val GlassBorder = Color(0x2EFFFFFF)
-internal val ConceptText = Color(0xFFEEF5EF)
-internal val ConceptMuted = Color(0xFF9FB0A3)
+// 1.8.1 cannabisy palette: deep forest, bud/leaf greens, purple haze,
+// pistil orange-gold. No blue anywhere.
+internal val ConceptBg = Color(0xFF07130B)
+internal val GlassPanel = Color(0x2416311E)
+internal val GlassBorder = Color(0x407FB069)
+internal val ConceptText = Color(0xFFF0F7E8)
+internal val ConceptMuted = Color(0xFFA8C3A0)
 internal val ConceptGold = Color(0xFFF5C542)
+internal val LeafGreen = Color(0xFF7CF29A)
+internal val BudGreen = Color(0xFF2E9E57)
+internal val DeepBud = Color(0xFF14532D)
+internal val PistilOrange = Color(0xFFFF9E4F)
 
 /** Secondary accent = hue rotated toward purple/gold family, never blue. */
 internal fun accentPartner(accent: Color): Color = when {
-    accent == Color(0xFF8BF0B0) -> Color(0xFFB9A0FF) // chill green -> purple
-    accent == Color(0xFFC4A6FF) -> Color(0xFFFF9EC7) // creative purple -> pink
-    accent == Color(0xFFFFB27A) -> Color(0xFFF5C542) // munchies orange -> gold
-    accent == Color(0xFFB9A0FF) -> Color(0xFF8BF0B0) // sleepy purple -> green
-    accent == Color(0xFFFF9EC7) -> Color(0xFFC4A6FF) // social pink -> purple
+    accent == LeafGreen -> Color(0xFFB9A0FF) // chill leaf green -> purple haze
+    accent == Color(0xFFC4A6FF) -> Color(0xFFFF8FCE) // creative purple haze -> pink
+    accent == PistilOrange -> ConceptGold // munchies pistil orange -> gold
+    accent == Color(0xFFA78BFA) -> LeafGreen // sleepy deep purple -> leaf
+    accent == Color(0xFFFF8FCE) -> Color(0xFFC4A6FF) // social pink-purple -> purple
     else -> Color(0xFFB9A0FF)
 }
 
@@ -108,10 +114,22 @@ internal fun SmokeBackground(accent: Color) {
             val color = if (i % 3 == 0) partner else animatedAccent
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = 0.13f), color.copy(alpha = 0f)),
+                    colors = listOf(color.copy(alpha = 0.16f), color.copy(alpha = 0f)),
                     center = Offset(x, y), radius = r
                 ),
                 radius = r, center = Offset(x, y)
+            )
+        }
+        // Trichome sparkle: tiny glitter dots twinkling in the smoke.
+        puffs.forEachIndexed { i, p ->
+            val tw = 0.25f + 0.75f * kotlin.math.abs(sin(t * 40f + p.phase * 3f))
+            val sx = size.width * ((p.xFrac * 1.37f + 0.11f) % 1f)
+            val sy = size.height * ((p.yFrac * 1.61f + t * p.speed * 30f) % 1f)
+            drawCircle(
+                color = (if (i % 4 == 0) ConceptGold else Color.White)
+                    .copy(alpha = 0.35f * tw),
+                radius = 1.6f + (i % 3),
+                center = Offset(sx, sy)
             )
         }
     }
@@ -128,7 +146,8 @@ internal fun BudOrb(
     active: Boolean,
     listening: Boolean,
     onTap: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expression: String = "Chill"
 ) {
     val animatedAccent by animateColorAsState(accent, tween(700), label = "orbAccent")
     val partner = accentPartner(animatedAccent)
@@ -177,34 +196,131 @@ internal fun BudOrb(
                 brush = Brush.radialGradient(
                     colors = listOf(
                         Color.White.copy(alpha = 0.85f),
+                        LeafGreen,
                         animatedAccent,
-                        partner,
-                        partner.copy(alpha = 0.15f)
+                        BudGreen,
+                        partner.copy(alpha = 0.35f)
                     ),
                     center = Offset(center.x - orbR * 0.35f, center.y - orbR * 0.4f),
                     radius = orbR * 1.55f
                 ),
                 radius = orbR, center = center
             )
-            // Chill face: closed happy eyes + smile
-            val ink = Color(0xFF06100A).copy(alpha = 0.75f)
+            // Face: expression per vibe; thinking/listening override.
+            val ink = Color(0xFF06100A).copy(alpha = 0.78f)
             val eyeY = center.y - orbR * 0.08f
             val eyeDx = orbR * 0.38f
             val eyeR = orbR * 0.20f
-            listOf(center.x - eyeDx, center.x + eyeDx).forEach { ex ->
+            val strokeW = orbR * 0.09f
+            fun closedEye(ex: Float, depth: Float = 1f) {
                 drawArc(
                     color = ink, startAngle = 15f, sweepAngle = 150f, useCenter = false,
-                    topLeft = Offset(ex - eyeR, eyeY - eyeR),
-                    size = androidx.compose.ui.geometry.Size(eyeR * 2, eyeR * 2),
-                    style = Stroke(width = orbR * 0.09f, cap = StrokeCap.Round)
+                    topLeft = Offset(ex - eyeR, eyeY - eyeR * depth),
+                    size = androidx.compose.ui.geometry.Size(eyeR * 2, eyeR * 2 * depth),
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
                 )
             }
-            drawArc(
-                color = ink, startAngle = 25f, sweepAngle = 130f, useCenter = false,
-                topLeft = Offset(center.x - orbR * 0.34f, center.y + orbR * 0.02f),
-                size = androidx.compose.ui.geometry.Size(orbR * 0.68f, orbR * 0.55f),
-                style = Stroke(width = orbR * 0.09f, cap = StrokeCap.Round)
-            )
+            fun openEye(ex: Float, heart: Boolean = false) {
+                if (heart) {
+                    val hs = orbR * 0.20f
+                    val path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(ex, eyeY + hs * 0.9f)
+                        cubicTo(ex - hs * 1.5f, eyeY - hs * 0.2f,
+                            ex - hs * 0.7f, eyeY - hs * 1.3f, ex, eyeY - hs * 0.45f)
+                        cubicTo(ex + hs * 0.7f, eyeY - hs * 1.3f,
+                            ex + hs * 1.5f, eyeY - hs * 0.2f, ex, eyeY + hs * 0.9f)
+                        close()
+                    }
+                    drawPath(path, color = Color(0xFFFF6FA5))
+                } else {
+                    drawCircle(color = ink, radius = orbR * 0.11f,
+                        center = Offset(ex, eyeY))
+                    drawCircle(color = Color.White.copy(alpha = 0.9f),
+                        radius = orbR * 0.04f,
+                        center = Offset(ex + orbR * 0.04f, eyeY - orbR * 0.04f))
+                }
+            }
+            fun smile(width: Float = 0.34f, top: Float = 0.02f, height: Float = 0.55f) {
+                drawArc(
+                    color = ink, startAngle = 25f, sweepAngle = 130f, useCenter = false,
+                    topLeft = Offset(center.x - orbR * width, center.y + orbR * top),
+                    size = androidx.compose.ui.geometry.Size(
+                        orbR * width * 2, orbR * height),
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                )
+            }
+            fun sparkle(cx: Float, cy: Float, r: Float, alpha: Float) {
+                val c = ConceptGold.copy(alpha = alpha)
+                drawLine(c, Offset(cx - r, cy), Offset(cx + r, cy),
+                    strokeWidth = strokeW * 0.55f, cap = StrokeCap.Round)
+                drawLine(c, Offset(cx, cy - r), Offset(cx, cy + r),
+                    strokeWidth = strokeW * 0.55f, cap = StrokeCap.Round)
+                drawCircle(Color.White.copy(alpha = alpha), radius = r * 0.22f,
+                    center = Offset(cx, cy))
+            }
+            // Trichome sparkles drifting around the orb.
+            val tw = 0.35f + 0.65f * kotlin.math.abs(sin(ringT * 6.28f * 2f))
+            sparkle(center.x - orbR * 1.25f, center.y - orbR * 0.95f, orbR * 0.16f, tw)
+            sparkle(center.x + orbR * 1.3f, center.y - orbR * 0.55f, orbR * 0.12f, 1f - tw * 0.6f)
+            sparkle(center.x + orbR * 1.15f, center.y + orbR * 0.85f, orbR * 0.10f, tw * 0.8f)
+            when {
+                listening -> {
+                    openEye(center.x - eyeDx); openEye(center.x + eyeDx)
+                    drawCircle(color = ink, radius = orbR * 0.13f,
+                        center = Offset(center.x, center.y + orbR * 0.34f))
+                }
+                active -> {
+                    // Thinking: eyes up, flat little mouth, sparkles working.
+                    drawCircle(color = ink, radius = orbR * 0.10f,
+                        center = Offset(center.x - eyeDx, eyeY - orbR * 0.10f))
+                    drawCircle(color = ink, radius = orbR * 0.10f,
+                        center = Offset(center.x + eyeDx, eyeY - orbR * 0.10f))
+                    drawLine(ink, Offset(center.x - orbR * 0.16f, center.y + orbR * 0.36f),
+                        Offset(center.x + orbR * 0.16f, center.y + orbR * 0.36f),
+                        strokeWidth = strokeW, cap = StrokeCap.Round)
+                }
+                expression == "Sleepy" -> {
+                    closedEye(center.x - eyeDx, 0.7f); closedEye(center.x + eyeDx, 0.7f)
+                    drawCircle(color = ink, radius = orbR * 0.09f,
+                        center = Offset(center.x, center.y + orbR * 0.32f))
+                }
+                expression == "Munchies" -> {
+                    closedEye(center.x - eyeDx); closedEye(center.x + eyeDx)
+                    // Open grin with tongue.
+                    drawArc(
+                        color = ink, startAngle = 15f, sweepAngle = 150f, useCenter = true,
+                        topLeft = Offset(center.x - orbR * 0.40f, center.y + orbR * 0.02f),
+                        size = androidx.compose.ui.geometry.Size(orbR * 0.80f, orbR * 0.72f)
+                    )
+                    drawArc(
+                        color = Color(0xFFFF8FAB), startAngle = 35f, sweepAngle = 110f,
+                        useCenter = true,
+                        topLeft = Offset(center.x - orbR * 0.24f, center.y + orbR * 0.22f),
+                        size = androidx.compose.ui.geometry.Size(orbR * 0.48f, orbR * 0.44f)
+                    )
+                }
+                expression == "Creative" -> {
+                    openEye(center.x - eyeDx); openEye(center.x + eyeDx)
+                    smile(0.38f)
+                    sparkle(center.x - orbR * 0.85f, center.y - orbR * 0.75f, orbR * 0.20f, tw)
+                    sparkle(center.x + orbR * 0.9f, center.y + orbR * 0.15f, orbR * 0.16f, 1f - tw * 0.5f)
+                }
+                expression == "Social" -> {
+                    openEye(center.x - eyeDx, heart = true)
+                    openEye(center.x + eyeDx, heart = true)
+                    smile(0.40f)
+                }
+                else -> { // Chill
+                    closedEye(center.x - eyeDx); closedEye(center.x + eyeDx)
+                    smile()
+                }
+            }
+        }
+        if (expression == "Sleepy" && !active && !listening) {
+            Text("Z z", color = ConceptGold, fontWeight = FontWeight.Black,
+                fontSize = (size.value * 0.13f).sp,
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(end = size * 0.06f, top = size * 0.02f))
         }
     }
 }
@@ -215,7 +331,7 @@ internal fun GradientLogo(accent: Color, fontSize: Int = 22) {
     val partner = accentPartner(accent)
     Text(
         buildAnnotatedString {
-            withStyle(SpanStyle(brush = Brush.horizontalGradient(listOf(accent, partner)))) {
+            withStyle(SpanStyle(brush = Brush.horizontalGradient(listOf(LeafGreen, accent, partner)))) {
                 append("SeshBud")
             }
             withStyle(SpanStyle(color = ConceptText)) { append(" AI") }

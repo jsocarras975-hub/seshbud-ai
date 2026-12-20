@@ -74,12 +74,12 @@ internal val WpRed = Color(0xFFFF9C9C)
 
 /** Accent color per vibe hue (green/purple/gold/pink family, never blue). */
 internal fun vibeColor(vibe: SeshBudLogic.Vibe): Color = when (vibe.name) {
-    "Chill" -> Color(0xFF8BF0B0)
+    "Chill" -> LeafGreen
     "Creative" -> Color(0xFFC4A6FF)
-    "Munchies" -> Color(0xFFFFB27A)
-    "Sleepy" -> Color(0xFFB9A0FF)
-    "Social" -> Color(0xFFFF9EC7)
-    else -> Color(0xFF8BF0B0)
+    "Munchies" -> PistilOrange
+    "Sleepy" -> Color(0xFFA78BFA)
+    "Social" -> Color(0xFFFF8FCE)
+    else -> LeafGreen
 }
 
 internal typealias WpApi = suspend (String, JSONObject?, String?, String) -> JSONObject
@@ -334,7 +334,8 @@ internal fun TbreakCard(
 @Composable
 internal fun StashScreen(
     token: String?, api: WpApi, accent: Color,
-    onBack: () -> Unit, onStatus: (String) -> Unit
+    onBack: () -> Unit, onStatus: (String) -> Unit,
+    bottomBar: @Composable () -> Unit = {}
 ) {
     var items by remember { mutableStateOf(listOf<StashItem>()) }
     var name by remember { mutableStateOf("") }
@@ -355,7 +356,7 @@ internal fun StashScreen(
     }
     LaunchedEffect(token) { refresh() }
 
-    Scaffold(containerColor = Color.Transparent, topBar = {
+    Scaffold(containerColor = Color.Transparent, bottomBar = bottomBar, topBar = {
         TopAppBar(title = { Text("Stash Tracker 🌿", color = Color.White) },
             navigationIcon = { TextButton(onClick = onBack) { Text("Back", color = accent) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = WpNight))

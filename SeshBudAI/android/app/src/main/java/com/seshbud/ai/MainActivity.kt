@@ -31,6 +31,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -42,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -89,13 +96,13 @@ import java.util.concurrent.TimeUnit
 
 private val Night = ConceptBg
 private val Panel = GlassPanel
-private val MintBase = Color(0xFF8BF0B0)
+private val MintBase = LeafGreen
 private val accentState = mutableStateOf(MintBase)
 private val Mint: Color get() = accentState.value
 private val Themes = linkedMapOf(
-    "Mint" to Color(0xFF8BF0B0),
+    "Mint" to LeafGreen,
     "Purple Haze" to Color(0xFFC4A6FF),
-    "Sunset" to Color(0xFFFFB27A)
+    "Sunset" to PistilOrange
 )
 private val Muted = ConceptMuted
 private val http = OkHttpClient.Builder().callTimeout(150, TimeUnit.SECONDS).build()
@@ -364,6 +371,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var showJournal by remember { mutableStateOf(false) }
     var showSesh by remember { mutableStateOf(false) }
     var showToolkit by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
     var showStash by remember { mutableStateOf(false) }
     var vibeIdx by remember { mutableStateOf(0) }
     var tbreakTargetDays by remember { mutableStateOf<Int?>(null) }
@@ -416,6 +424,107 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             .getBoolean("age_confirmed_21", false))
     }
     var ageDeclined by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    fun tick() { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    fun clearScreens() {
+        showImageStudio = false; showGallery = false; showMemories = false
+        showJournal = false; showSesh = false; showStash = false
+        showHistory = false; showProfile = false
+    }
+    fun goTab(tab: String) {
+        tick()
+        when (tab) {
+            "Chat" -> clearScreens()
+            "Sesh" -> { clearScreens(); showSesh = true }
+            "Create" -> { clearScreens(); showImageStudio = true }
+            "Stash" -> { clearScreens(); showStash = true }
+            "Toolkit" -> showToolkit = true
+            "More" -> showMore = true
+            "Gallery" -> { clearScreens(); showGallery = true }
+            "Journal" -> { clearScreens(); showJournal = true }
+            "Memory" -> { clearScreens(); showMemories = true }
+            "History" -> { clearScreens(); showHistory = true }
+            "Profile" -> { clearScreens(); showProfile = true }
+        }
+    }
+    val mainTabs = listOf("💬" to "Chat", "🌿" to "Sesh", "🎨" to "Create",
+        "🌸" to "Stash", "🧰" to "Toolkit", "⋯" to "More")
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    fun MainNavBar() {
+        val active = when {
+            showToolkit -> "Toolkit"
+            showSesh -> "Sesh"
+            showImageStudio -> "Create"
+            showStash -> "Stash"
+            showGallery || showJournal || showMemories || showHistory || showProfile || showMore -> "More"
+            else -> "Chat"
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(GlassPanel)
+                .border(1.dp, GlassBorder, RoundedCornerShape(28.dp))
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .pointerInput(active) {
+                    var total = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { total = 0f },
+                        onDragEnd = {
+                            val order = listOf("Chat", "Sesh", "Create", "Stash", "Toolkit")
+                            val idx = order.indexOf(active)
+                            if (idx >= 0 && total < -90f && idx < order.size - 1) goTab(order[idx + 1])
+                            else if (idx > 0 && total > 90f) goTab(order[idx - 1])
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            total += dragAmount; change.consume()
+                        }
+                    )
+                },
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            mainTabs.forEach { (emoji, label) ->
+                val selected = active == label
+                Surface(
+                    color = if (selected) LeafGreen.copy(alpha = 0.30f) else Color.Transparent,
+                    shape = RoundedCornerShape(22.dp),
+                    border = if (selected) BorderStroke(1.dp, LeafGreen.copy(alpha = 0.75f)) else null,
+                    modifier = Modifier.weight(1f)
+                        .combinedClickable(onClick = { goTab(label) }, onLongClick = {})
+                ) {
+                    Column(
+                        Modifier.padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(emoji, fontSize = 17.sp, maxLines = 1)
+                        Text(label, color = if (selected) LeafGreen else ConceptText,
+                            fontSize = 10.sp, maxLines = 1,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
+        }
+    }
+    @OptIn(ExperimentalFoundationApi::class)
+    @Composable
+    fun HomeCard(emoji: String, title: String, body: String, warn: Boolean = false,
+                 onClick: () -> Unit) {
+        Surface(
+            color = GlassPanel, shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp,
+                if (warn) ConceptGold.copy(alpha = 0.7f) else GlassBorder),
+            modifier = Modifier.width(156.dp).height(96.dp)
+                .combinedClickable(onClick = { tick(); onClick() }, onLongClick = {})
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("$emoji $title", color = if (warn) ConceptGold else Mint,
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(body, color = ConceptText, fontSize = 12.sp, lineHeight = 16.sp,
+                    maxLines = 3)
+            }
+        }
+    }
     var tts by remember { mutableStateOf<TextToSpeech?>(null) }
     DisposableEffect(context) {
         var engine: TextToSpeech? = null
@@ -614,12 +723,15 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         .filter { it.grams > 0 }
                     if (doseStashId.isNotBlank() && stashForDose.none { it.id == doseStashId }) doseStashId = ""
                 } catch (_: Exception) { /* stash deduct picker is optional */ }
-                if (seshStrain.isBlank()) {
-                    try {
-                        val strainsArr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
-                        if (strainsArr.length() > 0) seshStrain = strainsArr.getJSONObject(0).optString("strain")
-                    } catch (_: Exception) { /* journal prefill is optional */ }
-                }
+                try {
+                    val strainsArr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
+                    strains = (0 until strainsArr.length()).map { i ->
+                        val o = strainsArr.getJSONObject(i)
+                        StrainLog(o.optString("id"), o.optString("strain"),
+                            o.optString("effects"), o.optInt("rating", 0), o.optString("notes"))
+                    }
+                    if (seshStrain.isBlank() && strains.isNotEmpty()) seshStrain = strains[0].strain
+                } catch (_: Exception) { /* journal prefill is optional */ }
             } catch (e: Exception) { error = e.message ?: "Couldn't load your sesh" }
         }
     }
@@ -738,34 +850,74 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         return
     }
 
-    if (showStash) {
-        StashScreen(token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) }, Mint,
-            onBack = { showStash = false; refreshSesh() },
-            onStatus = { voiceStatus = it })
-        return
+    if (showMore) {
+        ModalBottomSheet(onDismissRequest = { showMore = false },
+            containerColor = Color(0xFF0A1F12), contentColor = ConceptText) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
+                .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("More", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+                listOf(
+                    "🖼" to "Gallery", "📓" to "Journal", "🧠" to "Memory",
+                    "🕘" to "History", "👤" to "Profile"
+                ).forEach { (emoji, label) ->
+                    Surface(color = GlassPanel, shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, GlassBorder),
+                        modifier = Modifier.fillMaxWidth()
+                            .combinedClickable(onClick = {
+                                showMore = false; goTab(label)
+                            }, onLongClick = {})) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(emoji, fontSize = 20.sp)
+                            Spacer(Modifier.width(14.dp))
+                            Text(label, color = ConceptText, fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.weight(1f))
+                            Text("›", color = Mint, fontSize = 20.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
     }
 
     if (showToolkit) {
         val runningSesh = activeSesh
-        ToolkitScreen(
-            token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) }, Mint,
-            SeshBudLogic.vibeAt(vibeIdx),
-            activeStrain = runningSesh?.strain ?: seshStrain,
-            seshDurationLabel = if (runningSesh != null)
-                fmtDuration(System.currentTimeMillis() - runningSesh.startedAtMs) + " and counting"
-                else "good vibes only",
-            latestMood = latestMood,
-            onBack = { showToolkit = false },
-            onChatVerdict = { prompt ->
-                showToolkit = false
-                sendChatMessage(prompt)
-            },
-            onArtGenerated = { bitmap, note ->
-                saveImageToGallery(bitmap)
-                voiceStatus = note
-            },
-            onStatus = { voiceStatus = it }
-        )
+        val sheetHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
+        ModalBottomSheet(onDismissRequest = { showToolkit = false },
+            containerColor = Color(0xFF081A0F), contentColor = ConceptText) {
+            Box(Modifier.fillMaxWidth().height(sheetHeight)) {
+                ToolkitScreen(
+                    token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) }, Mint,
+                    SeshBudLogic.vibeAt(vibeIdx),
+                    activeStrain = runningSesh?.strain ?: seshStrain,
+                    seshDurationLabel = if (runningSesh != null)
+                        fmtDuration(System.currentTimeMillis() - runningSesh.startedAtMs) + " and counting"
+                        else "good vibes only",
+                    latestMood = latestMood,
+                    onBack = { showToolkit = false },
+                    onChatVerdict = { prompt ->
+                        showToolkit = false
+                        clearScreens()
+                        sendChatMessage(prompt)
+                    },
+                    onArtGenerated = { bitmap, note ->
+                        saveImageToGallery(bitmap)
+                        voiceStatus = note
+                    },
+                    onStatus = { voiceStatus = it }
+                )
+            }
+        }
+    }
+
+    if (showStash) {
+        StashScreen(token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) }, Mint,
+            onBack = { showStash = false; refreshSesh() },
+            onStatus = { voiceStatus = it },
+            bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } })
         return
     }
 
@@ -799,7 +951,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 galleryStatus = "Cloud vault isn't connected yet — showing device images. Creations still save on this phone."
             }
         }
-        Scaffold(containerColor = Color.Transparent, topBar = {
+        Scaffold(containerColor = Color.Transparent, bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } }, topBar = {
             TopAppBar(title = { Text("Your Image Gallery", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showGallery = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -907,7 +1059,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
 
     if (showImageStudio) {
-        Scaffold(containerColor = Color.Transparent, topBar = {
+        Scaffold(containerColor = Color.Transparent, bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } }, topBar = {
             TopAppBar(title = { Text("SeshBud Image Studio", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showImageStudio = false; selectedGalleryImage = null }) { Text("Back", color = Mint) } },
                 actions = { TextButton(onClick = { showGallery = true; showImageStudio = false }) { Text("Gallery", color = Mint) } },
@@ -1005,7 +1157,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
             } catch (e: Exception) { error = e.message ?: "Couldn't load conversations" }
         }
-        Scaffold(containerColor = Color.Transparent, topBar = {
+        Scaffold(containerColor = Color.Transparent, bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } }, topBar = {
             TopAppBar(title = { Text("Conversation History", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showHistory = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1070,7 +1222,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 deepAnswers = user?.optBoolean("deep_answers", deepAnswers) ?: deepAnswers
             } catch (e: Exception) { error = e.message ?: "Couldn't load profile" }
         }
-        Scaffold(containerColor = Color.Transparent, topBar = {
+        Scaffold(containerColor = Color.Transparent, bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } }, topBar = {
             TopAppBar(title = { Text("Your Profile", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showProfile = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1250,7 +1402,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 memories = (0 until arr.length()).map { val m = arr.getJSONObject(it); m.optString("id") to m.optString("content") }
             } catch (e: Exception) { error = e.message ?: "Couldn't load memories" }
         }
-        Scaffold(containerColor = Color.Transparent, topBar = {
+        Scaffold(containerColor = Color.Transparent, bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } }, topBar = {
             TopAppBar(title = { Text("Your Bud's Memory", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showMemories = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1307,7 +1459,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         s.optInt("rating", 0), s.optString("notes")) }
             } catch (e: Exception) { error = e.message ?: "Couldn't load journal" }
         }
-        Scaffold(containerColor = Color.Transparent, topBar = {
+        Scaffold(containerColor = Color.Transparent, bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } }, topBar = {
             TopAppBar(title = { Text("Strain Journal", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showJournal = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1387,7 +1539,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 kotlinx.coroutines.delay(1000)
             }
         }
-        Scaffold(containerColor = Color.Transparent, topBar = {
+        Scaffold(containerColor = Color.Transparent, bottomBar = { Column(Modifier.navigationBarsPadding()) { MainNavBar() } }, topBar = {
             TopAppBar(title = { Text("Sesh Companion", color = Color.White) },
                 navigationIcon = { TextButton(onClick = { showSesh = false }) { Text("Back", color = Mint) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Night))
@@ -1625,32 +1777,36 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     }
     Scaffold(containerColor = Color.Transparent, bottomBar = {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
+        MainNavBar()
+        // Suggestion chips: contextual by vibe + quick actions.
+        val vibeNow = SeshBudLogic.vibeAt(vibeIdx)
+        val chips: List<Pair<String, () -> Unit>> = listOf(
+            when (vibeNow.name) {
+                "Munchies" -> "Munchie ideas 🍕" to { sendChatMessage("Give me munchie ideas.") }
+                "Sleepy" -> "Wind me down 🌙" to { sendChatMessage("Wind me down for sleep.") }
+                "Creative" -> "Spark an idea 🎨" to { sendChatMessage("Spark a creative idea for me.") }
+                "Social" -> "Sesh card time 🫂" to { goTab("Toolkit") }
+                else -> "What should I smoke? 🌿" to
+                    { sendChatMessage("What should I smoke from my stash?") }
+            },
+            "Log a dose 🌿" to { goTab("Sesh") },
+            if (!checkinSaved) "Check in ✓" to { goTab("Sesh") }
+            else "How am I doing? 💚" to
+                { sendChatMessage("How am I doing based on my sesh, check-ins and journal?") },
+            "Daily art 🎨" to { goTab("Toolkit") }
+        )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(GlassPanel)
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            listOf(
-                "💬 Chat" to {}, "🎨 Create" to { showImageStudio = true },
-                "🖼 Gallery" to { showGallery = true }, "🌿 Sesh" to { showSesh = true },
-                "🌸 Stash" to { showStash = true }, "🧰 Toolkit" to { showToolkit = true },
-                "📓 Journal" to { showJournal = true }, "🧠 Memory" to { showMemories = true },
-                "🕘 History" to { showHistory = true }, "👤 Profile" to { showProfile = true }
-            ).forEach { (label, action) ->
-                val isChat = label.startsWith("💬")
-                Surface(
-                    color = if (isChat) Mint.copy(alpha = 0.25f) else Color.Transparent,
-                    shape = RoundedCornerShape(999.dp),
-                    modifier = Modifier.combinedClickable(onClick = action, onLongClick = {})
-                ) {
-                    Text(label, color = if (isChat) Mint else ConceptText, fontSize = 12.sp,
-                        fontWeight = if (isChat) FontWeight.Bold else FontWeight.Normal,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+            chips.forEach { (label, action) ->
+                Surface(color = GlassPanel, shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, Mint.copy(alpha = 0.45f)),
+                    modifier = Modifier.combinedClickable(
+                        onClick = { if (!busy) { tick(); action() } }, onLongClick = {})) {
+                    Text(label, color = ConceptText, fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                 }
             }
         }
@@ -1753,13 +1909,27 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 shape = RoundedCornerShape(999.dp),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                 modifier = Modifier.clip(RoundedCornerShape(999.dp))
-                    .background(Brush.linearGradient(listOf(Mint, accentPartner(Mint))))) {
+                    .background(Brush.linearGradient(listOf(LeafGreen, Mint, accentPartner(Mint))))) {
                 Text("Send", maxLines = 1, fontWeight = FontWeight.Bold)
             }
         }
         }
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)
+            .pointerInput(Unit) {
+                var total = 0f
+                var startX = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { offset -> total = 0f; startX = offset.x },
+                    onDragEnd = {
+                        // Edge-swipe only, so vibe/card rows keep their scroll.
+                        if (total < -120f && startX > size.width * 0.82f) goTab("Sesh")
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        total += dragAmount; change.consume()
+                    }
+                )
+            }) {
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GradientLogo(Mint, 22)
@@ -1786,6 +1956,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             )
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 BudOrb(orbSize, Mint, active = busy, listening = listening,
+                    expression = SeshBudLogic.vibeAt(vibeIdx).name,
                     onTap = { toggleVoice() })
                 Text(
                     when {
@@ -1817,6 +1988,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             )
                             .combinedClickable(onClick = {
                             if (vibeIdx != index) {
+                                tick()
                                 vibeIdx = index
                                 persona = vibe.persona
                                 accentState.value = vibeColor(vibe)
@@ -1832,6 +2004,48 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                }
+            }
+            if (lines.size <= 2) {
+                Spacer(Modifier.height(10.dp))
+                val stashTotal = stashForDose.sumOf { it.grams }
+                val lowStash = stashForDose.filter { it.grams < 1.0 }
+                val lastStrain = strains.firstOrNull()
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HomeCard("🌿", "Today's sesh",
+                        if (activeSesh != null)
+                            "${activeSesh!!.strain.ifBlank { activeSesh!!.method }} · " +
+                            fmtDuration(System.currentTimeMillis() - activeSesh!!.startedAtMs) +
+                            " · ${dosesToday.size} dose${if (dosesToday.size == 1) "" else "s"} today"
+                        else "No sesh running. Tap to start one.") { goTab("Sesh") }
+                    HomeCard("🌸", "Stash",
+                        when {
+                            stashForDose.isEmpty() -> "Nothing tracked yet. Tap to add what you have."
+                            lowStash.isNotEmpty() -> "⚠️ Low: " +
+                                lowStash.joinToString { "${it.strain} ${"%.1f".format(it.grams)}g" } +
+                                " · ${"%.1f".format(stashTotal)}g total"
+                            else -> "${"%.1f".format(stashTotal)}g across " +
+                                "${stashForDose.size} strain${if (stashForDose.size == 1) "" else "s"}"
+                        }, warn = lowStash.isNotEmpty()) { goTab("Stash") }
+                    HomeCard("💚", "Check-in",
+                        if (checkinSaved) "✓ Checked in today" +
+                            (latestMood?.let { " · mood $it/5" } ?: "")
+                        else "How are you feeling? Tap to check in.") { goTab("Sesh") }
+                    HomeCard("📓", "Last strain",
+                        when {
+                            lastStrain != null -> "${lastStrain.strain}" +
+                                (if (lastStrain.rating > 0) " · ${"★".repeat(lastStrain.rating)}" else "") +
+                                (if (lastStrain.effects.isNotBlank()) "\n${lastStrain.effects}" else "")
+                            seshStrain.isNotBlank() -> seshStrain
+                            else -> "No journal entries yet. Tap to log one."
+                        }) { goTab("Journal") }
+                    HomeCard("🎨", "Daily art",
+                        "Make today's ${SeshBudLogic.vibeAt(vibeIdx).name} vibe art.") {
+                        goTab("Toolkit")
                     }
                 }
             }
@@ -1909,7 +2123,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 itemsIndexed(lines) { index, line ->
                     if (line.text.isNotBlank()) {
                         var menuOpen by remember { mutableStateOf(false) }
-                        Column(Modifier.fillMaxWidth(),
+                        var appeared by remember { mutableStateOf(false) }
+                        LaunchedEffect(Unit) { appeared = true }
+                        val msgAlpha by animateFloatAsState(
+                            if (appeared) 1f else 0f, tween(350), label = "msgAlpha")
+                        val msgOffset by animateFloatAsState(
+                            if (appeared) 0f else 28f, tween(350), label = "msgOffset")
+                        Column(Modifier.fillMaxWidth()
+                            .graphicsLayer(alpha = msgAlpha, translationY = msgOffset),
                             horizontalAlignment = if (line.fromBud) Alignment.Start else Alignment.End) {
                             Box {
                             @OptIn(ExperimentalFoundationApi::class)

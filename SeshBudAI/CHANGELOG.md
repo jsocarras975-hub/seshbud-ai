@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.1 — Android: cleaner nav, richer home, more cannabisy (versionCode 17)
+- Cleaner nav: 5 main tabs (Chat, Sesh, Create, Stash, Toolkit) + More
+  bottom sheet (Gallery, Journal, Memory, History, Profile), persistent
+  on every screen with leaf-green active glow and bigger tap targets;
+  swipe the nav bar to move between main tabs, edge-swipe chat to Sesh.
+- Toolkit opens as a bottom sheet over the current screen (all tools kept).
+- Richer home: quick cards under the orb (today's sesh, stash + low-stock
+  warning, check-in, last strain, daily art) and vibe-contextual
+  suggestion chips above the composer.
+- Orb expressions per vibe (sleepy Zzz, munchies grin, creative sparkles,
+  social heart eyes, chill smile; thinking/listening override).
+- More cannabisy coloring: deep-forest background, bud/leaf greens,
+  purple haze, pistil orange-gold, green-tinted glass, trichome sparkle
+  in the smoke and around the orb, leaf-green gradients. No blue.
+- Haptic ticks on tab/vibe switches, message entrance animation.
+  Backend unchanged; installs over 1.8.0.
+
 ## 1.8.0 — Android: concept UI rebuild (versionCode 16)
 - Native UI rebuilt to match Juan's concept / SeshBud Web look: drifting
   smoke background behind every screen, big glowing Bud orb hero on chat
