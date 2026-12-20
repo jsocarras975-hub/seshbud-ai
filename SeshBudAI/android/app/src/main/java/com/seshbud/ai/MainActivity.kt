@@ -178,7 +178,7 @@ private data class ChatLine(
 )
 
 private data class StrainLog(val id: String, val strain: String, val effects: String, val rating: Int, val notes: String)
-private data class DoseLog(val id: String, val method: String, val amount: String, val mg: String, val strain: String, val time: String)
+private data class DoseLog(val id: String, val method: String, val amount: String, val mg: String, val strain: String, val time: String, val loggedAtMs: Long = 0L)
 private data class ActiveSesh(val id: String, val method: String, val strain: String, val startedAtMs: Long)
 
 private fun parseIsoMs(iso: String): Long = try {
@@ -355,6 +355,14 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
     var showMemories by remember { mutableStateOf(false) }
     var showJournal by remember { mutableStateOf(false) }
     var showSesh by remember { mutableStateOf(false) }
+    var showToolkit by remember { mutableStateOf(false) }
+    var showStash by remember { mutableStateOf(false) }
+    var vibeIdx by remember { mutableStateOf(0) }
+    var tbreakTargetDays by remember { mutableStateOf<Int?>(null) }
+    var tbreakStartedMs by remember { mutableStateOf<Long?>(null) }
+    var latestMood by remember { mutableStateOf<Int?>(null) }
+    var stashForDose by remember { mutableStateOf(listOf<StashItem>()) }
+    var doseStashId by remember { mutableStateOf("") }
     var activeSesh by remember { mutableStateOf<ActiveSesh?>(null) }
     var seshMethod by remember { mutableStateOf("flower") }
     var seshStrain by remember { mutableStateOf("") }
@@ -493,7 +501,9 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
         val prefs = context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
         voiceStyle = prefs.getString("voice_style", "Warm") ?: "Warm"
         themeName = prefs.getString("theme", "Mint") ?: "Mint"
-        accentState.value = Themes[themeName] ?: MintBase
+        vibeIdx = prefs.getInt("vibe_idx", 0)
+        accentState.value = if (prefs.getBoolean("vibe_set", false))
+            vibeColor(SeshBudLogic.vibeAt(vibeIdx)) else Themes[themeName] ?: MintBase
         val current = token ?: return@LaunchedEffect
         try {
             val user = api("/v1/me", null, current, "GET").optJSONObject("user")
@@ -503,6 +513,10 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 speakReplies = user.optBoolean("voice_replies", speakReplies)
                 autoMemory = user.optBoolean("auto_memory", autoMemory)
                 deepAnswers = user.optBoolean("deep_answers", deepAnswers)
+                tbreakTargetDays = if (user.isNull("tbreak_target_days")) null
+                    else user.optInt("tbreak_target_days")
+                tbreakStartedMs = if (user.isNull("tbreak_started_at")) null
+                    else parseIsoMs(user.optString("tbreak_started_at"))
             }
         } catch (_: Exception) { /* defaults stand until the API answers */ }
     }
@@ -566,7 +580,8 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     val d = doses.getJSONObject(i)
                     DoseLog(d.optString("id"), d.optString("method"), d.optString("amount_label"),
                         if (d.isNull("mg")) "" else d.optString("mg"), d.optString("strain_name"),
-                        d.optString("logged_at").substringAfter("T").take(5))
+                        d.optString("logged_at").substringAfter("T").take(5),
+                        parseIsoMs(d.optString("logged_at")))
                 }
                 val stats = r.optJSONObject("stats")
                 daysSinceDose = if (stats == null || stats.isNull("daysSinceLastDose")) null
@@ -574,6 +589,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 sessionsThisWeek = stats?.optInt("sessionsThisWeek", 0) ?: 0
                 val checkins = r.optJSONArray("checkins") ?: JSONArray()
                 if (checkins.length() > 0) {
+                    latestMood = checkins.getJSONObject(0).optInt("mood")
                     val latest = checkins.getJSONObject(0)
                     val today = SimpleDateFormat("yyyy-MM-dd", Locale.US)
                         .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())
@@ -585,6 +601,11 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         checkinSaved = true
                     }
                 }
+                try {
+                    stashForDose = parseStashItems(api("/v1/stash", null, token, "GET"))
+                        .filter { it.grams > 0 }
+                    if (doseStashId.isNotBlank() && stashForDose.none { it.id == doseStashId }) doseStashId = ""
+                } catch (_: Exception) { /* stash deduct picker is optional */ }
                 if (seshStrain.isBlank()) {
                     try {
                         val strainsArr = api("/v1/strains", null, token, "GET").optJSONArray("strains") ?: JSONArray()
@@ -698,6 +719,37 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 Text("Your account and saved memories are private to your account. Use a deployed HTTPS API.", color = Muted, fontSize = 11.sp)
             }
         }
+        return
+    }
+
+    if (showStash) {
+        StashScreen(token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) }, Mint,
+            onBack = { showStash = false; refreshSesh() },
+            onStatus = { voiceStatus = it })
+        return
+    }
+
+    if (showToolkit) {
+        val runningSesh = activeSesh
+        ToolkitScreen(
+            token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) }, Mint,
+            SeshBudLogic.vibeAt(vibeIdx),
+            activeStrain = runningSesh?.strain ?: seshStrain,
+            seshDurationLabel = if (runningSesh != null)
+                fmtDuration(System.currentTimeMillis() - runningSesh.startedAtMs) + " and counting"
+                else "good vibes only",
+            latestMood = latestMood,
+            onBack = { showToolkit = false },
+            onChatVerdict = { prompt ->
+                showToolkit = false
+                sendChatMessage(prompt)
+            },
+            onArtGenerated = { bitmap, note ->
+                saveImageToGallery(bitmap)
+                voiceStatus = note
+            },
+            onStatus = { voiceStatus = it }
+        )
         return
     }
 
@@ -1111,7 +1163,9 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                     "conversations you have with SeshBud, memories you save (including " +
                                     "auto-memory preferences, which you can switch off), strain journal " +
                                     "entries, sesh sessions, dose logs, and daily mood/sleep/pain " +
-                                    "check-ins you choose to log, and images in your cloud gallery " +
+                                    "check-ins you choose to log, stash tracker entries (strain, grams, " +
+                                    "type, notes — SeshBud uses them to suggest from what you have), " +
+                                    "T-break plans, and images in your cloud gallery " +
                                     "(creations auto-save there when the vault is connected).\n\n" +
                                     "What we never do: sell your data or ship AI provider keys in the app. " +
                                     "Auto-memory (on unless you switch it off in Profile) saves durable " +
@@ -1122,7 +1176,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                     "Never drive impaired.\n\n" +
                                     "You can delete individual memories, all memories, cloud images, or your " +
                                     "entire account from this profile screen. Account deletion removes your " +
-                                    "conversations, memories, journal, sesh/dose/check-in logs, and queues " +
+                                    "conversations, memories, journal, sesh/dose/check-in logs, stash, and queues " +
                                     "cloud images for permanent deletion.")
                             }
                         },
@@ -1341,6 +1395,13 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             color = Muted, fontSize = 11.sp)
                     }
                 }
+                OnsetCurveCard(dosesToday.map { it.method to it.loggedAtMs }, Mint)
+                ToleranceCard(token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) },
+                    sessionsThisWeek, Mint)
+                TbreakCard(token, { pth, bdy, tok, mth -> api(pth, bdy, tok, mth) }, Mint,
+                    tbreakTargetDays, tbreakStartedMs,
+                    onChanged = { days, started -> tbreakTargetDays = days; tbreakStartedMs = started },
+                    onStatus = { voiceStatus = it })
                 // Active / start sesh
                 val running = activeSesh
                 if (running != null) {
@@ -1420,6 +1481,19 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         Modifier.width(110.dp), label = { Text("mg (opt.)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 }
+                if (stashForDose.isNotEmpty()) {
+                    Text("Take from stash (−0.5g)", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = doseStashId.isBlank(), onClick = { doseStashId = "" },
+                            label = { Text("No deduction", fontSize = 11.sp) })
+                        stashForDose.forEach { item ->
+                            FilterChip(selected = doseStashId == item.id,
+                                onClick = { doseStashId = item.id },
+                                label = { Text("${item.strain} (${"%.1f".format(item.grams)}g)", fontSize = 11.sp) })
+                        }
+                    }
+                }
                 Button(enabled = !busy, onClick = {
                     busy = true; error = ""
                     scope.launch {
@@ -1430,6 +1504,13 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             doseMg.toDoubleOrNull()?.let { body.put("mg", it) }
                             activeSesh?.let { body.put("sessionId", it.id) }
                             api("/v1/doses", body, token)
+                            val deduct = stashForDose.firstOrNull { it.id == doseStashId }
+                            if (deduct != null) {
+                                try {
+                                    val next = maxOf(0.0, Math.round((deduct.grams - 0.5) * 100) / 100.0)
+                                    api("/v1/stash/${deduct.id}", JSONObject().put("grams", next), token, "PATCH")
+                                } catch (_: Exception) { /* dose already logged; deduct is best-effort */ }
+                            }
                             doseAmount = ""; doseMg = ""
                             voiceStatus = "Dose logged 🌿"
                             refreshSesh()
@@ -1613,8 +1694,26 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         repeatMode = RepeatMode.Reverse
                     ), label = "mascotScale"
                 )
-                Image(painterResource(R.drawable.logo), contentDescription = "SeshBud logo",
-                    modifier = Modifier.size(48.dp).graphicsLayer(scaleX = mascotScale, scaleY = mascotScale).clip(CircleShape),
+                Image(painterResource(R.drawable.logo),
+                    contentDescription = "SeshBud logo — tap to talk",
+                    modifier = Modifier.size(48.dp)
+                        .graphicsLayer(scaleX = mascotScale, scaleY = mascotScale)
+                        .clip(CircleShape)
+                        .combinedClickable(onClick = {
+                            // Voice orb: tap the Bud to talk, tap again to stop.
+                            if (continuousVoice || listening) {
+                                continuousVoice = false
+                                listening = false
+                                speechRecognizer?.cancel()
+                                speechRecognizer?.destroy()
+                                speechRecognizer = null
+                                voiceStatus = "Voice capture stopped."
+                            } else {
+                                continuousVoice = true
+                                voiceStatus = "Listening… tap the Bud again to stop."
+                                startListening()
+                            }
+                        }, onLongClick = {}),
                     contentScale = ContentScale.Crop)
                 Spacer(Modifier.width(10.dp))
                 Column { Text("SeshBud AI", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold); Text("YOUR POCKET-SIZED AI SIDEKICK", color = Mint, fontSize = 9.sp, letterSpacing = 1.sp) }
@@ -1630,10 +1729,42 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 TextButton(onClick = { showProfile = true }) { Text("Profile", color = Mint, maxLines = 1) }
                 TextButton(onClick = { showHistory = true }) { Text("History", color = Mint, maxLines = 1) }
                 TextButton(onClick = { showMemories = true }) { Text("Memory", color = Mint, maxLines = 1) }
-                TextButton(onClick = { showJournal = true }) { Text("Journal", color = Mint, maxLines = 1) }
                 TextButton(onClick = { showSesh = true }) { Text("Sesh", color = Mint, maxLines = 1) }
+                TextButton(onClick = { showStash = true }) { Text("Stash", color = Mint, maxLines = 1) }
+                TextButton(onClick = { showToolkit = true }) { Text("Toolkit", color = Mint, maxLines = 1) }
+                TextButton(onClick = { showJournal = true }) { Text("Journal", color = Mint, maxLines = 1) }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SeshBudLogic.vibes.forEachIndexed { index, vibe ->
+                    val selected = vibeIdx == index
+                    Surface(
+                        color = if (selected) vibeColor(vibe) else Panel,
+                        shape = RoundedCornerShape(999.dp),
+                        modifier = Modifier.combinedClickable(onClick = {
+                            if (vibeIdx != index) {
+                                vibeIdx = index
+                                persona = vibe.persona
+                                accentState.value = vibeColor(vibe)
+                                context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+                                    .edit().putInt("vibe_idx", index).putBoolean("vibe_set", true).apply()
+                                savePrefs()
+                                lines = lines + ChatLine(vibe.greeting, true)
+                            }
+                        }, onLongClick = {})
+                    ) {
+                        Text("${vibe.emoji} ${vibe.name}",
+                            color = if (selected) Night else Color(0xFFEAF4ED),
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("PERSONALITY", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))

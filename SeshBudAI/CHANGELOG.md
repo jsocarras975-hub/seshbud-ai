@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.7.0 — Android: SeshBud Web, native (versionCode 15)
+- Ported the SeshBud Web experience into the native app: vibe picker
+  (Chill/Creative/Munchies/Sleepy/Social) with hue-shift accent theming,
+  persisted on-device, mapping to persona and PATCHed to /v1/me; tap the
+  mascot (voice orb) to talk.
+- Toolkit screen: edible wait timer (custom minutes, progress, notification
+  when done), munchie roulette deluxe (editable favorites, spin, DoorDash/
+  Uber Eats/Maps order links), box breathing (animated, cycles), vibe
+  playlists (per-vibe URL slots + mood suggestion), shareable sesh card PNG
+  (save/share), strain battle from the journal with chat verdict, daily
+  themed art (vibe + strain, auto-saved to vault), sleepy wind-down
+  (progressive dim overlay + breathing + lights-out countdown).
+- Stash tracker screen (/v1/stash CRUD, ±0.5g controls, edit/delete) and
+  dose-log stash deduction (−0.5g) on the Sesh screen.
+- Sesh screen gains onset curve (estimate, same windows as web), tolerance
+  meter, and T-break planner (PATCH /v1/me tbreak fields).
+- Nav: Chat / Create / Gallery / Sesh / Stash / Toolkit / Journal / Memory /
+  History / Profile. Palette green/purple/gold, no blue. Backend unchanged
+  (already 1.7.0).
+
 ## 1.7.0 — SeshBud Web (backend) + web app
 - SeshBud Web: Juan's concept UI (vibes + hue-shift theming, smoke, Bud orb,
   toolkit) rebuilt as a real single-page app at https://seshbud-web.vercel.app
