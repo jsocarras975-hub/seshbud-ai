@@ -623,7 +623,7 @@ internal fun BudOrb(
             }
             // Flashing marijuana leaves around the orb (2.0.2, Juan:
             // "make them flashing marijuana leaves") — no star sparkles.
-            // Twinkle alpha/scale, gentle drift + sway, green/gold/purple
+            // Twinkle alpha/scale, gentle drift + sway, green/gold/amber
             // tints. Follows the smoke setting: Off = none, Subtle =
             // fewer + fainter, Full = all.
             if (smokeMode != "Off") {
@@ -633,7 +633,7 @@ internal fun BudOrb(
                 val specs = if (hero) listOf(
                     LeafSpec(0.060f, 0.13f, 0.052f, 0.0f, -18f, LeafGreen),
                     LeafSpec(0.940f, 0.16f, 0.042f, 1.7f, 22f, ConceptGold),
-                    LeafSpec(0.905f, 0.88f, 0.038f, 3.4f, 14f, PurpleHaze),
+                    LeafSpec(0.905f, 0.88f, 0.038f, 3.4f, 14f, PistilOrange),
                     LeafSpec(0.075f, 0.86f, 0.034f, 5.1f, -26f, BudGreen),
                     LeafSpec(0.50f, 0.045f, 0.030f, 2.6f, 6f, LeafGreen),
                     LeafSpec(0.025f, 0.50f, 0.028f, 4.2f, -38f, ConceptGold),
@@ -641,7 +641,7 @@ internal fun BudOrb(
                 ) else listOf(
                     LeafSpec(0.10f, 0.12f, 0.070f, 0.0f, -16f, LeafGreen),
                     LeafSpec(0.90f, 0.20f, 0.055f, 1.9f, 24f, ConceptGold),
-                    LeafSpec(0.88f, 0.86f, 0.048f, 3.8f, 12f, PurpleHaze),
+                    LeafSpec(0.88f, 0.86f, 0.048f, 3.8f, 12f, PistilOrange),
                     LeafSpec(0.12f, 0.88f, 0.044f, 5.4f, -24f, BudGreen)
                 )
                 val shown = if (subtleLeaves) specs.take(3) else specs

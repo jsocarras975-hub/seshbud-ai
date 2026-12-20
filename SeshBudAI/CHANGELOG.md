@@ -2,7 +2,7 @@
 
 ## 2.0.2 — Flashing marijuana leaves (Android versionCode 22)
 - The flashing star sparkles around SeshBud are now flashing/twinkling
-  marijuana leaves (seven-leaflet serrated vector leaf, green/gold/purple
+  marijuana leaves (seven-leaflet serrated vector leaf, green/gold/amber
   tints, drift + sway), following the Full/Subtle/Off smoke setting.
   No star shapes remain around the orb. Signed with the permanent
   SeshBud key; installs over 2.0.1.
