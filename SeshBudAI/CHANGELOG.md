@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.7.0 — SeshBud Web (backend) + web app
+- SeshBud Web: Juan's concept UI (vibes + hue-shift theming, smoke, Bud orb,
+  toolkit) rebuilt as a real single-page app at https://seshbud-web.vercel.app
+  (`web/index.html`, self-contained, no CDNs). Age gate, login/register with
+  the same account as Android, streaming chat (vibe -> persona), sesh/dose/
+  check-in sync, Create + cloud vault gallery.
+- Session bundle: stash tracker (table + /v1/stash CRUD, chat suggests from
+  stash + journal, dose log can deduct grams), onset curve estimate,
+  tolerance meter, T-break planner (users.tbreak_target_days/started_at via
+  PATCH /v1/me), sleepy wind-down, voice orb (Web Speech API + spoken replies).
+- Social bundle: shareable sesh card PNG, munchie roulette deluxe with
+  favorites + order links, per-vibe playlist slots, strain battle from the
+  journal, daily themed art.
+- Backend CORS allowlist for the web origin (+ localhost dev; APP_ORIGIN env
+  adds more). Android unaffected. Schema: stash_items + tbreak columns —
+  run db:init before deploying the backend.
+
 ## 1.6.0 — Vault + Sesh
 - Vault: generated/edited images auto-save to the cloud gallery server-side
   when S3/R2 storage is configured (best-effort; `galleryId` in the

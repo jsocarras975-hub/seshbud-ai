@@ -21,7 +21,20 @@ const s3 = new S3Client({
     ? { accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY }
     : undefined
 });
-await app.register(cors, { origin: process.env.APP_ORIGIN ? [process.env.APP_ORIGIN] : false });
+// SeshBud Web (browser) needs CORS; the Android app sends no Origin and is
+// unaffected. Allowlist: the deployed web app + local dev origins, plus any
+// extra origins in APP_ORIGIN (comma-separated). Bearer-token auth, no
+// cookies, so credentialed CORS stays off.
+const allowedOrigins = new Set([
+  'https://seshbud-web.vercel.app',
+  'http://localhost:3000', 'http://localhost:5173', 'http://localhost:8080',
+  'http://127.0.0.1:3000', 'http://127.0.0.1:5173', 'http://127.0.0.1:8080',
+  ...(process.env.APP_ORIGIN ?? '').split(',').map(s => s.trim()).filter(Boolean)
+]);
+await app.register(cors, {
+  origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)),
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS']
+});
 await app.register(rateLimit, { max: 60, timeWindow: '1 minute' });
 const jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret || jwtSecret.length < 32) {
@@ -35,6 +48,7 @@ declare module 'fastify' {
 }
 app.decorateRequest('authUser', null as unknown as AuthUser);
 app.addHook('preHandler', async (request, reply) => {
+  if (request.method === 'OPTIONS') return; // CORS preflight, handled by @fastify/cors
   if (['/', '/favicon.ico', '/health', '/ready', '/v1/auth/register', '/v1/auth/login', '/internal/cleanup'].includes(request.url.split('?')[0])) return;
   let authUser: AuthUser;
   try {
@@ -93,12 +107,12 @@ const personas: Record<string, string> = {
 app.get('/', async () => ({
   ok: true,
   service: 'seshbud-api',
-  version: '1.6.0',
+  version: '1.7.0',
   message: 'SeshBudAI backend API. This is not a website; the Android app talks to /v1/* endpoints.',
   endpoints: { health: '/health', ready: '/ready' },
 }));
 app.get('/favicon.ico', async (_request, reply) => reply.code(204).send());
-app.get('/health', async () => ({ ok: true, service: 'seshbud-api', version: '1.6.0' }));
+app.get('/health', async () => ({ ok: true, service: 'seshbud-api', version: '1.7.0' }));
 
 // Readiness reports capability flags only. Never return credentials, connection
 // strings, or provider errors. It has no side effects (cleanup runs on a timer,
@@ -117,7 +131,7 @@ app.get('/ready', async (_request, reply) => {
     cloudGallery: Boolean(s3Bucket && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY)
   };
   const ready = readyCache.database && providers.groq;
-  return reply.code(ready ? 200 : 503).send({ ready, database: readyCache.database, providers, version: '1.6.0' });
+  return reply.code(ready ? 200 : 503).send({ ready, database: readyCache.database, providers, version: '1.7.0' });
 });
 
 // Retry durable cloud-object cleanup jobs. Jobs are claimed with a 5-minute
@@ -201,7 +215,7 @@ app.post('/v1/auth/login', async (request, reply) => {
 });
 
 app.get('/v1/me', async request => {
-  const result = await pool.query('SELECT id,email,display_name,preferred_persona,voice_replies,auto_memory,deep_answers FROM users WHERE id=$1', [request.authUser.sub]);
+  const result = await pool.query('SELECT id,email,display_name,preferred_persona,voice_replies,auto_memory,deep_answers,tbreak_target_days,tbreak_started_at FROM users WHERE id=$1', [request.authUser.sub]);
   return { user: result.rows[0] };
 });
 
@@ -211,7 +225,9 @@ app.patch('/v1/me', async (request, reply) => {
     preferredPersona: z.enum(['classic','comedian','chill','coach']).optional(),
     voiceReplies: z.boolean().optional(),
     autoMemory: z.boolean().optional(),
-    deepAnswers: z.boolean().optional()
+    deepAnswers: z.boolean().optional(),
+    tbreakTargetDays: z.number().int().min(1).max(365).nullable().optional(),
+    tbreakStartedAt: z.string().datetime().nullable().optional()
   }).refine(v => Object.keys(v).length > 0).safeParse(request.body);
   if (!parsed.success) return reply.code(400).send({ error: 'Invalid profile settings' });
   const v = parsed.data;
@@ -220,9 +236,13 @@ app.patch('/v1/me', async (request, reply) => {
       preferred_persona=COALESCE($3,preferred_persona),
       voice_replies=COALESCE($4,voice_replies),
       auto_memory=COALESCE($5,auto_memory),
-      deep_answers=COALESCE($6,deep_answers)
-     WHERE id=$1 RETURNING id,email,display_name,preferred_persona,voice_replies,auto_memory,deep_answers`,
-    [request.authUser.sub, v.displayName ?? null, v.preferredPersona ?? null, v.voiceReplies ?? null, v.autoMemory ?? null, v.deepAnswers ?? null]
+      deep_answers=COALESCE($6,deep_answers),
+      tbreak_target_days=CASE WHEN $7 THEN $8 ELSE tbreak_target_days END,
+      tbreak_started_at=CASE WHEN $9 THEN $10::timestamptz ELSE tbreak_started_at END
+     WHERE id=$1 RETURNING id,email,display_name,preferred_persona,voice_replies,auto_memory,deep_answers,tbreak_target_days,tbreak_started_at`,
+    [request.authUser.sub, v.displayName ?? null, v.preferredPersona ?? null, v.voiceReplies ?? null, v.autoMemory ?? null, v.deepAnswers ?? null,
+     v.tbreakTargetDays !== undefined, v.tbreakTargetDays ?? null,
+     v.tbreakStartedAt !== undefined, v.tbreakStartedAt ?? null]
   );
   return { user: result.rows[0] };
 });
@@ -490,6 +510,13 @@ async function prepareChat(request: any, parsed: z.infer<typeof chatSchema>): Pr
     return { role: message.role, content: message.content };
   });
   const seshContext = await buildSeshContext(userId).catch(() => '');
+  const stash = await pool.query(
+    'SELECT strain_name, grams, type FROM stash_items WHERE user_id=$1 AND grams > 0 ORDER BY updated_at DESC LIMIT 12', [userId]
+  ).catch(() => ({ rows: [] as any[] }));
+  const stashContext = stash.rows.length
+    ? '\nCurrent stash (what they actually have on hand; prefer suggesting from stash + journal):\n' +
+      (stash.rows as any[]).map(s => `- ${s.strain_name} (${s.type}, ${Number(s.grams)}g left)`).join('\n')
+    : '';
   const defaultModel = process.env.GROQ_MODEL ?? 'openai/gpt-oss-20b';
   const model = parsed.imageData
     ? (process.env.GROQ_VISION_MODEL ?? 'qwen/qwen3.8-27b')
@@ -499,7 +526,7 @@ async function prepareChat(request: any, parsed: z.infer<typeof chatSchema>): Pr
   return {
     ok: true, key, model,
     fallbackModel: !parsed.imageData && deepAnswers && model !== defaultModel ? defaultModel : null,
-    systemPrompt: personas[parsed.persona] + memoryContext + journalContext + seshContext,
+    systemPrompt: personas[parsed.persona] + memoryContext + journalContext + stashContext + seshContext,
     chatMessages, latestUserContent: latestUserMessage.content,
     autoMemory, hasImage: Boolean(parsed.imageData)
   };
@@ -580,10 +607,14 @@ app.post('/v1/chat/stream', async (request, reply) => {
   }
   reply.hijack();
   const raw = reply.raw;
+  const reqOrigin = request.headers.origin;
   raw.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
-    'X-Accel-Buffering': 'no'
+    'X-Accel-Buffering': 'no',
+    // Hijacked replies bypass @fastify/cors headers; echo allowlisted origins.
+    ...(reqOrigin && allowedOrigins.has(reqOrigin)
+      ? { 'Access-Control-Allow-Origin': reqOrigin, Vary: 'Origin' } : {})
   });
   const send = (payload: Record<string, unknown>) => raw.write(`data: ${JSON.stringify(payload)}\n\n`);
   let answer = '';
@@ -828,6 +859,62 @@ async function cloudflareGenerateImage(prompt: string): Promise<string | null> {
   const data = await upstream.json() as { result?: { image?: string }; success?: boolean };
   return data.result?.image ?? null;
 }
+
+
+// --- Stash tracker (1.7.0, SeshBud Web Session bundle) -------------------
+const stashSchema = z.object({
+  strainName: z.string().trim().min(1).max(120),
+  grams: z.number().min(0).max(100000).default(0),
+  type: methodSchema.default('flower'),
+  notes: z.string().trim().max(1000).default('')
+});
+const stashPatchSchema = stashSchema.partial().refine(v => Object.keys(v).length > 0);
+
+app.get('/v1/stash', async request => {
+  const result = await pool.query(
+    'SELECT id,strain_name,grams,type,notes,created_at,updated_at FROM stash_items WHERE user_id=$1 ORDER BY updated_at DESC LIMIT 200',
+    [request.authUser.sub]);
+  return { items: result.rows.map((r: any) => ({ ...r, grams: Number(r.grams) })) };
+});
+
+app.post('/v1/stash', async (request, reply) => {
+  const parsed = stashSchema.safeParse(request.body ?? {});
+  if (!parsed.success) return reply.code(400).send({ error: 'Enter a strain name and grams (0 or more)' });
+  if (!allowRate(`stash:${request.authUser.sub}`, 120, 60 * 60_000)) return tooMany(reply, 'stash updates');
+  const v = parsed.data;
+  const result = await pool.query(
+    'INSERT INTO stash_items(user_id,strain_name,grams,type,notes) VALUES($1,$2,$3,$4,$5) RETURNING id,strain_name,grams,type,notes,created_at,updated_at',
+    [request.authUser.sub, v.strainName, v.grams, v.type, v.notes]);
+  const item = result.rows[0];
+  return reply.code(201).send({ item: { ...item, grams: Number(item.grams) } });
+});
+
+app.patch('/v1/stash/:id', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid stash ID' });
+  const parsed = stashPatchSchema.safeParse(request.body ?? {});
+  if (!parsed.success) return reply.code(400).send({ error: 'Invalid stash update' });
+  if (!allowRate(`stash:${request.authUser.sub}`, 120, 60 * 60_000)) return tooMany(reply, 'stash updates');
+  const v = parsed.data;
+  const result = await pool.query(
+    `UPDATE stash_items SET strain_name=COALESCE($3,strain_name), grams=COALESCE($4,grams),
+       type=COALESCE($5,type), notes=COALESCE($6,notes), updated_at=now()
+     WHERE id=$1 AND user_id=$2
+     RETURNING id,strain_name,grams,type,notes,created_at,updated_at`,
+    [params.data.id, request.authUser.sub, v.strainName ?? null, v.grams ?? null, v.type ?? null, v.notes ?? null]);
+  if (!result.rowCount) return reply.code(404).send({ error: 'Stash item not found' });
+  const item = result.rows[0];
+  return { item: { ...item, grams: Number(item.grams) } };
+});
+
+app.delete('/v1/stash/:id', async (request, reply) => {
+  const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+  if (!params.success) return reply.code(400).send({ error: 'Invalid stash ID' });
+  const result = await pool.query('DELETE FROM stash_items WHERE id=$1 AND user_id=$2',
+    [params.data.id, request.authUser.sub]);
+  if (!result.rowCount) return reply.code(404).send({ error: 'Stash item not found' });
+  return reply.code(204).send();
+});
 
 
 // Vault (1.6.0): best-effort auto-save of generated/edited images into the

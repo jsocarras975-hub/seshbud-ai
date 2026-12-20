@@ -143,3 +143,19 @@ CREATE TABLE IF NOT EXISTS checkins (
   UNIQUE(user_id, day)
 );
 CREATE INDEX IF NOT EXISTS checkins_user_day_idx ON checkins(user_id, day DESC);
+
+-- SeshBud Web Session bundle (1.7.0): stash tracker + T-break planner.
+-- Run db:init before deploying a backend that reads these.
+CREATE TABLE IF NOT EXISTS stash_items (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  strain_name TEXT NOT NULL CHECK (char_length(strain_name) BETWEEN 1 AND 120),
+  grams NUMERIC(8,2) NOT NULL DEFAULT 0 CHECK (grams >= 0 AND grams <= 100000),
+  type TEXT NOT NULL DEFAULT 'flower' CHECK (type IN ('flower','vape','edible','dab','other')),
+  notes TEXT NOT NULL DEFAULT '' CHECK (char_length(notes) <= 1000),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS stash_items_user_idx ON stash_items(user_id, updated_at DESC);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tbreak_target_days INTEGER CHECK (tbreak_target_days IS NULL OR (tbreak_target_days BETWEEN 1 AND 365));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS tbreak_started_at TIMESTAMPTZ;
