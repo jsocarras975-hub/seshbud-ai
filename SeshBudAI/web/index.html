@@ -6,6 +6,7 @@
 <meta name="description" content="SeshBud Web: vibe-driven AI chat, sesh tracking, stash, toolkit and art — synced with the SeshBudAI app. Adults 21+ only.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0f0c">
+<meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,7 +20,7 @@
 body{background:var(--bg);color:var(--text);font-family:ui-rounded,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;transition:background .6s}
 #smoke{position:fixed;inset:0;width:100%;height:100%;z-index:0}
 .app>*{min-width:0}footer,main{min-width:0}.bar2{width:100%}
-.app{position:relative;z-index:1;height:100dvh;max-width:980px;margin:0 auto;display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px calc(10px + env(safe-area-inset-bottom,0px))}
+.app{position:relative;z-index:1;height:100vh;height:100dvh;max-width:980px;margin:0 auto;display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px calc(10px + env(safe-area-inset-bottom,0px))}
 header{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .logo{font-weight:800;font-size:22px;letter-spacing:-.5px;white-space:nowrap}
 .logo b{background:linear-gradient(90deg,var(--a),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -80,7 +81,7 @@ footer{display:flex;flex-direction:column;gap:8px}
 .note{font-size:11px;color:var(--mute);text-align:center}
 .overlay{position:fixed;inset:0;z-index:20;background:rgba(4,8,5,.82);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;padding:18px}
 .overlay[hidden]{display:none}
-.sheet{width:min(420px,100%);background:var(--bg);border:1px solid var(--line);border-radius:24px;padding:24px;box-shadow:0 30px 80px -30px var(--a);max-height:92dvh;overflow-y:auto}
+.sheet{width:min(420px,100%);background:var(--bg);border:1px solid var(--line);border-radius:24px;padding:24px;box-shadow:0 30px 80px -30px var(--a);max-height:92vh;max-height:92dvh;overflow-y:auto}
 .sheet h1{margin:0 0 4px;font-size:26px}.sheet p{color:var(--mute);line-height:1.5}
 .field{display:flex;flex-direction:column;gap:6px;margin:12px 0}
 .field label{font-size:13px;color:var(--mute)}
@@ -90,7 +91,7 @@ footer{display:flex;flex-direction:column;gap:8px}
 .btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);font-weight:600}
 .btn.small{width:auto;padding:8px 14px;font-size:14px}
 .linkbtn{background:none;border:0;color:var(--a);font:inherit;cursor:pointer;padding:4px}
-.drawer{position:fixed;left:0;right:0;bottom:0;z-index:10;max-width:980px;margin:0 auto;background:var(--bg);border:1px solid var(--line);border-radius:24px 24px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));transform:translateY(105%);transition:transform .4s cubic-bezier(.2,.9,.3,1);box-shadow:0 -20px 60px -24px var(--a);max-height:88dvh;display:flex;flex-direction:column}
+.drawer{position:fixed;left:0;right:0;bottom:0;z-index:10;max-width:980px;margin:0 auto;background:var(--bg);border:1px solid var(--line);border-radius:24px 24px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));transform:translateY(105%);transition:transform .4s cubic-bezier(.2,.9,.3,1);box-shadow:0 -20px 60px -24px var(--a);max-height:88vh;max-height:88dvh;display:flex;flex-direction:column}
 .drawer.open{transform:none}
 .dh{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .tabs{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
