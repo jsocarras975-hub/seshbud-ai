@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.get_login_creds", "delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.seshbud.ai",
+    "sha256_cert_fingerprints": ["47:13:DF:B2:83:A3:92:EB:CF:1D:ED:88:36:46:52:A8:B3:48:91:F2:C4:56:9C:97:A0:00:2B:DA:81:1F:D8:F0"]
+  }
+}]
