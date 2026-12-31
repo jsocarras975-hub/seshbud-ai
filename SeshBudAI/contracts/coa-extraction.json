@@ -1,0 +1,17 @@
+{
+  "extraction": {
+    "strain": "Gelato",
+    "thcPercent": 24.5,
+    "cbdPercent": 0.1,
+    "terpenes": [
+      "myrcene",
+      "limonene"
+    ],
+    "batch": "GLT-2026-0114",
+    "labName": "Example Analytical Labs",
+    "testDate": "2026-12-20",
+    "confidence": 1
+  },
+  "sourceUrl": "https://coa.example-lab.test/results/GLT-2026-0114",
+  "manualEntry": false
+}

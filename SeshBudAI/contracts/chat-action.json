@@ -1,0 +1,13 @@
+{
+  "id": "9c1e3f8a-4d7b-4a5e-8f6c-2b3c4d5e6f7a",
+  "type": "log_dose",
+  "label": "Log dose: 10mg edible + 90 min timer",
+  "payload": {
+    "method": "edible",
+    "amountLabel": "10mg",
+    "mg": 10,
+    "strainName": "",
+    "timerMinutes": 90
+  },
+  "requiresConfirmation": true
+}

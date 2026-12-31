@@ -4,7 +4,8 @@ package com.seshbud.ai
  * 2.0.0 notifications, reminders, widget:
  * - persistent sesh / edible notification with chronometer + Log dose /
  *   End sesh actions (BroadcastReceiver, works with the app closed)
- * - Quick-Log home-screen widget (AppWidgetProvider + RemoteViews)
+ * - Glance widgets / QS tiles / Wear sync live in Widgets.kt,
+ *   Tiles.kt, WearPhoneSync.kt (chunk 3)
  * - hydration / wind-down / check-in reminders via AlarmManager
  * Discreet mode makes every title/text generic ("Daily Notes").
  */
@@ -103,7 +104,8 @@ internal fun showSeshNotification(
             .putString("active_sesh_strain", strain)
             .putLong("active_sesh_started_ms", startedAtMs)
             .apply()
-        val discreet = DiscreetMode.isDiscreet(context)
+        val discreet = StageBLogic.shouldHideRealContent(
+            DiscreetMode.isDiscreet(context), DecoyStore.isActive(context))
         val detail = method.replaceFirstChar { it.uppercase() } +
             if (strain.isNotBlank()) " · $strain" else ""
         val notification = NotificationCompat.Builder(context, CHANNEL_SESH)
@@ -124,6 +126,12 @@ internal fun showSeshNotification(
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE)
             as NotificationManager
         manager.notify(SESH_NOTIF_ID, notification)
+        // 2.4.1: hydration nudges only run during an active sesh.
+        loadLocalSettings(context)?.let {
+            ReminderScheduler.scheduleHydration(context, it)
+        }
+        // 2.8.0 chunk 3: widgets/tiles/watch follow sesh state.
+        WidgetUpdater.refreshAll(context)
     } catch (_: Exception) { /* best-effort */ }
 }
 
@@ -135,6 +143,8 @@ internal fun cancelSeshNotification(context: Context) {
             .apply()
         (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
             .cancel(SESH_NOTIF_ID)
+        ReminderScheduler.cancel(context, ReminderScheduler.KIND_HYDRATION)
+        WidgetUpdater.refreshAll(context)
     } catch (_: Exception) { /* best-effort */ }
 }
 
@@ -142,7 +152,8 @@ internal fun cancelSeshNotification(context: Context) {
 internal fun showEdibleNotification(context: Context, waitMinutes: Int, doseLabel: String = "") {
     try {
         ensureV2Channels(context)
-        val discreet = DiscreetMode.isDiscreet(context)
+        val discreet = StageBLogic.shouldHideRealContent(
+            DiscreetMode.isDiscreet(context), DecoyStore.isActive(context))
         val endMs = System.currentTimeMillis() + waitMinutes.coerceIn(1, 720) * 60_000L
         context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE).edit()
             .putLong("edible_wait_end_ms", endMs).apply()
@@ -187,14 +198,40 @@ class SeshActionReceiver : BroadcastReceiver() {
         const val ACTION_END_EDIBLE = "com.seshbud.ai.action.END_EDIBLE"
     }
 
-    private fun quickPost(path: String, body: JSONObject, token: String) {
+    private fun quickPost(
+        path: String, body: JSONObject, token: String,
+        idempotencyKey: String? = null
+    ) {
         val url = SeshBudLogic.buildApiUrl(BuildConfig.SESHBUD_API_BASE_URL, path)
         val mediaType = "application/json; charset=utf-8".toMediaType()
-        val reqBody = body.toString().toRequestBody(mediaType)
-        val req = okhttp3.Request.Builder().url(url).post(reqBody)
-            .header("Authorization", "Bearer $token").build()
-        quickHttp.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
+        fun attempt(payload: JSONObject) {
+            val reqBody = payload.toString().toRequestBody(mediaType)
+            val builder = okhttp3.Request.Builder().url(url).post(reqBody)
+                .header("Authorization", "Bearer $token")
+            // 2.7.0: Idempotency-Key header (ignored by live 2.1.0).
+            if (!idempotencyKey.isNullOrBlank()) {
+                builder.header("Idempotency-Key", idempotencyKey)
+            }
+            quickHttp.newCall(builder.build()).execute().use { res ->
+                if (!res.isSuccessful) {
+                    val text = res.body?.string().orEmpty()
+                    throw apiHttpException(res.code, text)
+                }
+            }
+        }
+        try {
+            attempt(body)
+        } catch (e: ApiHttpException) {
+            // Strict older backend rejecting the field by name:
+            // one header-only resend, same key (never double-logs).
+            if (StageALogic.idempotencyRetryDecision(
+                    e.httpCode, e.message,
+                    alreadyRetriedHeaderOnly = false) ==
+                StageALogic.IdempotencyRetry.RETRY_HEADER_ONLY) {
+                val headerOnly = JSONObject(body.toString())
+                headerOnly.remove("idempotencyKey")
+                attempt(headerOnly)
+            } else throw e
         }
     }
 
@@ -205,7 +242,8 @@ class SeshActionReceiver : BroadcastReceiver() {
             return
         }
         val prefs = context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
-        val discreet = DiscreetMode.isDiscreet(context)
+        val discreet = StageBLogic.shouldHideRealContent(
+            DiscreetMode.isDiscreet(context), DecoyStore.isActive(context))
         val seshId = prefs.getString("active_sesh_id", "") ?: ""
         val method = prefs.getString("active_sesh_method", "flower") ?: "flower"
         val strain = prefs.getString("active_sesh_strain", "") ?: ""
@@ -219,28 +257,44 @@ class SeshActionReceiver : BroadcastReceiver() {
             try {
                 when (action) {
                     ACTION_LOG_DOSE -> {
+                        // 2.7.0: one idempotency UUID for the online
+                        // attempt and any queued retry of this dose.
+                        val doseKey = java.util.UUID.randomUUID().toString()
                         val body = JSONObject().put("method", method)
                             .put("amountLabel", "Quick log")
                             .put("strainName", strain)
+                            .put("idempotencyKey", doseKey)
                         if (seshId.isNotBlank()) body.put("sessionId", seshId)
                         try {
-                            quickPost("/v1/doses", body, token)
+                            quickPost("/v1/doses", body, token, doseKey)
                             toast(context, if (discreet) "Logged" else "Dose logged 🌿")
-                        } catch (_: Exception) {
-                            OfflineStore.enqueueDose(context, body, token)
+                        } catch (e: Exception) {
+                            DiagnosticsLog.record(
+                                context, "", "dose",
+                                "Notification dose queued offline: " +
+                                    e.message)
+                            OfflineStore.enqueueDose(
+                                context, body, token, doseKey)
                             toast(context, if (discreet) "Queued offline" else "Offline — dose queued ⏳")
                         }
                     }
                     ACTION_END_SESH -> {
+                        // 2.4.1: local state clears ONLY on success.
+                        // On failure the end is queued for retry on
+                        // next launch and the sesh stays visibly on.
                         try {
                             if (seshId.isNotBlank()) {
                                 quickPost("/v1/sesh/$seshId/end", JSONObject(), token)
                             }
+                            PendingEndSesh.clear(context)
+                            cancelSeshNotification(context)
                             toast(context, if (discreet) "Done" else "Sesh ended. Hydrate 💧")
                         } catch (_: Exception) {
-                            toast(context, if (discreet) "Open app to retry" else "Couldn't end sesh — open the app to retry.")
+                            PendingEndSesh.queue(context, seshId)
+                            toast(context, if (discreet)
+                                "Couldn't finish — will retry when you open the app"
+                                else "Couldn't end sesh — will retry when you open the app.")
                         }
-                        cancelSeshNotification(context)
                     }
                 }
             } finally {
@@ -298,25 +352,60 @@ internal object ReminderScheduler {
     }
 
     internal fun nextDailyMs(hour: Int): Long {
+        // 3.0.0: wall-clock Calendar arithmetic so DST transition
+        // days still fire at the chosen local hour (fixed-ms math
+        // drifted an hour on spring-forward/fall-back days).
         val now = System.currentTimeMillis()
         val cal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+            set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }
-        return V2Logic.nextDailyTriggerMs(cal.timeInMillis, now, hour)
+        if (cal.timeInMillis <= now + 60_000L) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    /**
+     * 2.4.1 hydration: one-shot, re-armed by the receiver, and only
+     * while a sesh is active. Quiet hours (default 22:00-08:00
+     * local) push the next nudge to quiet-hours end.
+     */
+    fun scheduleHydration(context: Context, settings: SeshSettings) {
+        if (!settings.hydrationReminders) {
+            cancel(context, KIND_HYDRATION); return
+        }
+        val prefs = context.getSharedPreferences(
+            "seshbud_prefs", Context.MODE_PRIVATE)
+        val active = !prefs.getString("active_sesh_id", "").isNullOrBlank()
+        if (!active) {
+            cancel(context, KIND_HYDRATION); return
+        }
+        val now = System.currentTimeMillis()
+        val cal = Calendar.getInstance()
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val trigger = if (Hotfix241.isQuietHour(hour,
+                settings.hydrationQuietStartHour,
+                settings.hydrationQuietEndHour)) {
+            // Next quiet-hours end (today if still ahead, else tomorrow).
+            val end = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, settings.hydrationQuietEndHour)
+                set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            if (end.timeInMillis <= now) {
+                end.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            end.timeInMillis
+        } else now + 2 * 3_600_000L
+        scheduleOnce(context, KIND_HYDRATION, trigger)
     }
 
     /** (Re)schedule everything from settings; disabled kinds are cancelled. */
     fun scheduleAll(context: Context, settings: SeshSettings) {
         try {
-            val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            if (settings.hydrationReminders) {
-                alarm.setInexactRepeating(
-                    AlarmManager.RTC_WAKEUP,
-                    System.currentTimeMillis() + 2 * 3_600_000L,
-                    2 * 3_600_000L,
-                    pendingIntent(context, KIND_HYDRATION))
-            } else cancel(context, KIND_HYDRATION)
+            scheduleHydration(context, settings)
             if (settings.windDownReminders) {
                 scheduleOnce(context, KIND_WIND_DOWN, nextDailyMs(settings.windDownHour))
             } else cancel(context, KIND_WIND_DOWN)
@@ -332,7 +421,30 @@ class ReminderReceiver : BroadcastReceiver() {
         val kind = intent?.getStringExtra("kind") ?: return
         try {
             ensureV2Channels(context)
-            val discreet = DiscreetMode.isDiscreet(context)
+            val discreet = StageBLogic.shouldHideRealContent(
+            DiscreetMode.isDiscreet(context), DecoyStore.isActive(context))
+            // 2.4.1: hydration fires only during an active sesh and
+            // outside quiet hours; otherwise it silently re-arms
+            // (or stops when the sesh is over).
+            if (kind == ReminderScheduler.KIND_HYDRATION) {
+                val settings = loadLocalSettings(context)
+                val prefs = context.getSharedPreferences(
+                    "seshbud_prefs", Context.MODE_PRIVATE)
+                val active = !prefs.getString("active_sesh_id", "")
+                    .isNullOrBlank()
+                val hour = Calendar.getInstance()
+                    .get(Calendar.HOUR_OF_DAY)
+                if (settings == null || !Hotfix241.shouldShowHydration(
+                        settings.hydrationReminders, active, hour,
+                        settings.hydrationQuietStartHour,
+                        settings.hydrationQuietEndHour)) {
+                    if (settings != null && active) {
+                        ReminderScheduler.scheduleHydration(context, settings)
+                    }
+                    return
+                }
+                ReminderScheduler.scheduleHydration(context, settings)
+            }
             val (title, text, notifId, reqCode) = when (kind) {
                 ReminderScheduler.KIND_HYDRATION ->
                     ReminderPayload("💧 Hydration check", "Water break, friend. Cottonmouth is real.", REMINDER_NOTIF_ID, 41)
@@ -401,34 +513,5 @@ class BootReceiver : BroadcastReceiver() {
                 showEdibleNotification(context, minsLeft)
             }
         } catch (_: Exception) { /* best-effort */ }
-    }
-}
-
-/** Quick-Log home-screen widget: tap to quick-log a dose or open the sesh. */
-class QuickLogWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(
-        context: Context, manager: AppWidgetManager, ids: IntArray
-    ) {
-        ids.forEach { id -> manager.updateAppWidget(id, buildViews(context)) }
-    }
-
-    private fun buildViews(context: Context): RemoteViews {
-        val discreet = DiscreetMode.isDiscreet(context)
-        val views = RemoteViews(context.packageName, R.layout.widget_quick_log)
-        views.setTextViewText(R.id.widget_title,
-            if (discreet) "Daily Notes" else "🌿 SeshBud")
-        views.setTextViewText(R.id.widget_log,
-            if (discreet) "＋ Log" else "＋ Log dose")
-        views.setTextViewText(R.id.widget_open,
-            if (discreet) "Open" else "Sesh")
-        views.setOnClickPendingIntent(
-            R.id.widget_log,
-            openAppIntent(context, QuickActionBus.LOG_DOSE, 51))
-        views.setOnClickPendingIntent(
-            R.id.widget_open,
-            openAppIntent(context, QuickActionBus.OPEN_SESH, 52))
-        views.setOnClickPendingIntent(
-            R.id.widget_title, openAppIntent(context, null, 53))
-        return views
     }
 }

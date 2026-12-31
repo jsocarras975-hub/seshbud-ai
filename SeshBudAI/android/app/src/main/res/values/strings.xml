@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_description">Quick-log a dose or open your sesh</string>
+    <string name="widget_sesh_description">Sesh status and timer</string>
+    <string name="widget_ground_description">Ground Me breathing shortcut</string>
+    <string name="widget_stash_description">Next cure burp and stash</string>
 </resources>

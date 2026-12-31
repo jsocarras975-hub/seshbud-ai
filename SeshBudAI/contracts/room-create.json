@@ -1,0 +1,36 @@
+{
+  "request": {
+    "title": "Friday wind-down",
+    "displayName": "Kar7oon",
+    "ttlHours": 6,
+    "maxMembers": 12
+  },
+  "response": {
+    "room": {
+      "id": "5b8f2c1e-7a4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "code": "K7M2PX",
+      "title": "Friday wind-down",
+      "hostUserId": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "role": "host",
+      "maxMembers": 12,
+      "memberCount": 1,
+      "createdAt": "2026-12-31T15:00:00.000Z",
+      "expiresAt": "2026-12-31T21:00:00.000Z",
+      "pollAfterMs": 5000
+    },
+    "members": [
+      {
+        "userId": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+        "displayName": "Kar7oon",
+        "role": "host",
+        "joinedAt": "2026-12-31T15:00:00.000Z",
+        "lastSeenAt": "2026-12-31T15:00:00.000Z",
+        "isSelf": true
+      }
+    ],
+    "messages": [],
+    "nextCursor": null,
+    "pollAfterMs": 5000
+  },
+  "notes": "POST /v1/rooms (auth) -> 201 room detail. title optional (default 'Sesh room'), ttlHours 1-24 (default 6), maxMembers 2-50 (default 12), displayName is the name chosen for this room only. Share room.code to invite. Rooms are ephemeral: at expiresAt the room and its messages are deleted and every route answers a plain 404 room_not_found. Payloads contain only what members explicitly post — never email, dose, health, journal, or stash data."
+}

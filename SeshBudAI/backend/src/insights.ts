@@ -3,6 +3,13 @@
 // rows and hands them here, so empty-state and math are unit-testable.
 // Everything is descriptive statistics over self-reported logs, never
 // medical advice; insight strings are worded that way.
+//
+// 2.4.1: day/hour bucketing uses the user's timezone (input.timezone,
+// UTC fallback) instead of UTC, and spend/runway labels say exactly what
+// was counted — estimated value of logged non-edible consumption, with
+// edibles excluded from BOTH the pace and the stash grams it divides
+// into, so the runway denominator and numerator describe the same thing.
+import { addDaysToDayKey, localDayKey, localHour, resolveTimeZone } from './timezone.js';
 
 export interface InsightDose {
   method: string;
@@ -18,6 +25,8 @@ export interface InsightStash {
   grams: number | string;
   price_per_gram: number | string | null;
   terpenes?: string[] | null;
+  /** Stash item type; 'edible' grams are excluded from gram runway. */
+  type?: string | null;
 }
 
 const num = (v: number | string | null | undefined): number | null => {
@@ -58,19 +67,27 @@ export function computeSweetSpot(input: {
   strains: InsightStrain[];
   stash: InsightStash[];
   now?: Date;
+  /** IANA zone for day/hour bucketing; missing/invalid falls back to UTC. */
+  timezone?: string | null;
 }) {
   const now = input.now ?? new Date();
+  const timezone = resolveTimeZone(input.timezone);
+  const todayKey = localDayKey(now, timezone);
   const doses = input.doses ?? [];
   const checkins = input.checkins ?? [];
   const strains = input.strains ?? [];
   const stash = input.stash ?? [];
 
-  const dayKey = (d: string | Date) =>
-    typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d)
-      ? d.slice(0, 10)
-      : new Date(d).toISOString().slice(0, 10);
+  // Check-in `day` values are already local calendar days; dose instants
+  // map to the local day they fell on in the user's zone, so an evening
+  // dose in Chicago matches that evening's check-in, not tomorrow's UTC day.
+  // Check-in days are calendar days already (DATE column); dose instants
+  // convert to the local day they fell on.
+  const checkinDayKey = (d: string | Date) =>
+    typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10);
+  const dayKey = (d: string | Date) => localDayKey(new Date(d), timezone);
   const moodByDay = new Map<string, number>();
-  for (const c of checkins) moodByDay.set(dayKey(c.day), Number(c.mood));
+  for (const c of checkins) moodByDay.set(checkinDayKey(c.day), Number(c.mood));
 
   // Ideal edible dose: median mg on days the user later rated mood >= 4,
   // falling back to the overall median when there aren't enough good days.
@@ -85,7 +102,7 @@ export function computeSweetSpot(input: {
   const idealAmountRaw = median(gramAmounts);
   const idealAmountGrams = idealAmountRaw === null ? null : round2(idealAmountRaw);
 
-  // Best timing: 3-hour bucket (UTC hour of logged_at) with the most doses;
+  // Best timing: 3-hour bucket (local hour of logged_at) with the most doses;
   // avgMood is the mean same-day check-in mood for doses in that bucket.
   let bestTiming: { hourBucket: string; startHour: number; doseCount: number; avgMood: number | null } | null = null;
   if (doses.length) {
@@ -93,7 +110,7 @@ export function computeSweetSpot(input: {
     for (const d of doses) {
       const dt = new Date(d.logged_at);
       if (Number.isNaN(dt.getTime())) continue;
-      const hour = dt.getUTCHours();
+      const hour = localHour(dt, timezone);
       const bucket = perBucket[Math.floor(hour / 3)];
       if (!bucket) continue;
       bucket.count += 1;
@@ -146,43 +163,65 @@ export function computeSweetSpot(input: {
     .sort((a, b) => b.avgRating - a.avgRating || b.count - a.count)
     .slice(0, 5);
 
-  // Weekly spend estimate: grams consumed in the last 7 days (parsed from
-  // amount labels; flower/vape/dab doses without a gram amount count as an
-  // assumed 0.5g) times the grams-weighted average stash price per gram.
+  // Estimated value consumed in the last 7 local days (today + previous
+  // 6 calendar days in the user's zone): grams from amount labels
+  // (flower/vape/dab doses without a gram amount count as an assumed
+  // 0.5g) times the grams-weighted average stash price per gram. This is
+  // the estimated value of what was consumed, not money spent, and
+  // edibles are excluded (priced per mg, not per gram) — the basis and
+  // the additive fields say so. `estimated` keeps its old meaning for
+  // backward compatibility.
   const priced = stash
-    .map(s => ({ grams: num(s.grams) ?? 0, price: num(s.price_per_gram) }))
+    .map(s => ({ grams: Math.max(0, num(s.grams) ?? 0), price: num(s.price_per_gram) }))
     .filter((s): s is { grams: number; price: number } => s.price !== null && s.price > 0);
-  const avgPricePerGram = priced.length
-    ? round2(priced.reduce((sum, s) => sum + s.price * Math.max(s.grams, 0.01), 0)
-        / priced.reduce((sum, s) => sum + Math.max(s.grams, 0.01), 0))
-    : null;
-  const weekAgo = now.getTime() - 7 * 86_400_000;
+  const pricedGrams = priced.reduce((sum, s) => sum + s.grams, 0);
+  const avgPricePerGram = !priced.length ? null
+    : pricedGrams > 0
+      ? round2(priced.reduce((sum, s) => sum + s.price * s.grams, 0) / pricedGrams)
+      // All priced items are empty: plain mean, no phantom 0.01g weights.
+      : round2(priced.reduce((sum, s) => sum + s.price, 0) / priced.length);
+  const weekStartKey = addDaysToDayKey(todayKey, -6);
   let weeklyGrams = 0;
   let assumedDoses = 0;
+  let countedDoses = 0;
+  let excludedEdibleDoses = 0;
   for (const d of doses) {
-    if (d.method === 'edible') continue;
     const ts = new Date(d.logged_at).getTime();
-    if (!Number.isFinite(ts) || ts < weekAgo) continue;
+    if (!Number.isFinite(ts) || ts > now.getTime()) continue;
+    const key = dayKey(d.logged_at);
+    if (key < weekStartKey || key > todayKey) continue;
+    if (d.method === 'edible') { excludedEdibleDoses += 1; continue; }
+    countedDoses += 1;
     const grams = gramsFromLabel(d.amount_label);
     if (grams) weeklyGrams += grams;
     else { weeklyGrams += 0.5; assumedDoses += 1; }
   }
+  const estimatedValueConsumed = avgPricePerGram === null
+    ? null : round2(weeklyGrams * avgPricePerGram);
   const weeklySpend = {
-    estimated: avgPricePerGram === null ? null : round2(weeklyGrams * avgPricePerGram),
+    estimated: estimatedValueConsumed,
+    estimatedValueConsumed,
     currency: 'USD',
     avgPricePerGram,
     gramsLast7Days: round2(weeklyGrams),
+    doseCountLast7Days: countedDoses,
+    assumedDoseCount: assumedDoses,
+    excludedEdibleDosesLast7Days: excludedEdibleDoses,
+    windowStartDay: weekStartKey,
+    windowEndDay: todayKey,
+    timezone,
     basis: avgPricePerGram === null
-      ? 'Add price-per-gram to stash items to estimate weekly spend.'
-      : `Last 7 days of logged flower/vape/dab amounts (${round2(weeklyGrams)}g${assumedDoses ? `, incl. ${assumedDoses} dose(s) assumed at 0.5g` : ''}) × your average stash price of $${avgPricePerGram}/g. Edibles are not included.`
+      ? 'Add price-per-gram to stash items to estimate the value consumed.'
+      : `Estimated value of logged flower/vape/dab consumed over the last 7 days (${weekStartKey} to ${todayKey}, ${timezone}): ${round2(weeklyGrams)}g${assumedDoses ? `, incl. ${assumedDoses} dose(s) assumed at 0.5g` : ''} \u00d7 your average stash price of $${avgPricePerGram}/g. Not money spent; edibles are excluded.`
   };
 
-  // 30-day wellness averages over daily check-ins.
-  const monthAgo = now.getTime() - 30 * 86_400_000;
+  // 30-day wellness averages over daily check-ins (today + previous 29
+  // local calendar days).
+  const monthStartKey = addDaysToDayKey(todayKey, -29);
   let moodSum = 0, sleepSum = 0, painSum = 0, wellnessDays = 0;
   for (const c of checkins) {
-    const ts = new Date(dayKey(c.day) + 'T00:00:00Z').getTime();
-    if (!Number.isFinite(ts) || ts < monthAgo) continue;
+    const key = checkinDayKey(c.day);
+    if (key < monthStartKey || key > todayKey) continue;
     const m = num(c.mood), sl = num(c.sleep), p = num(c.pain);
     if (m === null || sl === null || p === null) continue;
     moodSum += m; sleepSum += sl; painSum += p; wellnessDays += 1;
@@ -194,16 +233,29 @@ export function computeSweetSpot(input: {
     pain: wellnessDays ? round1(painSum / wellnessDays) : null
   };
 
-  // Stash runway estimate based on 7-day non-edible gram pace.
-  const totalGrams = round2(stash.reduce((sum, s) => sum + Math.max(0, num(s.grams) ?? 0), 0));
+  // Stash runway: non-edible stash grams divided by the same 7-day
+  // non-edible pace above. Edible stash grams are excluded from the
+  // numerator because edible doses are excluded from the pace — mixing
+  // them would inflate the runway. `totalGrams` is the runway-eligible
+  // (non-edible) total; `allStashGrams` keeps the full stash total.
+  const allStashGrams = round2(stash.reduce((sum, s) => sum + Math.max(0, num(s.grams) ?? 0), 0));
+  const excludedEdibleGrams = round2(stash
+    .filter(s => s.type === 'edible')
+    .reduce((sum, s) => sum + Math.max(0, num(s.grams) ?? 0), 0));
+  const totalGrams = round2(allStashGrams - excludedEdibleGrams);
   const dailyRateGrams = weeklyGrams > 0 ? round2(weeklyGrams / 7) : null;
   const estimatedDaysLeft = weeklyGrams > 0
     ? (totalGrams > 0 ? Math.round(totalGrams / (weeklyGrams / 7)) : 0)
     : null;
   const stashRunway = {
     totalGrams,
+    allStashGrams,
+    excludedEdibleGrams,
     dailyRateGrams,
-    estimatedDaysLeft
+    estimatedDaysLeft,
+    basis: weeklyGrams > 0
+      ? `${totalGrams}g of non-edible stash at your last-7-days pace of ${round2(weeklyGrams / 7)}g/day${excludedEdibleGrams > 0 ? `; ${excludedEdibleGrams}g of edibles excluded` : ''}.`
+      : 'Log flower/vape/dab doses to estimate stash runway.'
   };
 
   const insights: string[] = [];
@@ -221,9 +273,9 @@ export function computeSweetSpot(input: {
     }
     if (topTerpenes.length) insights.push(`Terpenes showing up most in your journal and stash: ${topTerpenes.slice(0, 3).map(t => t.name).join(', ')}.`);
     if (topStrains.length) insights.push(`Your highest-rated strain so far is ${topStrains[0].strain} (${topStrains[0].avgRating}/5 across ${topStrains[0].count} log${topStrains[0].count === 1 ? '' : 's'}).`);
-    if (weeklySpend.estimated !== null) insights.push(`Estimated spend over the last 7 days: about $${weeklySpend.estimated}.`);
+    if (weeklySpend.estimated !== null) insights.push(`Estimated value consumed over the last 7 days: about $${weeklySpend.estimated} (edibles excluded).`);
     if (stashRunway.estimatedDaysLeft !== null && stashRunway.totalGrams > 0) {
-      insights.push(`At your 7-day pace (~${stashRunway.dailyRateGrams}g/day), your ${stashRunway.totalGrams}g stash has roughly ${stashRunway.estimatedDaysLeft} day${stashRunway.estimatedDaysLeft === 1 ? '' : 's'} of runway.`);
+      insights.push(`At your 7-day pace (~${stashRunway.dailyRateGrams}g/day), your ${stashRunway.totalGrams}g of non-edible stash has roughly ${stashRunway.estimatedDaysLeft} day${stashRunway.estimatedDaysLeft === 1 ? '' : 's'} of runway.`);
     }
     if (wellnessAverages.days >= 3) {
       insights.push(`30-day check-in averages (${wellnessAverages.days} days): mood ${wellnessAverages.mood}/5, sleep ${wellnessAverages.sleep}/5, pain ${wellnessAverages.pain}/5.`);
@@ -232,6 +284,7 @@ export function computeSweetSpot(input: {
   }
 
   return {
+    timezone,
     sampleCounts: {
       doses: doses.length,
       edibleDoses: edibleMg.length,

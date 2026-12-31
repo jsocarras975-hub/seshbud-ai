@@ -1,5 +1,5 @@
-const CACHE_NAME = 'seshbud-static-v1';
-const STATIC_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
+const CACHE_NAME = 'seshbud-static-v3.0.0';
+const STATIC_ASSETS = ['./', './index.html', './app.css', './app.js', './stagec.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', event => {
   event.waitUntil(

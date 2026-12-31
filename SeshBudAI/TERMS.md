@@ -1,9 +1,11 @@
 # SeshBud AI Terms of Use
 
-> **Draft — have counsel review before public release, and fill in the
-> operator name, contact email, governing law, and effective date.**
+> **Draft — have counsel review before public release. The effective
+> date and governing law below are placeholders for counsel to set.**
 
-Effective date: _TBD_ · Operator: _TBD_ · Contact: _TBD_
+Effective date: _[COUNSEL: set effective date]_ · Operator: N3xUs
+Konc3ptz (brand name) · Contact: j.socarras@n3xuskonc3ptz.com ·
+Governing law: _[COUNSEL: set governing law / jurisdiction]_
 
 ## Eligibility
 
@@ -26,6 +28,13 @@ limits or account controls, generating unlawful content, harassing others,
 or probing the service for vulnerabilities outside a good-faith disclosure
 to the operator. Accounts that abuse the service may be limited or removed.
 
+Sesh rooms are ephemeral and for adults 21+; only post what you are
+comfortable sharing with everyone in the room — other members can see
+your chosen display name and messages until the room expires. Hosts
+may remove members and close rooms; you may block and report users.
+Do not use rooms to buy, sell, or arrange transfer of cannabis or any
+illegal goods.
+
 ## Your content
 
 You retain ownership of content you submit. You grant the operator a
@@ -38,6 +47,18 @@ output generated for other users.
 The service is provided "as is" without warranties. To the maximum extent
 permitted by law, the operator is not liable for indirect or consequential
 damages arising from use of the service.
+
+## Accounts and storage
+
+You are responsible for keeping your password to yourself. Password
+reset and email-verification links sent by email are single-use and
+time-limited. Passkeys are optional and revocable; keep a password
+you remember as a fallback. The decoy PIN hides app content behind
+notes on your device; it does not encrypt the device or hide the
+app's existence. Cloud
+gallery storage is subject to a per-account quota (image count and
+total size); uploads beyond the quota are refused with an explanation
+in the app, and your current usage is shown in your gallery/profile.
 
 ## Termination
 

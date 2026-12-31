@@ -1,0 +1,87 @@
+{
+  "request": {
+    "body": "Gelato and a snack run. Who is in?"
+  },
+  "response": {
+    "message": {
+      "id": "7d8f2a1c-4b3e-4a9d-8c6f-1e2b3c4d5e6f",
+      "userId": "4a9b3d2f-8c5e-4f7a-8d2b-3c4e5f6a7b8c",
+      "displayName": "BudFan",
+      "body": "Gelato and a snack run. Who is in?",
+      "createdAt": "2026-12-31T15:06:00.000Z",
+      "isSelf": true
+    },
+    "nextCursor": "7d8f2a1c-4b3e-4a9d-8c6f-1e2b3c4d5e6f",
+    "pollAfterMs": 5000
+  },
+  "poll": {
+    "room": {
+      "id": "5b8f2c1e-7a4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "code": "K7M2PX",
+      "title": "Friday wind-down",
+      "hostUserId": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "role": "member",
+      "maxMembers": 12,
+      "memberCount": 2,
+      "createdAt": "2026-12-31T15:00:00.000Z",
+      "expiresAt": "2026-12-31T21:00:00.000Z",
+      "pollAfterMs": 5000
+    },
+    "members": [
+      {
+        "userId": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+        "displayName": "Kar7oon",
+        "role": "host",
+        "joinedAt": "2026-12-31T15:00:00.000Z",
+        "lastSeenAt": "2026-12-31T15:06:30.000Z",
+        "isSelf": false
+      },
+      {
+        "userId": "4a9b3d2f-8c5e-4f7a-8d2b-3c4e5f6a7b8c",
+        "displayName": "BudFan",
+        "role": "member",
+        "joinedAt": "2026-12-31T15:05:00.000Z",
+        "lastSeenAt": "2026-12-31T15:06:30.000Z",
+        "isSelf": true
+      }
+    ],
+    "messages": [
+      {
+        "id": "7d8f2a1c-4b3e-4a9d-8c6f-1e2b3c4d5e6f",
+        "userId": "4a9b3d2f-8c5e-4f7a-8d2b-3c4e5f6a7b8c",
+        "displayName": "BudFan",
+        "body": "Gelato and a snack run. Who is in?",
+        "createdAt": "2026-12-31T15:06:00.000Z",
+        "isSelf": true
+      }
+    ],
+    "nextCursor": "7d8f2a1c-4b3e-4a9d-8c6f-1e2b3c4d5e6f",
+    "pollAfterMs": 5000
+  },
+  "actions": {
+    "leave": { "ok": true, "message": "You left the room" },
+    "close": { "ok": true, "closed": true, "message": "Room closed for everyone" },
+    "kick": {
+      "ok": true,
+      "userId": "4a9b3d2f-8c5e-4f7a-8d2b-3c4e5f6a7b8c",
+      "message": "Member removed from the room"
+    },
+    "block": {
+      "ok": true,
+      "userId": "4a9b3d2f-8c5e-4f7a-8d2b-3c4e5f6a7b8c",
+      "message": "Blocked — you will not see their messages, and they cannot join rooms you host"
+    },
+    "report": {
+      "ok": true,
+      "message": "Report sent — thanks for flagging it",
+      "report": {
+        "id": "8e9a4c3d-9c6f-4a8b-9e3c-4d5f6a7b8c9d",
+        "roomId": "5b8f2c1e-7a4d-4e6f-9c1a-2b3d4e5f6a7b",
+        "reportedUserId": "4a9b3d2f-8c5e-4f7a-8d2b-3c4e5f6a7b8c",
+        "reason": "Spam links",
+        "createdAt": "2026-12-31T15:07:00.000Z"
+      }
+    }
+  },
+  "notes": "POST /v1/rooms/:id/messages (auth, member) -> 201 response; body trimmed, 1-500 chars. Poll GET /v1/rooms/:id?since=<nextCursor> every pollAfterMs (5000): returns only newer messages plus current members/expiry; since also accepts an ISO timestamp; no since returns the newest 100 ascending. Messages from users you blocked are hidden. POST /v1/rooms/:id/leave (host leaving closes the room: close shape), DELETE /v1/rooms/:id (host only -> close shape), POST /v1/rooms/:id/kick {userId} (host only), POST /v1/rooms/:id/block {userId}, POST /v1/rooms/:id/report {userId?, reason?} -> 201 report shape."
+}

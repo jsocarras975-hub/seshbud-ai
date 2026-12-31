@@ -1,0 +1,25 @@
+{
+  "images": [
+    {
+      "id": "3f8a2c1e-7b4d-4e5a-9c6f-1a2b3c4d5e6f",
+      "file_name": "seshbud_1735689600000.jpg",
+      "mime_type": "image/jpeg",
+      "byte_size": 245760,
+      "created_at": "2026-12-31T15:00:00.000Z",
+      "favorite": true,
+      "tags": [
+        "bud",
+        "lounge"
+      ],
+      "hasThumb": true,
+      "thumbUrl": "/v1/gallery/3f8a2c1e-7b4d-4e5a-9c6f-1a2b3c4d5e6f/thumb?t=eyJ1c2VySWQiOiJleGFtcGxlIn0.example-signature",
+      "fullUrl": "/v1/gallery/3f8a2c1e-7b4d-4e5a-9c6f-1a2b3c4d5e6f/content?t=eyJ1c2VySWQiOiJleGFtcGxlIn0.example-signature"
+    }
+  ],
+  "usage": {
+    "count": 1,
+    "bytes": 261120,
+    "maxCount": 1000,
+    "maxBytes": 2147483648
+  }
+}

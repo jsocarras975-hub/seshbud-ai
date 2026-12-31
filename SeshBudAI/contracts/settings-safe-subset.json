@@ -1,0 +1,30 @@
+{
+  "customInstructions": "",
+  "responseLength": "balanced",
+  "contextSources": {
+    "stash": true,
+    "journal": true,
+    "sesh": true,
+    "checkins": true,
+    "memories": true
+  },
+  "colorMode": "dark",
+  "accentMode": "followVibe",
+  "fixedAccent": "leaf",
+  "smokeMode": "full",
+  "textScale": 1.0,
+  "voiceName": "",
+  "voiceSpeed": 1.0,
+  "voicePitch": 1.0,
+  "cleanMarkdownTts": true,
+  "handsFree": false,
+  "defaultMethod": "flower",
+  "doseIncrementGrams": 0.5,
+  "doseIncrementMg": 10.0,
+  "autoDeductStash": false,
+  "edibleTimerMinutes": 120,
+  "checkinPromptHour": 20,
+  "hydrationReminders": false,
+  "windDownReminders": false,
+  "discreetMode": false
+}

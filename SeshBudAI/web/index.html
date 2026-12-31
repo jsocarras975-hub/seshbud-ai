@@ -6,158 +6,13 @@
 <meta name="description" content="SeshBud Web: vibe-driven AI chat, sesh tracking, stash, toolkit and art — synced with the SeshBudAI app. Adults 21+ only.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0f0c">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="dark light">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" type="image/svg+xml" href="./icon.svg">
 <link rel="manifest" href="./manifest.webmanifest">
-<style>
-:root{--h:140;--bg:#0b0f0c;--panel:rgba(255,255,255,.06);--line:rgba(255,255,255,.12);--text:#eef5ef;--mute:#9fb0a3;--a:hsl(var(--h) 80% 60%);--a2:hsl(42 85% 62%);--gold:#f5c542;--danger:#ff7a7a;--on-accent:#06100a}
-:root[data-theme="light"]{--bg:#f1f6f1;--panel:rgba(0,0,0,.05);--line:rgba(0,0,0,.14);--text:#122017;--mute:#4f6355;--a:hsl(var(--h) 70% 34%);--a2:hsl(38 70% 40%);--gold:#9a6700;--on-accent:#f6fbf7}
-:root[data-theme="oled"]{--bg:#000;--panel:rgba(255,255,255,.045);--line:rgba(255,255,255,.1)}
-*{box-sizing:border-box}html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--text);font-family:ui-rounded,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;transition:background .6s}
-#smoke{position:fixed;inset:0;width:100%;height:100%;z-index:0}
-.app>*{min-width:0}footer,main{min-width:0}.bar2{width:100%}
-.app{position:relative;z-index:1;height:100vh;height:100dvh;max-width:980px;margin:0 auto;display:grid;grid-template-rows:auto auto 1fr auto;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px calc(10px + env(safe-area-inset-bottom,0px))}
-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.logo{font-weight:800;font-size:22px;letter-spacing:-.5px;white-space:nowrap}
-.logo b{background:linear-gradient(90deg,var(--a),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
-.logo small{font-size:11px;color:var(--mute);font-weight:600;letter-spacing:.12em}
-.hr{display:flex;align-items:center;gap:6px}
-.ib{min-width:38px;height:38px;padding:0 8px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:16px;cursor:pointer;backdrop-filter:blur(12px)}
-.ib[aria-pressed="true"]{border-color:var(--a);box-shadow:0 0 14px -4px var(--a)}
-.sesh{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px 5px 6px;cursor:pointer;color:var(--text);font:inherit;font-size:13px;backdrop-filter:blur(12px)}
-.sesh.live{border-color:var(--a);box-shadow:0 0 16px -6px var(--a)}
-.sesh svg{width:30px;height:30px}.sesh .t{font-variant-numeric:tabular-nums}
-.vibes{display:flex;gap:8px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}.vibes::-webkit-scrollbar{display:none}
-.vibe{flex:0 0 auto;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:8px 14px;border-radius:999px;font:inherit;font-size:14px;cursor:pointer;backdrop-filter:blur(12px);transition:.25s}
-.vibe[aria-pressed="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent);border-color:transparent;font-weight:700;box-shadow:0 0 22px -4px var(--a)}
-main{display:flex;flex-direction:column;min-height:0;position:relative}
-.orbwrap{display:flex;flex-direction:column;align-items:center;padding:4px 0 2px}
-.orb{width:92px;height:92px;border-radius:50%;position:relative;border:0;cursor:pointer;background:transparent;padding:0;filter:drop-shadow(0 0 28px var(--a));animation:breathe 5s ease-in-out infinite}
-.orbGlass{position:absolute;inset:0;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 88%,hsl(var(--h) 85% 42%/.85),transparent 62%),radial-gradient(circle at 72% 22%,hsl(42 80% 55%/.55),transparent 58%),radial-gradient(circle at 50% 45%,hsl(var(--h) 70% 30%/.9),hsl(38 70% 15%) 78%);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35),inset -10px -14px 26px rgba(0,0,0,.45),inset 8px 10px 22px rgba(255,255,255,.14)}
-.orbGlass canvas{position:absolute;inset:0;width:100%;height:100%}
-.orbFace{position:absolute;inset:6% 8%;width:84%;height:88%;pointer-events:none}
-.orbFace .eye{transform-box:fill-box;transform-origin:center;transition:transform .12s}
-.orbFace.blink .eye{transform:scaleY(.08)}
-.orbShine{position:absolute;left:14%;top:7%;width:38%;height:24%;border-radius:50%;background:radial-gradient(ellipse at center,rgba(255,255,255,.85),rgba(255,255,255,0) 70%);transform:rotate(-24deg);pointer-events:none}
-.orbShine2{position:absolute;right:13%;bottom:9%;width:20%;height:11%;border-radius:50%;background:radial-gradient(ellipse at center,rgba(255,255,255,.35),rgba(255,255,255,0) 70%);transform:rotate(-24deg);pointer-events:none}
-.orb::before,.orb::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:1.5px solid var(--a);opacity:.5;animation:ring 4s ease-out infinite;pointer-events:none}
-.orb::after{animation-delay:2s}
-.orb.think{animation-duration:.9s}
-.orb.listening{animation-duration:.6s;filter:drop-shadow(0 0 52px var(--gold)) brightness(1.25)}
-@keyframes breathe{50%{transform:scale(1.08)}}
-@keyframes ring{from{transform:scale(.9);opacity:.6}to{transform:scale(1.7);opacity:0}}
-.status{font-size:12px;color:var(--mute);margin-top:14px;letter-spacing:.14em;text-transform:uppercase;text-align:center}
-.chat{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:12px;padding:8px 2px;min-height:0;scroll-behavior:smooth}
-.msg{max-width:86%;padding:12px 15px;border-radius:18px;line-height:1.55;font-size:15px;animation:in .35s ease both;backdrop-filter:blur(14px);overflow-wrap:anywhere}
-.msg.bot{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-top-left-radius:4px}
-.msg.me{align-self:flex-end;background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent);font-weight:500;border-top-right-radius:4px}
-.msg .meta{display:block;margin-top:6px;font-size:11px;opacity:.65}
-.msg img{max-width:100%;border-radius:12px;display:block;margin-top:8px}
-.msg-tools{display:flex;justify-content:flex-end;margin-top:6px}
-.msg-copy{border:1px solid var(--line);background:transparent;color:var(--mute);font:inherit;font-size:11px;padding:3px 9px;border-radius:999px;cursor:pointer;transition:.15s}
-.msg-copy:hover,.msg-copy:focus-visible{color:var(--a);border-color:var(--a);outline:none}
-@keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}}
-.typing{display:flex;gap:4px;padding:4px 2px}.typing i{width:7px;height:7px;border-radius:50%;background:var(--a);animation:b 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
-@keyframes b{40%{transform:translateY(-6px)}}
-footer{display:flex;flex-direction:column;gap:8px}
-.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
-.chip{flex:0 0 auto;font:inherit;font-size:13px;color:var(--mute);background:transparent;border:1px dashed var(--line);border-radius:999px;padding:6px 12px;cursor:pointer}
-.chip:hover{color:var(--text);border-color:var(--a)}
-.qchip{flex:0 0 auto;font:inherit;font-size:12px;color:var(--text);background:var(--panel);border:1px solid hsla(var(--h) 70% 50% / .4);border-radius:999px;padding:6px 12px;cursor:pointer;transition:.15s}
-.qchip:hover,.qchip:focus-visible{border-color:var(--a);color:var(--a);outline:none}
-.metric-row{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
-.metric-pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--a)}
-.sweet-list{margin:4px 0 0;padding-left:16px;font-size:12px;line-height:1.45;color:var(--text)}
-.sweet-list li{margin:2px 0}
-.bar2{display:flex;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:6px;backdrop-filter:blur(16px);align-items:flex-end}
-.bar2:focus-within{border-color:var(--a);box-shadow:0 0 24px -8px var(--a)}
-.bar2 textarea{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--text);font:inherit;font-size:16px;padding:10px 12px;resize:none;max-height:120px}
-.send{border:0;border-radius:16px;padding:0 18px;height:44px;font:inherit;font-weight:800;color:var(--on-accent);background:linear-gradient(135deg,var(--a),var(--a2));cursor:pointer}
-.send:disabled{opacity:.5}
-.note{font-size:11px;color:var(--mute);text-align:center}
-.overlay{position:fixed;inset:0;z-index:20;background:rgba(4,8,5,.82);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;padding:18px}
-.overlay[hidden]{display:none}
-.sheet{width:min(420px,100%);background:var(--bg);border:1px solid var(--line);border-radius:24px;padding:24px;box-shadow:0 30px 80px -30px var(--a);max-height:92vh;max-height:92dvh;overflow-y:auto}
-.sheet h1{margin:0 0 4px;font-size:26px}.sheet p{color:var(--mute);line-height:1.5}
-.field{display:flex;flex-direction:column;gap:6px;margin:12px 0}
-.field label{font-size:13px;color:var(--mute)}
-.field input,.field select,.field textarea{background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--text);font:inherit;padding:11px 12px;width:100%}
-.err{color:var(--danger);font-size:14px;min-height:20px}
-.btn{border:0;border-radius:14px;padding:12px 18px;font:inherit;font-weight:800;color:var(--on-accent);background:linear-gradient(135deg,var(--a),var(--a2));cursor:pointer;width:100%}
-.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line);font-weight:600}
-.btn.small{width:auto;padding:8px 14px;font-size:14px}
-.linkbtn{background:none;border:0;color:var(--a);font:inherit;cursor:pointer;padding:4px}
-.drawer{position:fixed;left:0;right:0;bottom:0;z-index:10;max-width:980px;margin:0 auto;background:var(--bg);border:1px solid var(--line);border-radius:24px 24px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));transform:translateY(105%);transition:transform .4s cubic-bezier(.2,.9,.3,1);box-shadow:0 -20px 60px -24px var(--a);max-height:88vh;max-height:88dvh;display:flex;flex-direction:column}
-.drawer.open{transform:none}
-.dh{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.tabs{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
-.tab{flex:0 0 auto;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;cursor:pointer}
-.tab[aria-selected="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent);font-weight:700;border-color:transparent}
-.pane{overflow-y:auto;min-height:0;padding-bottom:6px}
-.pane[hidden]{display:none}
-.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
-.tool{border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
-.tool h4{margin:0;font-size:14px;color:var(--a)}
-.tool .sub{font-size:12px;color:var(--mute);line-height:1.45}
-.big{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums;min-height:36px;display:flex;align-items:center;justify-content:center;text-align:center}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.row>*{min-width:0}
-.grow{flex:1}
-input[type=number],input[type=text],input[type=url],select{background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);font:inherit;padding:9px 10px}
-.bz{width:38px;height:38px;border-radius:50%;background:radial-gradient(circle,var(--a),var(--a2));transition:transform 4s linear;margin:0 auto}
-.list{display:flex;flex-direction:column;gap:8px}
-.item{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;gap:8px;align-items:center;background:rgba(0,0,0,.12)}
-.item .t{font-weight:700}.item .s{font-size:12px;color:var(--mute)}
-.grams{display:flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
-.grams button{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer;font-size:16px}
-.seg{display:flex;gap:4px}
-.seg button{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);cursor:pointer;font:inherit}
-.seg button[aria-pressed="true"]{background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent);font-weight:800;border-color:transparent}
-.gauge{height:14px;border-radius:99px;background:var(--line);overflow:hidden}
-.gauge i{display:block;height:100%;background:linear-gradient(90deg,var(--a),var(--gold),#ff8a5c);border-radius:99px;transition:width .6s}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
-.grid figure{margin:0;position:relative}
-.grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;border:1px solid var(--line);display:block;background:var(--panel)}
-.grid .del{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer}
-canvas.curve{width:100%;height:130px;display:block}
-#winddown{position:fixed;inset:0;z-index:15;background:#000;opacity:0;pointer-events:none;transition:opacity 2s}
-#winddown.on{pointer-events:auto}
-#winddown .wd-ui{position:absolute;left:0;right:0;bottom:12%;text-align:center;color:#e8f5e9}
-.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(20px);z-index:30;background:var(--bg);border:1px solid var(--a);color:var(--text);border-radius:999px;padding:10px 18px;font-size:14px;opacity:0;pointer-events:none;transition:.3s;box-shadow:0 16px 40px -16px var(--a);max-width:92vw;text-align:center}
-.toast.show{opacity:1;transform:translateX(-50%)}
-a{color:var(--a)}
-.msg{font-size:calc(15px * var(--ts,1))}
-.tool textarea,.tool input[type=password],.tool input[type=email],.tool input[type=file]{background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);font:inherit;padding:9px 10px;width:100%}
-.tool textarea{resize:vertical;min-height:64px}
-.check{display:flex;align-items:center;gap:10px;font-size:14px;padding:4px 0;cursor:pointer}
-.check input{width:18px;height:18px;accent-color:var(--a);flex:0 0 auto}
-.flabel{font-size:13px;color:var(--mute);display:block;margin-top:4px}
-.danger-zone{border-color:rgba(255,122,122,.45)}
-.btn.danger{background:linear-gradient(135deg,#ff9a7a,#ff7a7a)}
-.item .open{flex:1;text-align:left;background:none;border:0;color:var(--text);font:inherit;cursor:pointer;padding:0;min-width:0}
-.item.active{border-color:var(--a);box-shadow:0 0 14px -6px var(--a)}
-.stars{color:var(--gold);letter-spacing:2px}
-
-.actionbar{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.actionchip{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--gold);background:rgba(245,197,66,.12);color:var(--text);border-radius:999px;padding:5px 6px 5px 12px;font-size:13px}
-.actionchip button{border:0;border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;background:linear-gradient(135deg,var(--a),var(--a2));color:var(--on-accent)}
-.actionchip button.dismiss{background:transparent;color:var(--mute);border:1px solid var(--line)}
-.actionchip.done{opacity:.65;border-color:var(--line)}
-.warn{border:1px solid var(--gold);background:rgba(245,197,66,.13);border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45}
-.warn[hidden]{display:none}
-.badge{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;color:var(--mute);margin:2px 2px 0 0}
-.grid .gbtns{position:absolute;left:6px;right:6px;bottom:6px;display:flex;gap:4px}
-.grid .gbtns button{flex:1;border:0;border-radius:8px;background:rgba(10,20,12,.78);color:#eef5ef;font-size:12px;padding:5px 2px;cursor:pointer}
-.grid .fav{position:absolute;top:6px;left:6px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(10,20,12,.65);color:var(--gold);cursor:pointer;font-size:15px}
-.grid figcaption{font-size:11px;color:var(--mute);padding:3px 2px;overflow-wrap:anywhere}
-.offline{color:var(--gold);font-weight:700}
-@media (max-width:560px){.logo{font-size:19px}.logo small{display:none}.ib{min-width:34px;height:34px;font-size:14px;padding:0 5px}.hr{gap:4px}.sesh{padding:4px 9px 4px 4px;font-size:12px}.sesh svg{width:24px;height:24px}header{gap:4px}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-</style>
+<link rel="stylesheet" href="./app.css">
 </head>
 <body>
 <canvas id="smoke" aria-hidden="true"></canvas>
@@ -165,7 +20,7 @@ a{color:var(--a)}
 
 <div class="overlay" id="ageGate" hidden>
   <div class="sheet" role="dialog" aria-labelledby="ageTitle">
-    <h1 id="ageTitle">Sesh<b style="color:var(--a)">Bud</b> Web 🌿</h1>
+    <h1 id="ageTitle">Sesh<b class="accent-text">Bud</b> Web 🌿</h1>
     <p>Your chill AI sidekick for strains, snacks, sesh tracking and good vibes — synced with the SeshBudAI app.</p>
     <p><strong>Adults 21+ only.</strong> Cannabis info here is general education, not medical advice. Never drive impaired.</p>
     <button class="btn" id="ageYes">I'm 21 or older — let me in</button>
@@ -182,7 +37,24 @@ a{color:var(--a)}
       <div class="err" id="authErr" role="alert"></div>
       <button class="btn" id="authGo" type="submit">Sign in</button>
     </form>
-    <p style="text-align:center"><button class="linkbtn" id="authToggle">New here? Create an account</button></p>
+    <p class="center"><button class="linkbtn" id="forgotBtn">Forgot password?</button></p>
+    <button class="btn ghost" id="passkeySignIn" type="button">Sign in with a passkey 🔐</button>
+    <div class="err" id="passkeyAuthState" role="alert"></div>
+    <div id="resetReq" hidden>
+      <div class="field"><label for="resetEmail">Email for reset link</label><input id="resetEmail" type="email" autocomplete="email"></div>
+      <div class="err" id="resetReqState" role="alert"></div>
+      <button class="btn" id="resetReqGo" type="button">Email me a reset link</button>
+      <p class="center"><button class="linkbtn" id="resetReqBack">Back to sign in</button></p>
+    </div>
+    <div id="resetConfirm" hidden>
+      <p>Set a new password for your account.</p>
+      <div class="field"><label for="resetPass">New password (10+ characters)</label><input id="resetPass" type="password" autocomplete="new-password"></div>
+      <div class="field"><label for="resetPass2">Repeat new password</label><input id="resetPass2" type="password" autocomplete="new-password"></div>
+      <div class="err" id="resetConfirmState" role="alert"></div>
+      <button class="btn" id="resetConfirmGo" type="button">Set new password</button>
+      <p class="center"><button class="linkbtn" id="resetConfirmBack">Back to sign in</button></p>
+    </div>
+    <p class="center"><button class="linkbtn" id="authToggle">New here? Create an account</button></p>
   </div>
 </div>
 
@@ -191,7 +63,7 @@ a{color:var(--a)}
     <div class="logo">Sesh<b>Bud</b> <small>WEB</small></div>
     <div class="hr">
       <button class="ib" id="ttsBtn" aria-label="Toggle spoken replies" aria-pressed="false" title="Spoken replies">🔊</button>
-      <button class="ib" id="panelBtn" aria-label="Open session, toolkit, create and social panels" title="Panels">🧰</button>
+      <button class="ib" id="panelBtn" aria-label="Open session, toolkit, create and social panels" aria-expanded="false" aria-controls="drawer" title="Panels">🧰</button>
       <button class="ib" id="themeBtn" aria-label="Toggle light or dark theme">◐</button>
       <button class="ib" id="settingsBtn" aria-label="Open settings and profile" title="Settings">⚙️</button>
       <button class="ib" id="logoutBtn" aria-label="Sign out" title="Sign out">⏻</button>
@@ -202,6 +74,17 @@ a{color:var(--a)}
     </div>
   </header>
   <div class="vibes" id="vibes" role="group" aria-label="Pick your vibe"></div>
+
+  <div class="dialrow">
+    <button class="ib" id="dialPrev" aria-label="Previous vibe">‹</button>
+    <div class="dial" id="vibeDial" role="slider" tabindex="0" aria-label="Vibe dial — drag, tap, or use arrow keys" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0" aria-valuetext="Chill">
+      <span class="dial-needle" id="dialNeedle" aria-hidden="true"></span>
+      <span class="dial-label" id="dialLabel">🌿 Chill</span>
+    </div>
+    <button class="ib" id="dialNext" aria-label="Next vibe">›</button>
+    <button class="btn small ghost" id="loungeToggle" aria-expanded="false">🛋️ Lounge</button>
+  </div>
+  <div class="warn" id="verifyBanner" hidden role="status"></div>
   <main>
     <div class="orbwrap">
       <button class="orb" id="orb" aria-label="Bud orb — tap to talk"><span class="orbGlass"><canvas id="orbSmoke" width="184" height="184" aria-hidden="true"></canvas><svg class="orbFace" id="orbFace" viewBox="0 0 100 100" aria-hidden="true">
@@ -217,31 +100,51 @@ a{color:var(--a)}
 </svg><span class="orbShine"></span><span class="orbShine2"></span></span></button>
       <div class="status" id="status">vibing</div>
     </div>
+
+    <section class="lounge" id="loungePanel" hidden aria-label="3D lounge">
+      <canvas id="loungeCanvas" width="720" height="440" role="img" aria-label="Drag to look around the lounge. Tap a labeled object to open it."></canvas>
+      <div class="row lounge-bar">
+        <span class="sub grow" id="loungeState">Drag to look around — tap a labeled object, or use the buttons below.</span>
+        <label class="sub" for="loungeIntensity">Motion</label>
+        <select id="loungeIntensity" aria-label="Lounge motion intensity">
+          <option value="full">Full</option><option value="lite">Lite</option><option value="off">Off</option>
+        </select>
+      </div>
+      <div class="row lounge-links" role="group" aria-label="Lounge shortcuts">
+        <button class="btn small ghost" data-lounge-go="stash">🫙 Stash jar</button>
+        <button class="btn small ghost" data-lounge-go="toolkit">🧰 Toolkit box</button>
+        <button class="btn small ghost" data-lounge-go="vinyl">🎧 Vinyl / playlists</button>
+        <button class="btn small ghost" data-lounge-go="easel">🎨 Easel / daily art</button>
+        <button class="btn small ghost" data-lounge-go="clock">🕘 Clock / sesh</button>
+      </div>
+    </section>
     <div class="chat" id="chat" aria-live="polite" aria-label="Chat with SeshBud"></div>
   </main>
   <footer>
     <div class="chips" id="chips"></div>
-    <div class="chips" id="quickPrompts" aria-label="Quick prompts" style="margin-bottom:6px">
+    <div class="chips mb6" id="quickPrompts" aria-label="Quick prompts">
       <button type="button" class="qchip" data-prompt="Suggest something from my stash for right now.">Suggest from my stash</button>
       <button type="button" class="qchip" data-prompt="What does my sweet spot look like based on my logs?">What's my sweet spot?</button>
       <button type="button" class="qchip" data-prompt="Log a 10mg edible">Log a 10mg edible</button>
       <button type="button" class="qchip" data-prompt="Start a chill sesh">Start a chill sesh</button>
+      <button type="button" class="qchip" id="groundMeQuick">Ground me 🫂</button>
     </div>
     <div class="bar2">
       <textarea id="in" rows="1" placeholder="Ask SeshBud anything…" aria-label="Message SeshBud" autocomplete="off"></textarea>
       <button class="send" id="go">Send</button>
     </div>
-    <div class="note"><span id="netState"></span> Adults 21+ only · Not medical advice · <button class="linkbtn" id="newChat" style="font-size:11px">New chat</button></div>
+    <div class="note"><span id="netState"></span> Adults 21+ only · Not medical advice · <button class="linkbtn fs11" id="newChat">New chat</button></div>
   </footer>
 </div>
 
-<div class="drawer" id="drawer" aria-label="SeshBud panels">
+<div class="drawer" id="drawer" role="dialog" aria-label="SeshBud panels">
   <div class="dh"><b id="drawerTitle">Panels</b><button class="ib" id="drawerClose" aria-label="Close panels">✕</button></div>
   <div class="tabs" role="tablist">
     <button class="tab" data-tab="session" role="tab" aria-selected="true">🌿 Session</button>
     <button class="tab" data-tab="toolkit" role="tab" aria-selected="false">🧰 Toolkit</button>
     <button class="tab" data-tab="create" role="tab" aria-selected="false">🎨 Create</button>
     <button class="tab" data-tab="social" role="tab" aria-selected="false">🫂 Social</button>
+    <button class="tab" data-tab="rooms" role="tab" aria-selected="false">◎ Rooms</button>
     <button class="tab" data-tab="history" role="tab" aria-selected="false">🕘 History</button>
     <button class="tab" data-tab="memory" role="tab" aria-selected="false">🧠 Memory</button>
     <button class="tab" data-tab="journal" role="tab" aria-selected="false">📓 Journal</button>
@@ -303,7 +206,7 @@ a{color:var(--a)}
           </div>
           <div class="row">
             <input id="scanTerpenes" type="text" placeholder="Terpenes (myrcene, limonene…)" aria-label="Terpenes" class="grow">
-            <input id="scanPrice" type="number" min="0" step="0.01" placeholder="$/gram" aria-label="Price per gram" style="width:100px">
+            <input id="scanPrice" type="number" min="0" step="0.01" placeholder="$/gram" aria-label="Price per gram" class="w100">
           </div>
           <div class="row">
             <select id="scanType" aria-label="Scanned type" class="grow">
@@ -333,14 +236,15 @@ a{color:var(--a)}
         <h4>Onset curve <span class="sub">(estimate)</span></h4>
         <canvas class="curve" id="onsetCanvas" width="640" height="260" aria-label="Estimated onset curve from today's doses"></canvas>
         <div class="sub" id="onsetPhase">Log a dose and I'll sketch where you're at. Rough estimate only — your body, your call.</div>
+        <button class="btn small ghost" id="simJump">Plan a dose → onset simulator</button>
       </div>
 
       <div class="tool">
         <h4>Tolerance meter</h4>
-        <div class="gauge" aria-hidden="true"><i id="tolBar" style="width:0%"></i></div>
+        <div class="gauge" aria-hidden="true"><i id="tolBar"></i></div>
         <div class="big" id="tolLabel">—</div>
         <div class="sub" id="tolDetail">Based on your logged doses and sessions.</div>
-        <h4 style="margin-top:6px">T-break planner</h4>
+        <h4 class="mt6">T-break planner</h4>
         <div class="row">
           <input id="tbreakDays" type="number" min="1" max="365" placeholder="Target days" aria-label="T-break target days" class="grow">
           <button class="btn small" id="tbreakStart">Start T-break</button>
@@ -354,7 +258,7 @@ a{color:var(--a)}
         <div class="list" id="stashList"></div>
         <div class="row">
           <input id="stashName" type="text" placeholder="Strain name" aria-label="Stash strain name" class="grow">
-          <input id="stashGrams" type="number" min="0" step="0.1" placeholder="Grams" aria-label="Grams" style="width:90px">
+          <input id="stashGrams" type="number" min="0" step="0.1" placeholder="Grams" aria-label="Grams" class="w90">
           <select id="stashType" aria-label="Stash type">
             <option value="flower">Flower</option><option value="vape">Vape</option>
             <option value="edible">Edible</option><option value="dab">Dab</option><option value="other">Other</option>
@@ -368,7 +272,7 @@ a{color:var(--a)}
         <input id="stashTerpenes" type="text" placeholder="Terpenes (myrcene, caryophyllene…)" aria-label="Terpenes">
         <button class="btn small" id="stashAdd">Add to stash</button>
         <div class="sub" id="weeklySpend"></div>
-        <div class="gauge" aria-hidden="true"><i id="budgetBar" style="width:0%"></i></div>
+        <div class="gauge" aria-hidden="true"><i id="budgetBar"></i></div>
         <div class="row">
           <input id="weeklyBudget" type="number" min="0" step="1" placeholder="Weekly budget $" aria-label="Weekly budget dollars" class="grow">
           <button class="btn small ghost" id="budgetSave">Set budget</button>
@@ -391,15 +295,58 @@ a{color:var(--a)}
 
   <section class="pane" id="pane-toolkit" hidden>
     <div class="tools">
+      <div class="tool" id="groundMeTool">
+        <h4>Ground Me 🫂</h4>
+        <div class="sub">Feeling too high or anxious? Slow breathing, water, a snack and rest help most people ride it out. This runs right here on your device — no server needed.</div>
+        <button class="btn small" id="groundMeOpen">Open Ground Me</button>
+        <div id="groundMePanel" hidden>
+          <div class="big"><div class="bz" id="groundBall"></div></div>
+          <div class="sub center" id="groundPhase">Breathe with the circle — in as it grows, out as it shrinks.</div>
+          <button class="btn small ghost" id="groundBreathToggle">Start breathing pacer</button>
+          <div class="sub">You are safe, and this feeling is temporary — it typically eases with time, even if it does not feel that way right now. Sit or lie somewhere comfortable, dim the lights, and put on something familiar and calm. No driving, no more doses.</div>
+          <label class="check"><input type="checkbox" id="groundWater"> Sip some water 💧</label>
+          <label class="check"><input type="checkbox" id="groundSnack"> Eat a small snack 🍪</label>
+          <label class="check"><input type="checkbox" id="groundRest"> Rest somewhere comfy 🛋️</label>
+          <div class="warn"><b>Get help right away</b> for chest pain, trouble breathing, fainting, or thoughts of harming yourself: call your local emergency number (911 in the US). For suicidal thoughts in the US you can also call or text 988. Ground Me is comfort, not medical care.</div>
+          <div class="sub" id="groundContact"></div>
+          <div class="row">
+            <button class="btn small grow" id="groundShare">Share a message</button>
+            <a class="btn small ghost grow center nodec" id="groundSms" href="sms:">Text someone</a>
+          </div>
+          <div class="sub" id="groundState"></div>
+          <button class="btn small ghost" id="groundMeExit">Exit Ground Me</button>
+        </div>
+      </div>
       <div class="tool">
         <h4>Edible wait timer 🍬</h4>
         <div class="big" id="edibleClock">2:00:00</div>
         <div class="row">
-          <input id="edibleMinutes" type="number" min="1" max="720" value="120" aria-label="Wait minutes" style="width:100px">
+          <input id="edibleMinutes" type="number" min="1" max="720" value="120" aria-label="Wait minutes" class="w100">
           <span class="sub">minutes</span>
           <button class="btn small grow" id="edibleToggle">Start wait</button>
         </div>
         <div class="sub">Start low, go slow. I'll ping you when the wait is up (allow notifications for a heads-up).</div>
+      </div>
+
+      <div class="tool" id="simTool">
+        <h4>Onset simulator <span class="sub">(typical-range estimate)</span></h4>
+        <div class="sub">Sketch a planned dose against typical onset ranges. Estimates only — food, tolerance, product and your body shift these a lot, and the chart cannot say where you personally are in the range.</div>
+        <div class="row">
+          <select id="simMethod" aria-label="Planned method" class="grow">
+            <option value="flower">🌿 Flower</option><option value="vape">💨 Vape</option>
+            <option value="edible">🍬 Edible</option><option value="dab">🔥 Dab</option><option value="other">✨ Other</option>
+          </select>
+          <input id="simMg" type="number" min="0" step="1" value="10" aria-label="Planned dose in mg" class="w90">
+          <span class="sub">mg</span>
+        </div>
+        <div class="row">
+          <input id="simOffset" type="number" step="5" value="0" aria-label="Offset in minutes from now" class="w90">
+          <span class="sub">minutes from now (negative = already took it)</span>
+        </div>
+        <canvas class="curve" id="simCanvas" width="640" height="260" aria-label="Typical onset range bands for the planned dose"></canvas>
+        <button class="btn small" id="simDraw">Sketch typical range</button>
+        <div class="warn" id="simWarn" hidden></div>
+        <div class="sub" id="simOut">Pick a method and dose, then sketch. Bands show fast-typical to slow-typical timing; the gold line is a middle-typical path. Height is relative, not a measurement.</div>
       </div>
 
       <div class="tool">
@@ -421,8 +368,8 @@ a{color:var(--a)}
       <div class="tool">
         <h4>Box breathing 🫁</h4>
         <div class="big"><div class="bz" id="breathBall"></div></div>
-        <div class="sub" style="text-align:center" id="breathPhase">4 · 4 · 4 · 4 — tap start</div>
-        <div class="sub" style="text-align:center" id="breathCycles">Cycles: 0</div>
+        <div class="sub center" id="breathPhase">4 · 4 · 4 · 4 — tap start</div>
+        <div class="sub center" id="breathCycles">Cycles: 0</div>
         <button class="btn small" id="breathToggle">Start breathing</button>
       </div>
 
@@ -430,6 +377,108 @@ a{color:var(--a)}
         <h4>Vibe playlists 🎧</h4>
         <div class="sub" id="playlistHint">Paste a Spotify or YouTube playlist link per vibe — saved on this device.</div>
         <div class="list" id="playlistList"></div>
+      </div>
+
+      <div class="tool" id="toolIndex">
+        <h4>All 15 toolkit tools 🧰</h4>
+        <div class="sub">Same 15 as the Android app. Some live in other panels — tap to jump straight there.</div>
+        <div class="row wrap6" id="toolIndexBtns"></div>
+        <div class="sub" id="toolIndexState"></div>
+      </div>
+      <div class="tool" id="vapeTool">
+        <h4>Vape &amp; dab timer ♨️</h4>
+        <div class="sub">Temp steps for vaping, heat/cool countdown for dabs. Start low, step up slowly — lower temps are often described as more flavour-forward, higher temps as heavier. Anecdotal; everyone's different.</div>
+        <div class="big" id="vapeClock">Pick a temp step</div>
+        <div class="row wrap6" id="vapeSteps" role="group" aria-label="Vape temperature steps"></div>
+        <div class="row">
+          <input id="vapeNewTemp" type="number" min="120" max="230" step="1" placeholder="Add step °C" aria-label="Add temperature step in Celsius" class="w100">
+          <button class="btn small ghost" id="vapeAddTemp">Add step</button>
+          <button class="btn small grow" id="vapeStepToggle">Start step timer</button>
+        </div>
+        <div class="row">
+          <label class="sub" for="vapeStepSecs">Seconds per step</label>
+          <input id="vapeStepSecs" type="number" min="10" max="600" step="5" value="60" class="w90" aria-label="Seconds per vape step">
+          <label class="check"><input type="checkbox" id="vapeSound" checked> Beep on step</label>
+        </div>
+        <h4 class="mt10">Dab heat / cool</h4>
+        <div class="row">
+          <label class="sub" for="dabHeatSecs">Heat s</label>
+          <input id="dabHeatSecs" type="number" min="5" max="300" value="45" class="w76" aria-label="Dab heat seconds">
+          <label class="sub" for="dabCoolSecs">Cool s</label>
+          <input id="dabCoolSecs" type="number" min="5" max="300" value="60" class="w76" aria-label="Dab cool seconds">
+          <button class="btn small grow" id="dabToggle">Start heat</button>
+        </div>
+        <div class="sub" id="vapeState">Timers run on this device and keep counting while the panel is open.</div>
+      </div>
+      <div class="tool" id="cureTool">
+        <h4>Cure tracker 🫙</h4>
+        <div class="sub">Burp + humidity check-ins for a curing jar. Typical jar target while curing is about 58–62% RH — a common grower range, not a guarantee; trust your nose and stems too.</div>
+        <div class="row">
+          <select id="cureStash" class="grow" aria-label="Stash item curing"></select>
+          <button class="btn small ghost" id="cureRefresh">Refresh</button>
+        </div>
+        <div class="row">
+          <input id="cureHumidity" type="number" min="0" max="100" step="1" placeholder="RH %" aria-label="Jar humidity percent" class="w90">
+          <label class="check"><input type="checkbox" id="cureBurped" checked> Burped</label>
+          <input id="cureNote" type="text" maxlength="200" placeholder="Note (optional)" aria-label="Cure note" class="grow">
+        </div>
+        <button class="btn small" id="cureAdd">Log cure check-in</button>
+        <div class="sub" id="cureState">Pick a stash item to see its cure log.</div>
+        <div class="list" id="cureList"></div>
+      </div>
+      <div class="tool" id="coaTool">
+        <h4>COA lookup 🏷️</h4>
+        <div class="sub">Paste a lab COA link from the package QR, or paste COA text. Nothing is fetched until you confirm the destination, and nothing is saved until you confirm the fields.</div>
+        <input id="coaUrl" type="url" placeholder="https://lab.example/coa/…" aria-label="COA link" autocomplete="off">
+        <textarea id="coaText" placeholder="…or paste COA text here (parsed on this device, no fetch)" aria-label="COA text"></textarea>
+        <div class="row">
+          <button class="btn small grow" id="coaFetch">Fetch COA link…</button>
+          <button class="btn small ghost grow" id="coaParseText">Parse pasted text</button>
+        </div>
+        <div class="sub" id="coaState"></div>
+        <div id="coaForm" hidden>
+          <input id="coaStrain" type="text" placeholder="Strain name" aria-label="COA strain name">
+          <div class="row">
+            <input id="coaThc" type="number" min="0" step="0.1" placeholder="THC %" aria-label="COA THC percent" class="grow">
+            <input id="coaCbd" type="number" min="0" step="0.1" placeholder="CBD %" aria-label="COA CBD percent" class="grow">
+          </div>
+          <input id="coaTerpenes" type="text" placeholder="Terpenes (myrcene, limonene…)" aria-label="COA terpenes">
+          <div class="sub" id="coaMeta"></div>
+          <div class="row">
+            <button class="btn small grow" id="coaToStash">✓ Confirm → stash</button>
+            <button class="btn small ghost grow" id="coaToJournal">✓ Confirm → journal</button>
+          </div>
+        </div>
+      </div>
+      <div class="tool" id="terpTool">
+        <h4>Terpene fingerprint + menu ranking 🌿</h4>
+        <div class="sub">Built from your journal ratings + stash terpene tags. Terpene effects are typical/anecdotal reports with lots of uncertainty — this ranks by similarity to what you rated well, not by promised effects.</div>
+        <button class="btn small" id="terpBuild">Build my fingerprint</button>
+        <div class="sub" id="terpState">Uses your synced journal + stash. Nothing leaves this device for the ranking.</div>
+        <div class="list" id="terpList"></div>
+        <label class="flabel" for="menuText">Paste a dispensary menu (one item per line — name, terpenes, THC %, price if listed)</label>
+        <textarea id="menuText" placeholder="Gelato — myrcene, caryophyllene — THC 24% — $45&#10;Blue Dream — myrcene, pinene — THC 21%"></textarea>
+        <button class="btn small" id="menuRank">Rank this menu for me</button>
+        <div class="sub" id="menuState"></div>
+        <div class="list" id="menuList"></div>
+      </div>
+      <div class="tool" id="soundTool">
+        <h4>Soundscapes 🎧</h4>
+        <div class="sub">Generated live on this device with WebAudio — no files, no streaming, nothing fetched.</div>
+        <div class="row wrap6" id="soundBtns" role="group" aria-label="Soundscape choices"></div>
+        <div class="row">
+          <button class="btn small grow" id="soundToggle">Play</button>
+          <label class="sub" for="soundTimer">Timer</label>
+          <select id="soundTimer" aria-label="Soundscape sleep timer">
+            <option value="0">Off</option><option value="5">5 min</option>
+            <option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option>
+          </select>
+        </div>
+        <div class="row">
+          <label class="sub" for="soundVol">Volume</label>
+          <input id="soundVol" type="range" min="0" max="100" value="60" class="grow" aria-label="Soundscape volume">
+        </div>
+        <div class="sub" id="soundState">Pick a soundscape, then Play.</div>
       </div>
     </div>
   </section>
@@ -466,7 +515,14 @@ a{color:var(--a)}
           <input id="galleryTag" type="text" placeholder="Filter by tag…" aria-label="Filter gallery by tag" class="grow">
           <button class="btn small ghost" id="galleryRefresh">Refresh</button>
         </div>
+        <div class="row">
+          <input id="galleryFile" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Pick an image to upload to your vault" class="grow">
+          <button class="btn small" id="galleryUpload">Upload</button>
+        </div>
+        <div class="sub" id="galleryUploadState">Uploads are saved to your cloud vault as JPEG with a small thumbnail.</div>
+        <div class="sub" id="galleryUsage" hidden></div>
         <div class="sub" id="galleryState"></div>
+        <div id="galleryViewer" hidden></div>
         <div class="grid" id="galleryGrid"></div>
       </div>
     </div>
@@ -493,7 +549,7 @@ a{color:var(--a)}
         <div class="row">
           <button class="btn small grow" id="cardMake">Make my sesh card</button>
           <button class="btn small ghost" id="cardShare" hidden>Share</button>
-          <a class="btn small ghost" id="cardDownload" hidden download="seshbud-card.png" style="text-align:center;text-decoration:none">Download</a>
+          <a class="btn small ghost center nodec" id="cardDownload" hidden download="seshbud-card.png">Download</a>
         </div>
       </div>
       <div class="tool">
@@ -506,6 +562,73 @@ a{color:var(--a)}
         </div>
         <div class="sub" id="battleCompare">Log strains in the app journal to battle them here.</div>
         <button class="btn small" id="battleGo">Ask SeshBud for the verdict</button>
+      </div>
+    </div>
+  </section>
+  <section class="pane" id="pane-rooms" hidden>
+    <div class="tools">
+      <div class="tool">
+        <h4>Sesh rooms ◎</h4>
+        <div class="sub">Short-lived group rooms for adults <strong>21+</strong>. Create a room, share the 6-character code, and chat until it expires — then the room and its messages are deleted.</div>
+        <div class="sub">Privacy: a room only ever shows the display name you pick here and the messages you post in it. Your email, doses, journal, stash and health data are never shared in a room.</div>
+        <div class="sub">Room rules: 21+ only, be kind, no spam or selling, no sharing anyone's personal info. Hosts can remove members; anyone can block or report. Blocking is silent — they are never told.</div>
+        <label class="flabel" for="roomDisplayName">Your display name in rooms</label>
+        <input id="roomDisplayName" type="text" maxlength="32" placeholder="e.g. Kar7oon" aria-label="Display name for rooms" autocomplete="off">
+        <div class="sub" id="roomState" role="status" aria-live="polite"></div>
+      </div>
+      <div class="tool">
+        <h4>Create a room 🌿</h4>
+        <input id="roomTitle" type="text" maxlength="80" placeholder="Room title (optional)" aria-label="Room title">
+        <div class="row">
+          <label class="flabel" for="roomTtl">Room lasts</label>
+          <select id="roomTtl" aria-label="How long the room lasts">
+            <option value="1">1 hour</option>
+            <option value="3">3 hours</option>
+            <option value="6" selected>6 hours</option>
+            <option value="12">12 hours</option>
+            <option value="24">24 hours</option>
+          </select>
+          <label class="flabel" for="roomMax">Max people</label>
+          <input id="roomMax" type="number" min="2" max="50" value="12" aria-label="Maximum people" class="w76">
+        </div>
+        <button class="btn small" id="roomCreate">Create room</button>
+      </div>
+      <div class="tool">
+        <h4>Join with a code 🔑</h4>
+        <div class="row">
+          <input id="roomJoinCode" type="text" maxlength="12" placeholder="ABC123" aria-label="Room code" autocomplete="off" class="grow code-input">
+          <button class="btn small" id="roomJoin">Join room</button>
+        </div>
+        <div class="sub">Codes ignore spaces, hyphens and capitalization.</div>
+      </div>
+      <div class="tool">
+        <h4>My rooms 🕘</h4>
+        <div class="row">
+          <button class="btn small ghost" id="roomRefresh">Refresh</button>
+        </div>
+        <div class="sub" id="roomListState">Rooms you host or joined, until they expire.</div>
+        <div class="list" id="roomList"></div>
+      </div>
+      <div class="tool" id="roomView" hidden>
+        <h4 id="roomViewTitle">Room</h4>
+        <div class="row">
+          <span class="sub">Invite code</span>
+          <strong class="room-code" id="roomViewCode"></strong>
+          <button class="btn small ghost" id="roomCopyCode">Copy code</button>
+        </div>
+        <div class="sub" id="roomViewMeta"></div>
+        <div class="sub" id="roomViewState" role="status" aria-live="polite"></div>
+        <div class="sub"><strong>Members</strong></div>
+        <div class="list" id="roomMembers"></div>
+        <div class="sub"><strong>Messages</strong> · updates every few seconds</div>
+        <div class="list room-msgs" id="roomMessages" aria-live="polite"></div>
+        <textarea id="roomMsgInput" maxlength="500" placeholder="Message the room… (500 characters max)" aria-label="Message the room"></textarea>
+        <div class="row">
+          <button class="btn small grow" id="roomSend">Send</button>
+          <button class="btn small ghost" id="roomReportRoom">Report room</button>
+          <button class="btn small ghost" id="roomLeave">Leave room</button>
+          <button class="btn small danger" id="roomClose" hidden>Close room</button>
+        </div>
       </div>
     </div>
   </section>
@@ -539,6 +662,11 @@ a{color:var(--a)}
           <button class="btn small ghost" id="memCancel" hidden>Cancel</button>
         </div>
         <div class="sub" id="memState"></div>
+        <div id="recentMemWrap" hidden>
+          <h4 class="mh84">Recently learned 🧠</h4>
+          <div class="sub">Auto-learned from chat in the last 7 days. Undo anything SeshBud got wrong.</div>
+          <div class="list mv6" id="recentMemList"></div>
+        </div>
         <div class="list" id="memList"></div>
       </div>
     </div>
@@ -580,6 +708,10 @@ a{color:var(--a)}
       <div class="tool">
         <h4>Profile 🌿</h4>
         <div class="sub" id="setEmail"></div>
+        <div class="sub" id="emailVerifyState">Email verification: checking…</div>
+        <button class="btn small ghost" id="emailVerifyResend" hidden>Resend verification email</button>
+        <div class="sub">Verification is optional — you will never be locked out for skipping it. Resending asks seshbud-api.vercel.app to email you a link.</div>
+        <div class="sub" id="profileGalleryUsage" hidden></div>
         <label class="flabel" for="setName">Display name</label>
         <input id="setName" type="text" maxlength="40" placeholder="What should SeshBud call you?" aria-label="Display name">
         <label class="flabel" for="setPersona">Persona</label>
@@ -604,14 +736,23 @@ a{color:var(--a)}
         <label class="check"><input type="checkbox" id="ctxSesh"> Sesh + doses</label>
         <label class="check"><input type="checkbox" id="ctxCheckins"> Daily check-ins</label>
         <label class="check"><input type="checkbox" id="ctxMemories"> Memories</label>
+        <div class="sub mt6">Privacy switches (2.6.0): either switch turning a source off wins.</div>
+        <label class="check"><input type="checkbox" id="setPauseAutoMemory"> Pause auto-memory — learn nothing new from chat (saved memories still work unless Memories is off above)</label>
+        <label class="check"><input type="checkbox" id="setExcludeJournal"> Exclude strain journal from chat context</label>
+        <label class="check"><input type="checkbox" id="setExcludeStash"> Exclude stash from chat context</label>
       </div>
       <div class="tool">
         <h4>Look &amp; defaults 🎨</h4>
         <label class="flabel" for="setColor">Color mode</label>
         <select id="setColor" aria-label="Color mode">
-          <option value="dark">Dark</option><option value="oled">OLED black</option>
-          <option value="light">Light</option><option value="system">System</option>
+          <option value="midnight">Midnight</option><option value="daylight">Daylight</option>
+          <option value="lounge">Lounge</option><option value="study">Study</option>
+          <option value="dark">Dark (classic)</option><option value="oled">OLED black</option>
+          <option value="light">Light (classic)</option><option value="system">System</option>
         </select>
+        <div class="row wrap6" id="themeSwatches" role="group" aria-label="Showcase themes"></div>
+        <div class="sub" id="themeState">Showcase themes match the Android app and sync with your settings.</div>
+        <div class="sub">App-lock PIN + decoy notes are Android-only for now — the web has no PIN lock, so there is no decoy surface here. Your account password still protects synced data.</div>
         <label class="flabel" for="setSmoke">Smoke</label>
         <select id="setSmoke" aria-label="Smoke mode">
           <option value="full">Full wisps</option><option value="subtle">Subtle</option><option value="off">Off</option>
@@ -623,29 +764,49 @@ a{color:var(--a)}
         </select>
         <label class="flabel" for="setEdible">Edible wait timer default (minutes)</label>
         <input id="setEdible" type="number" min="5" max="240" step="5" aria-label="Edible timer minutes">
-        <h4 style="margin-top:10px">Hands-free voice 🎙️</h4>
-        <label class="check"><input type="checkbox" id="voiceAutoSend" checked> Auto-send after silence</label>
-        <label class="flabel" for="voiceSilence">Silence before auto-send (seconds)</label>
+        <h4 class="mt10">Hands-free voice 🎙️</h4>
+        <div class="sub">Same settings as the app's Hands-free, Auto-send after silence and Listen again after reply.</div>
+        <label class="check"><input type="checkbox" id="voiceAutoSend" checked> Hands-free — auto-send after silence</label>
+        <label class="flabel" for="voiceSilence">Auto-send after silence (seconds)</label>
         <input id="voiceSilence" type="number" min="1" max="10" step="0.5" value="2" aria-label="Silence seconds before auto-send">
-        <label class="check"><input type="checkbox" id="voiceAutoListen"> Auto-listen after spoken replies (needs 🔊 on)</label>
+        <label class="check"><input type="checkbox" id="voiceAutoListen"> Listen again after reply (needs 🔊 on)</label>
+        <h4 class="mt10">Pacing &amp; Ground Me 🫂</h4>
+        <label class="flabel" for="setDailyCap">Daily soft cap (mg, 0 = off)</label>
+        <input id="setDailyCap" type="number" min="0" max="10000" step="1" aria-label="Daily soft cap in mg">
+        <label class="flabel" for="setRedoseBuffer">Re-dose buffer (minutes to wait before more)</label>
+        <input id="setRedoseBuffer" type="number" min="0" max="720" step="5" aria-label="Re-dose buffer minutes">
+        <label class="flabel" for="setGroundContact">Ground Me trusted contact (name only — no phone number is synced)</label>
+        <input id="setGroundContact" type="text" maxlength="80" placeholder="Who should Ground Me suggest reaching out to?" aria-label="Ground Me trusted contact name">
         <button class="btn" id="setSave">Save settings</button>
-        <div class="sub" id="setState">Settings sync with the Android app.</div>
+        <div class="sub" id="setState">Settings sync with the Android app. · Web 3.0.0</div>
       </div>
       <div class="tool">
         <h4>Your data 📦</h4>
         <div class="sub">Download everything: profile, memories, chats, journal, stash, seshes, doses, check-ins.</div>
         <button class="btn small ghost" id="exportBtn">⬇ Export my data (JSON)</button>
-        <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">
+        <div class="row wrap6 mt6">
           <button type="button" class="btn small ghost" data-csv="doses">Doses CSV</button>
           <button type="button" class="btn small ghost" data-csv="strains">Journal CSV</button>
           <button type="button" class="btn small ghost" data-csv="stash">Stash CSV</button>
           <button type="button" class="btn small ghost" data-csv="checkins">Check-ins CSV</button>
         </div>
-        <h4 style="margin-top:10px">Change password 🔑</h4>
+        <h4 class="mt10">Change password 🔑</h4>
         <input id="pwCurrent" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password">
         <input id="pwNew" type="password" autocomplete="new-password" placeholder="New password (10+ characters)" aria-label="New password">
         <button class="btn small" id="pwSave">Change password</button>
         <div class="sub" id="pwState">Other signed-in sessions get signed out.</div>
+        <h4 class="mt10">Sessions 🔐</h4>
+        <button class="btn small ghost" id="signOutAll">Sign out all other devices</button>
+        <div class="sub" id="signOutAllState">Keeps this browser signed in; every other session must sign in again.</div>
+        <div class="sub" id="sessionInfo">Checking this session…</div>
+      </div>
+      <div class="tool">
+        <h4>Passkeys 🔐</h4>
+        <div class="sub">Sign in with this device instead of a password. Create one here, then use "Sign in with a passkey" on the sign-in screen.</div>
+        <input id="passkeyName" type="text" maxlength="80" placeholder="Passkey name (e.g. This browser)" aria-label="Passkey name">
+        <button class="btn small" id="passkeyCreate">Create a passkey on this device</button>
+        <div class="sub" id="passkeyState"></div>
+        <div class="list" id="passkeyList"></div>
       </div>
       <div class="tool danger-zone">
         <h4>Delete account ⚠️</h4>
@@ -659,2210 +820,7 @@ a{color:var(--a)}
 
 </div>
 <div class="toast" id="toast" role="status"></div>
-<script>
-"use strict";
-const API = "https://seshbud-api.vercel.app";
-const $ = id => document.getElementById(id);
-const root = document.documentElement;
-const store = {
-  get(k, d) { try { const v = localStorage.getItem("sbw_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem("sbw_" + k, JSON.stringify(v)); } catch {} },
-  del(k) { try { localStorage.removeItem("sbw_" + k); } catch {} }
-};
-let token = store.get("token", null);
-let me = null, conversationId = store.get("conversationId", null);
-let activeSesh = null, seshData = null, stashItems = [], journal = [], doses30 = [];
-let sending = false;
-let settings = store.get("settingsCache", {}) || {};
-
-const VIBES = [
-  { n: "Chill", e: "🌿", h: 140, persona: "chill", g: "Easy does it. We're keeping this one mellow. What's the plan, friend?" },
-  { n: "Creative", e: "🎨", h: 45, persona: "classic", g: "Ooh, creative mode. Let's chase some ideas. Music, art, or a wild shower thought?" },
-  { n: "Munchies", e: "🍕", h: 32, persona: "comedian", g: "The munchies have entered the chat. Sweet, salty, or both? Be honest." },
-  { n: "Sleepy", e: "🌙", h: 18, persona: "chill", g: "Winding down. Lights low, pace slow. Want the wind-down mode from the Session panel?" },
-  { n: "Social", e: "🫂", h: 8, persona: "comedian", g: "Party's on. Want game ideas, a vibe check for the group, or a host checklist?" }
-];
-let vibeIdx = Math.min(VIBES.length - 1, Math.max(0, store.get("vibe", 0)));
-const vibe = () => VIBES[vibeIdx];
-
-function toast(msg) {
-  const t = $("toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3400);
-}
-function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
-function mdLite(text) {
-  const lines = esc(text).split("\n").map(line => {
-    let l = line.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-    if (/^\s*[-•*]\s+/.test(l)) l = "• " + l.replace(/^\s*[-•*]\s+/, "");
-    if (/^#{1,3}\s+/.test(l)) l = "<strong>" + l.replace(/^#{1,3}\s+/, "") + "</strong>";
-    return l;
-  });
-  return lines.join("<br>");
-}
-
-async function api(path, opts = {}) {
-  const headers = { ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}), ...(opts.headers || {}) };
-  if (token && !opts.noAuth) headers.Authorization = "Bearer " + token;
-  const res = await fetch(API + path, {
-    method: opts.method || (opts.body !== undefined ? "POST" : "GET"),
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
-  });
-  if (res.status === 401 && token && !opts.noAuth) { signOut(true); throw new Error("Session expired. Sign in again."); }
-  if (res.status === 204) return null;
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || ("Request failed (" + res.status + ")"));
-  return data;
-}
-
-
-/* ---------- 2.0: offline cache, voice prefs, helpers ---------- */
-const numOrNull = v => { const n = Number(v); return v === "" || v == null || !isFinite(n) ? null : n; };
-const terpList = v => Array.isArray(v) ? v.map(String).filter(Boolean)
-  : String(v || "").split(",").map(x => x.trim()).filter(Boolean);
-const voicePrefs = () => Object.assign(
-  { autoSend: true, silenceSec: 2, autoListen: false },
-  (settings && settings.voice) || {}, store.get("voicePrefs", {}) || {});
-function cacheChat() {
-  try {
-    const msgs = [...chatEl.querySelectorAll(".msg")].slice(-40).map(d => {
-      const clone = d.cloneNode(true);
-      clone.querySelectorAll(".actionbar,.meta,.typing,.msg-tools").forEach(n => n.remove());
-      return { role: d.classList.contains("me") ? "user" : "assistant", content: clone.innerText.trim() };
-    }).filter(m => m.content && !m.content.startsWith("📴 Offline"));
-    if (msgs.length) store.set("cacheChat_" + (conversationId || "local"), msgs);
-    store.set("cacheLastChat", msgs);
-  } catch {}
-}
-function attachCopyBtn(bubble, rawText) {
-  if (!bubble || !rawText) return;
-  const old = bubble.querySelector(".msg-tools");
-  if (old) old.remove();
-  const tools = document.createElement("div");
-  tools.className = "msg-tools";
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "msg-copy";
-  btn.textContent = "Copy";
-  btn.setAttribute("aria-label", "Copy reply");
-  btn.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(rawText);
-      btn.textContent = "Copied";
-      toast("Copied to clipboard");
-      setTimeout(() => { btn.textContent = "Copy"; }, 1400);
-    } catch { toast("Couldn't copy"); }
-  };
-  tools.appendChild(btn);
-  bubble.appendChild(tools);
-}
-function paintNet() {
-  const el = $("netState"); if (!el) return;
-  const q = (store.get("doseQueue", []) || []).length;
-  el.innerHTML = navigator.onLine
-    ? (q ? '<span class="offline">' + q + " dose(s) queued — syncing…</span> · " : "")
-    : '<span class="offline">📴 Offline — showing cached chats/stash/journal; doses will queue</span> · ';
-}
-addEventListener("offline", paintNet);
-addEventListener("online", () => { paintNet(); toast("Back online 🌿"); if (typeof syncDoseQueue === "function") syncDoseQueue(); });
-
-/* ---------- chat rendering ---------- */
-const chatEl = $("chat"), orb = $("orb"), statusEl = $("status");
-let chatAbort = null;
-function scrollChat() { chatEl.scrollTop = chatEl.scrollHeight; }
-function syncQuickPrompts() {
-  const qp = $("quickPrompts");
-  if (!qp) return;
-  qp.hidden = chatEl.querySelectorAll(".msg.me").length > 0;
-}
-function addMsg(text, who, meta) {
-  const d = document.createElement("div");
-  d.className = "msg " + who;
-  d.innerHTML = mdLite(text) + (meta ? '<span class="meta">' + esc(meta) + "</span>" : "");
-  if (who === "bot" && text) attachCopyBtn(d, text);
-  chatEl.appendChild(d); scrollChat();
-  if (text) cacheChat();
-  syncQuickPrompts();
-  return d;
-}
-function setStatus(s) { statusEl.textContent = s; }
-
-async function ensureConversation() {
-  if (conversationId) return conversationId;
-  const data = await api("/v1/conversations", { body: {} });
-  conversationId = data.conversation.id;
-  store.set("conversationId", conversationId);
-  return conversationId;
-}
-
-async function sendChat(text) {
-  text = (text || "").trim();
-  if (!text || sending) return;
-  if (!token) { showAuth(); return; }
-  sending = true;
-  chatAbort = new AbortController();
-  $("go").disabled = false; $("go").textContent = "Stop";
-  addMsg(text, "me");
-  $("in").value = ""; autoGrow();
-  orb.classList.add("think"); setStatus("thinking…");
-  const bubble = addMsg("", "bot");
-  bubble.innerHTML = '<div class="typing" aria-label="SeshBud is typing"><i></i><i></i><i></i></div>';
-  let answer = "", learned = [], actions = [], aborted = false;
-  try {
-    await ensureConversation();
-    const payload = { messages: [{ role: "user", content: text }], persona: vibe().persona, conversationId };
-    try {
-      const res = await fetch(API + "/v1/chat/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-        body: JSON.stringify(payload),
-        signal: chatAbort.signal
-      });
-      if (res.status === 401) { signOut(true); throw new Error("Session expired. Sign in again."); }
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Stream failed");
-      }
-      const reader = res.body.getReader(), decoder = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split("\n"); buf = lines.pop() || "";
-        for (const line of lines) {
-          const t = line.trim();
-          if (!t.startsWith("data:")) continue;
-          try {
-            const evt = JSON.parse(t.slice(5).trim());
-            if (evt.delta) { answer += evt.delta; bubble.innerHTML = mdLite(answer); scrollChat(); }
-            if (Array.isArray(evt.actions)) actions = evt.actions;
-            if (evt.done) { learned = evt.learned || []; if (Array.isArray(evt.actions)) actions = evt.actions; }
-          } catch {}
-        }
-      }
-      if (!answer) throw new Error("Empty stream");
-    } catch (streamErr) {
-      if (streamErr && streamErr.name === "AbortError") {
-        aborted = true;
-      } else if (answer) {
-        throw streamErr;
-      } else {
-        const data = await api("/v1/chat", { body: payload });
-        answer = data.reply || ""; learned = data.learned || []; actions = Array.isArray(data.actions) ? data.actions : [];
-      }
-    }
-    const finalText = answer || (aborted ? "Stopped." : "…");
-    bubble.innerHTML = mdLite(finalText);
-    if (aborted) {
-      const note = document.createElement("span");
-      note.className = "meta"; note.textContent = "⏹ Stopped";
-      bubble.appendChild(note);
-    } else if (learned.length) {
-      const note = document.createElement("span");
-      note.className = "meta"; note.textContent = "🧠 Remembered: " + learned.join(" · ");
-      bubble.appendChild(note);
-    }
-    if (answer) attachCopyBtn(bubble, answer);
-    cacheChat();
-    if (!aborted && actions.length) renderActionChips(bubble, actions);
-    if (!aborted) speak(answer);
-  } catch (err) {
-    bubble.innerHTML = mdLite("Hit a snag: " + err.message + " Try again in a sec. 🌿");
-  } finally {
-    chatAbort = null;
-    sending = false; $("go").disabled = false; $("go").textContent = "Send";
-    orb.classList.remove("think"); setStatus(vibe().n.toLowerCase() + " vibes");
-    scrollChat();
-  }
-}
-
-
-/* ---------- 2.0: inline action confirmation chips ---------- */
-function renderActionChips(bubble, actions) {
-  const bar = document.createElement("div");
-  bar.className = "actionbar";
-  bar.setAttribute("aria-label", "Suggested actions — confirm to run");
-  actions.slice(0, 4).forEach(a => {
-    if (!a || typeof a !== "object") return;
-    const chip = document.createElement("span");
-    chip.className = "actionchip";
-    const label = document.createElement("span");
-    label.textContent = a.label || a.type || "Action";
-    const warn = /edible/i.test(JSON.stringify(a.payload || {})) && recentEdibleWait();
-    if (warn) label.textContent += " ⚠️ edible wait still running";
-    const ok = document.createElement("button");
-    ok.textContent = "Confirm";
-    ok.setAttribute("aria-label", "Confirm: " + label.textContent);
-    const no = document.createElement("button");
-    no.className = "dismiss"; no.textContent = "Dismiss";
-    no.onclick = () => chip.remove();
-    ok.onclick = async () => {
-      ok.disabled = true; no.disabled = true; ok.textContent = "…";
-      try {
-        // Confirm is the ONLY path that executes an action.
-        const data = await api("/v1/actions/execute", { body: {
-          actionId: a.id, id: a.id, type: a.type, payload: a.payload || {},
-          requiresConfirmation: a.requiresConfirmation !== false
-        }});
-        chip.classList.add("done");
-        label.textContent = "✓ " + (data?.message || data?.result?.message || (a.label || a.type) + " done");
-        ok.remove(); no.remove();
-        if (typeof refreshSession === "function") refreshSession();
-        if (typeof refreshStash === "function") refreshStash();
-        if (typeof refreshJournal === "function") refreshJournal();
-        if (/edible/i.test(JSON.stringify(a.payload || {}))) offerEdibleTimer();
-      } catch (err) {
-        ok.disabled = false; no.disabled = false; ok.textContent = "Retry";
-        toast(err.message);
-      }
-    };
-    chip.append(label, ok, no);
-    bar.appendChild(chip);
-  });
-  if (bar.children.length) { bubble.appendChild(bar); scrollChat(); }
-}
-function recentEdibleWait() {
-  const waitMin = Number(settings.edibleTimerMinutes) || 120;
-  const pool = [...(seshData?.dosesToday || []), ...doses30];
-  const last = pool.filter(d => d.method === "edible")
-    .map(d => new Date(d.logged_at).getTime()).filter(isFinite).sort((x, y) => y - x)[0];
-  if (!last) return null;
-  const leftMin = Math.ceil((last + waitMin * 60000 - Date.now()) / 60000);
-  return leftMin > 0 ? leftMin : null;
-}
-function offerEdibleTimer() {
-  const waitMin = Number(settings.edibleTimerMinutes) || 120;
-  const bubble = addMsg("🍬 Edible logged. They can take 1–2 hours to peak — start low, go slow, and don't re-dose early. Want the wait timer?", "bot");
-  const bar = document.createElement("div"); bar.className = "actionbar";
-  const chip = document.createElement("span"); chip.className = "actionchip";
-  const lab = document.createElement("span"); lab.textContent = "⏱️ " + waitMin + "-min edible wait";
-  const ok = document.createElement("button"); ok.textContent = "Start timer";
-  ok.onclick = () => { startEdibleTimer(waitMin); chip.classList.add("done"); lab.textContent = "✓ Timer running"; ok.remove(); no.remove(); };
-  const no = document.createElement("button"); no.className = "dismiss"; no.textContent = "No thanks";
-  no.onclick = () => chip.remove();
-  chip.append(lab, ok, no); bar.appendChild(chip); bubble.appendChild(bar); scrollChat();
-}
-
-/* ---------- voice orb ---------- */
-let ttsOn = store.get("tts", false);
-function paintTts() { $("ttsBtn").setAttribute("aria-pressed", String(ttsOn)); }
-function speak(text) {
-  if (!ttsOn || !text || !("speechSynthesis" in window)) return;
-  try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text.replace(/[*#•]/g, "").slice(0, 600));
-    u.rate = 1.02;
-    u.onend = () => {
-      if (voicePrefs().autoListen && ttsOn && !sending) setTimeout(() => { if (!sending) orbTap(); }, 450);
-    };
-    speechSynthesis.speak(u);
-  } catch {}
-}
-$("ttsBtn").onclick = () => {
-  if (!("speechSynthesis" in window)) { toast("Spoken replies aren't supported in this browser."); return; }
-  ttsOn = !ttsOn; store.set("tts", ttsOn); paintTts();
-  if (!ttsOn) speechSynthesis.cancel();
-  toast(ttsOn ? "🔊 Spoken replies on" : "🔇 Spoken replies off");
-};
-function orbTap() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { toast("Voice input isn't supported here — try Chrome on Android/desktop. 🎙️"); return; }
-  if (!token) { showAuth(); return; }
-  const rec = new SR();
-  const vp = voicePrefs();
-  rec.lang = "en-US"; rec.interimResults = true; rec.continuous = true;
-  let heard = "", silenceTimer = null, finished = false;
-  const finish = () => {
-    if (finished) return; finished = true;
-    clearTimeout(silenceTimer);
-    try { rec.stop(); } catch {}
-    const said = heard.trim();
-    if (!said) return;
-    if (vp.autoSend) sendChat(said);
-    else { $("in").value = said; autoGrow(); $("in").focus(); }
-  };
-  orb.classList.add("listening");
-  setStatus(vp.autoSend ? "listening… pauses send it" : "listening… tap orb to finish");
-  orb.onclick = finish;
-  rec.onresult = e => {
-    heard = [...e.results].map(r => r[0]?.transcript || "").join(" ").trim();
-    if (heard) { $("in").value = heard; autoGrow(); }
-    clearTimeout(silenceTimer);
-    if (heard) silenceTimer = setTimeout(finish, Math.max(1, Number(vp.silenceSec) || 2) * 1000);
-  };
-  rec.onerror = e => { if (e.error !== "aborted") toast("Mic hiccup: " + e.error); };
-  rec.onend = () => {
-    clearTimeout(silenceTimer);
-    orb.classList.remove("listening"); setStatus(vibe().n.toLowerCase() + " vibes");
-    orb.onclick = orbTap;
-    if (!finished && heard.trim()) finish();
-  };
-  try { rec.start(); } catch { orb.classList.remove("listening"); orb.onclick = orbTap; }
-}
-orb.onclick = orbTap;
-
-
-/* ---------- orb face (detailed, per-vibe) + interior smoke ---------- */
-const FACES = [
-  // Chill, Creative, Munchies, Sleepy, Social
-  { mouth: "M37 72 Q50 80 63 72", browL: "M22 31 Q33 26 44 30", browR: "M56 30 Q67 26 78 31", lid: 3.6, px: 0, py: 1.2, cheek: .25 },
-  { mouth: "M35 71 Q50 84 65 70", browL: "M22 27 Q33 20 44 26", browR: "M56 26 Q67 20 78 27", lid: -1.2, px: -2.2, py: -1.8, cheek: .4 },
-  { mouth: "M34 70 Q50 88 66 70", browL: "M22 28 Q33 21 44 27", browR: "M56 27 Q67 21 78 28", lid: 1.2, px: 0, py: .6, cheek: .85 },
-  { mouth: "M42 74 Q50 78 58 74", browL: "M22 33 Q33 29 44 32", browR: "M56 32 Q67 29 78 33", lid: 6.8, px: 0, py: 2.2, cheek: .15 },
-  { mouth: "M33 70 Q50 87 67 70", browL: "M22 27 Q33 20 44 26", browR: "M56 26 Q67 20 78 27", lid: .4, px: 1.6, py: -.6, cheek: .9 }
-];
-function paintFace() {
-  const f = FACES[vibeIdx] || FACES[0];
-  const face = $("orbFace"); if (!face) return;
-  $("mouth").setAttribute("d", f.mouth);
-  $("browL").setAttribute("d", f.browL);
-  $("browR").setAttribute("d", f.browR);
-  face.querySelectorAll(".lid").forEach(l => l.setAttribute("transform", "translate(0 " + f.lid + ")"));
-  face.querySelectorAll(".iris,.pupil").forEach(c => c.setAttribute("transform", "translate(" + f.px + " " + f.py + ")"));
-  $("cheekL").setAttribute("fill", "rgba(245,197,66," + f.cheek * .45 + ")");
-  $("cheekR").setAttribute("fill", "rgba(245,197,66," + f.cheek * .45 + ")");
-}
-(function blink() {
-  setTimeout(() => {
-    const face = $("orbFace");
-    if (face && !document.hidden) {
-      face.classList.add("blink");
-      setTimeout(() => face.classList.remove("blink"), 150);
-    }
-    blink();
-  }, 2600 + Math.random() * 2800);
-})();
-/* Wispy trails inside the glass: thin curls born at the bottom of the orb,
-   swaying wider as they rise, growing and dissipating — joint smoke in a
-   snow globe, not fog. */
-(function orbSmoke() {
-  const cv = $("orbSmoke"); if (!cv) return;
-  const cx = cv.getContext("2d");
-  const W = cv.width, H = cv.height;
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let parts = [], last = 0, acc = 0;
-  function spawn() {
-    return {
-      x: W / 2 + (Math.random() - .5) * W * .34, y: H * .96,
-      age: 0, life: 2.6 + Math.random() * 2.2,
-      sway: 6 + Math.random() * 16, freq: 1.4 + Math.random() * 1.6,
-      phase: Math.random() * 6.28, r: 5 + Math.random() * 8,
-      amber: Math.random() < .32
-    };
-  }
-  function frame(now) {
-    if (!reduced) requestAnimationFrame(frame);
-    if (document.hidden || now - last < 33) return;
-    const dt = Math.min(.05, (now - last) / 1000 || .033); last = now;
-    const mode = window.__smokeModeValue ? window.__smokeModeValue() : "full";
-    cx.clearRect(0, 0, W, H);
-    if (mode === "off") { parts = []; return; }
-    const boost = orb.classList.contains("think") || orb.classList.contains("listening") ? 1.9 : 1;
-    acc += dt * (mode === "subtle" ? 7 : 16) * boost;
-    while (acc >= 1) { acc -= 1; if (parts.length < 90) parts.push(spawn()); }
-    const hue = parseFloat(root.style.getPropertyValue("--h")) || 140;
-    const alphaMul = mode === "subtle" ? .45 : 1;
-    parts = parts.filter(pt => (pt.age += dt * boost) < pt.life);
-    for (const pt of parts) {
-      const k = pt.age / pt.life;
-      pt.y -= dt * H * .30 * boost * (1 - k * .35);
-      const x = pt.x + Math.sin(pt.age * pt.freq + pt.phase) * pt.sway * (0.25 + k);
-      const r = pt.r * (1 + k * 3.4);
-      const a = Math.sin(Math.min(1, k) * Math.PI) * .30 * alphaMul;
-      const g = cx.createRadialGradient(x, pt.y, 0, x, pt.y, r);
-      const col = pt.amber ? "hsla(38,90%,72%," : "hsla(" + hue + ",70%,86%,";
-      g.addColorStop(0, col + a + ")");
-      g.addColorStop(.55, col + a * .45 + ")");
-      g.addColorStop(1, col + "0)");
-      cx.fillStyle = g;
-      cx.beginPath(); cx.ellipse(x, pt.y, r * .62, r, Math.sin(pt.age + pt.phase) * .5, 0, 6.28); cx.fill();
-    }
-  }
-  if (reduced) {
-    // One still frame of wisps, no motion.
-    for (let i = 0; i < 26; i++) { const pt = spawn(); pt.age = Math.random() * pt.life; pt.y = H * (1 - pt.age / pt.life * .85); parts.push(pt); }
-    last = performance.now() - 50; frame(performance.now());
-  } else requestAnimationFrame(frame);
-})();
-
-/* ---------- vibes ---------- */
-function setVibe(i, quiet) {
-  vibeIdx = i; store.set("vibe", i);
-  root.style.setProperty("--h", VIBES[i].h);
-  document.querySelectorAll(".vibe").forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
-  setStatus(VIBES[i].n.toLowerCase() + " vibes");
-  paintFace();
-  paintPlaylists();
-  if (token && !quiet) {
-    api("/v1/me", { method: "PATCH", body: { preferredPersona: VIBES[i].persona } }).catch(() => {});
-    addMsg(VIBES[i].g, "bot");
-  }
-}
-VIBES.forEach((v, i) => {
-  const b = document.createElement("button");
-  b.className = "vibe"; b.textContent = v.e + " " + v.n;
-  b.setAttribute("aria-label", v.n + " vibe");
-  b.onclick = () => setVibe(i);
-  $("vibes").appendChild(b);
-});
-["Pick me a strain vibe", "Snack ideas 🍿", "Explain terpenes", "Plan a chill night", "What should I sesh from my stash?"].forEach(c => {
-  const b = document.createElement("button");
-  b.className = "chip"; b.textContent = c;
-  b.onclick = () => sendChat(c);
-  $("chips").appendChild(b);
-});
-
-/* ---------- composer ---------- */
-function autoGrow() { const el = $("in"); el.style.height = "auto"; el.style.height = Math.min(120, el.scrollHeight) + "px"; }
-$("in").addEventListener("input", () => {
-  autoGrow();
-  orb.style.filter = "drop-shadow(0 0 52px var(--a)) brightness(1.3)";
-  clearTimeout(window._pulse);
-  window._pulse = setTimeout(() => orb.style.filter = "", 300);
-});
-$("in").addEventListener("keydown", e => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat($("in").value); }
-});
-$("go").onclick = () => {
-  if (sending && chatAbort) { chatAbort.abort(); return; }
-  sendChat($("in").value);
-};
-$("newChat").onclick = () => {
-  conversationId = null; store.del("conversationId");
-  chatEl.innerHTML = "";
-  addMsg("Fresh sesh, fresh chat. " + vibe().g, "bot");
-};
-
-/* ---------- theme ---------- */
-function paintTheme() {
-  const t = store.get("theme", null);
-  const resolved = t === "system"
-    ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")
-    : t;
-  if (resolved && resolved !== "dark") root.setAttribute("data-theme", resolved);
-  else root.removeAttribute("data-theme");
-}
-$("themeBtn").onclick = () => {
-  const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
-  store.set("theme", next); paintTheme();
-  settings.colorMode = next; store.set("settingsCache", settings);
-  if (token) api("/v1/me", { method: "PATCH", body: { settings: { colorMode: next } } }).catch(() => {});
-  const sel = $("setColor"); if (sel) sel.value = next;
-};
-
-/* ---------- background smoke: real wispy trails ----------
-   WebGL1 fragment shader: domain-warped fbm, vertically stretched so the
-   noise forms thin rising curls, masked into separated plumes that are
-   born at the bottom of the screen and dissipate as they climb — like
-   joint smoke in a dark room. Soft translucent white-green/amber.
-   Rendered at half resolution, capped at 30fps, paused when hidden.
-   Falls back to 2D canvas wisps when WebGL is unavailable.
-   smokeMode: full | subtle | off (settings; cached for first paint). */
-(function smoke() {
-  const cv = $("smoke");
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let mode = (settings && settings.smokeMode) || "full";
-  if (!["full", "subtle", "off"].includes(mode)) mode = "full";
-  window.__smokeModeValue = () => mode;
-  const hueNow = () => parseFloat(root.style.getPropertyValue("--h")) || 140;
-  const isLight = () => root.getAttribute("data-theme") === "light";
-
-  const FRAG = [
-    "precision highp float;",
-    "uniform float u_time; uniform vec2 u_res;",
-    "uniform float u_hue; uniform float u_alpha; uniform float u_light;",
-    "float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }",
-    "float noise(vec2 p){ vec2 i = floor(p), f = fract(p);",
-    "  vec2 u = f*f*(3.0-2.0*f);",
-    "  return mix(mix(hash(i), hash(i+vec2(1,0)), u.x),",
-    "             mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), u.x), u.y); }",
-    "float fbm(vec2 p){ float v = 0.0, a = 0.5;",
-    "  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);",
-    "  for(int i = 0; i < 6; i++){ v += a * noise(p); p = rot * p * 2.03 + vec2(11.3, 7.9); a *= 0.52; }",
-    "  return v; }",
-    "vec3 hsl2rgb(vec3 c){ vec3 rgb = clamp(abs(mod(c.x*6.0 + vec3(0.0,4.0,2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);",
-    "  return c.z + c.y * (rgb - 0.5) * (1.0 - abs(2.0*c.z - 1.0)); }",
-    "void main(){",
-    "  vec2 uv = gl_FragCoord.xy / u_res;",
-    "  float aspect = u_res.x / u_res.y;",
-    "  vec2 p = vec2(uv.x * aspect, uv.y);",
-    "  float t = u_time;",
-    // Vertically stretched sampling: high x frequency, low y frequency,
-    // scrolling so the pattern rises. This is what makes trails, not fog.
-    "  vec2 sp = vec2(p.x * 3.6, p.y * 1.12 - t * 0.055);",
-    // Domain warp: curls the trails sideways, more as they climb.
-    "  vec2 q = vec2(fbm(sp + vec2(0.0, -t * 0.020)),",
-    "                fbm(sp + vec2(5.2, 1.3) - vec2(0.0, t * 0.016)));",
-    "  float turb = 0.35 + 1.9 * uv.y * uv.y;", // laminar low, turbulent high
-    "  vec2 sp2 = sp + turb * (q - 0.5);",
-    "  sp2.x += sin(uv.y * 4.2 - t * 0.38 + q.x * 6.2831) * 0.085 * (0.25 + uv.y);",
-    "  float d  = fbm(sp2 + vec2(1.7, 9.2));",
-    "  float d2 = fbm(sp2 * 2.35 + vec2(-3.1, 2.8) - vec2(0.0, t * 0.030));",
-    "  float density = d * 0.80 + d2 * 0.45;",
-    // Plume mask: separated columns with clear gaps between trails.
-    "  float col = fbm(vec2(p.x * 3.1 + (q.y - 0.5) * 1.5, -t * 0.018));",
-    "  float plume = smoothstep(0.30, 0.68, col);",
-    // Thin wisps: hard threshold + power so only the curls survive.
-    "  float wisp = pow(smoothstep(0.44, 0.88, density), 1.35);",
-    "  float wisp2 = pow(smoothstep(0.55, 0.95, d2), 1.8) * 0.7;",
-    // Born at the bottom, dissipating with height; soft side falloff.
-    "  float env = pow(max(0.0, 1.0 - uv.y * 0.72), 1.25);",
-    "  float side = smoothstep(0.0, 0.10, uv.x) * smoothstep(1.0, 0.90, uv.x);",
-    "  float puffCycle = fract(t * 0.055);",
-    "  vec2 puffC = vec2(0.60 + puffCycle * 0.22, 0.72 + puffCycle * 0.20);",
-    "  vec2 pd = (uv - puffC) * vec2(aspect, 1.35);",
-    "  float puffN = fbm(p * 5.0 + vec2(-t * 0.05, -t * 0.08));",
-    "  float puff = exp(-dot(pd, pd) * (14.0 - puffCycle * 8.0)) * smoothstep(0.35, 0.85, puffN) * sin(puffCycle * 3.14159);",
-    "  float ringCycle = fract(t * 0.028 + 0.4);",
-    "  float ringR = 0.035 + ringCycle * 0.16;",
-    "  float ringD = abs(length((uv - vec2(0.62, 0.74)) * vec2(aspect, 1.25)) - ringR);",
-    "  float ring = exp(-ringD * ringD * 2600.0) * (1.0 - ringCycle) * smoothstep(0.4, 0.9, puffN);",
-    "  float alpha = ((wisp + wisp2) * plume * env + puff * 0.55 + ring * 0.35) * side * u_alpha;",
-    "  vec3 green = hsl2rgb(vec3(u_hue / 360.0, 0.62, 0.74));",
-    "  vec3 amber = hsl2rgb(vec3(0.115, 0.85, 0.66));",
-    "  vec3 colr = mix(green, amber, smoothstep(0.52, 0.88, q.x));",
-    "  float core = smoothstep(0.35, 0.95, wisp + puff);",
-    "  colr = mix(colr, vec3(0.97, 0.99, 0.97), core * (1.0 - u_light * 0.75) * 0.82);", // white lit core, tint at edges
-    "  colr += mix(green, amber, q.x) * pow(clamp(wisp + puff, 0.0, 1.0), 3.0) * 0.35;", // scattering glow
-    "  vec3 darkSmoke = hsl2rgb(vec3(u_hue / 360.0, 0.45, 0.34));",
-    "  colr = mix(colr, darkSmoke, u_light);",
-    "  gl_FragColor = vec4(colr, alpha);",
-    "}"
-  ].join("\n");
-  const VERT = "attribute vec2 a_pos; void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); }";
-
-  let gl = null, prog = null, uni = {}, raf = 0, last = 0, simT = Math.random() * 60;
-  function initGL() {
-    try {
-      gl = cv.getContext("webgl", { alpha: true, antialias: false, depth: false, stencil: false })
-        || cv.getContext("experimental-webgl", { alpha: true, antialias: false, depth: false });
-    } catch { gl = null; }
-    if (!gl) return false;
-    const compile = (type, src) => {
-      const sh = gl.createShader(type);
-      gl.shaderSource(sh, src); gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { gl.deleteShader(sh); return null; }
-      return sh;
-    };
-    const vs = compile(gl.VERTEX_SHADER, VERT);
-    const fs = compile(gl.FRAGMENT_SHADER, FRAG);
-    if (!vs || !fs) return false;
-    prog = gl.createProgram();
-    gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
-    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
-    gl.useProgram(prog);
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, "a_pos");
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    ["u_time", "u_res", "u_hue", "u_alpha", "u_light"].forEach(n => uni[n] = gl.getUniformLocation(prog, n));
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.clearColor(0, 0, 0, 0);
-    return true;
-  }
-  function resizeGL() {
-    // Half resolution: smoke is soft, pixels are wasted here.
-    const scale = Math.min(0.55, 1150 / Math.max(1, innerWidth));
-    cv.width = Math.max(2, Math.round(innerWidth * scale));
-    cv.height = Math.max(2, Math.round(innerHeight * scale));
-    if (gl) gl.viewport(0, 0, cv.width, cv.height);
-  }
-  function drawGL() {
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    if (mode === "off") return;
-    gl.uniform1f(uni.u_time, simT);
-    gl.uniform2f(uni.u_res, cv.width, cv.height);
-    gl.uniform1f(uni.u_hue, hueNow());
-    gl.uniform1f(uni.u_alpha, (mode === "subtle" ? 0.38 : 1.05) * (isLight() ? 0.55 : 1));
-    gl.uniform1f(uni.u_light, isLight() ? 1 : 0);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-
-  /* 2D fallback: same idea with particles — thin trails spawned along the
-     bottom, curling wider as they rise, growing and breaking apart. */
-  let cx2 = null, parts = [], acc = 0;
-  function init2D() {
-    cx2 = cv.getContext("2d");
-    if (!cx2) return false;
-    cv.width = innerWidth; cv.height = innerHeight;
-    return true;
-  }
-  function draw2D(dt) {
-    const W = cv.width, H = cv.height;
-    cx2.clearRect(0, 0, W, H);
-    if (mode === "off") { parts = []; return; }
-    acc += dt * (mode === "subtle" ? 14 : 30);
-    while (acc >= 1) {
-      acc -= 1;
-      if (parts.length < 260) parts.push({
-        x: Math.random() * W, y: H + 10, age: 0,
-        life: 7 + Math.random() * 7, sway: 18 + Math.random() * 46,
-        freq: .5 + Math.random() * .8, phase: Math.random() * 6.28,
-        r: 7 + Math.random() * 13, amber: Math.random() < .3
-      });
-    }
-    const hue = hueNow(), mul = (mode === "subtle" ? .4 : 1) * (isLight() ? .5 : 1);
-    parts = parts.filter(pt => (pt.age += dt) < pt.life);
-    for (const pt of parts) {
-      const k = pt.age / pt.life;
-      pt.y -= dt * H * .085 * (1 - k * .3);
-      const x = pt.x + Math.sin(pt.age * pt.freq + pt.phase) * pt.sway * (0.2 + k);
-      const r = pt.r * (1 + k * 3.2);
-      const a = Math.sin(Math.min(1, k) * Math.PI) * .085 * mul;
-      const g = cx2.createRadialGradient(x, pt.y, 0, x, pt.y, r);
-      const col = pt.amber ? "hsla(38,85%,70%," : "hsla(" + hue + ",65%,84%,";
-      g.addColorStop(0, col + a + ")"); g.addColorStop(.55, col + a * .4 + ")"); g.addColorStop(1, col + "0)");
-      cx2.fillStyle = g;
-      cx2.beginPath(); cx2.ellipse(x, pt.y, r * .55, r, Math.sin(pt.age * .7 + pt.phase) * .45, 0, 6.28); cx2.fill();
-    }
-  }
-
-  const useGL = initGL();
-  if (useGL) { resizeGL(); addEventListener("resize", () => { resizeGL(); if (reduced) drawGL(); }); }
-  else if (!init2D()) return;
-  else addEventListener("resize", () => { cv.width = innerWidth; cv.height = innerHeight; });
-
-  function frame(now) {
-    raf = requestAnimationFrame(frame);
-    if (document.hidden || now - last < 33) return; // 30fps is plenty for smoke
-    const dt = Math.min(.06, (now - last) / 1000 || .033); last = now;
-    simT += dt * (mode === "subtle" ? .55 : 1);
-    if (useGL) drawGL(); else draw2D(dt);
-  }
-  window.__setSmokeMode = m => {
-    if (!["full", "subtle", "off"].includes(m)) return;
-    mode = m;
-    if (reduced) { if (useGL) drawGL(); else draw2D(.033); }
-  };
-  if (reduced) { if (useGL) drawGL(); else { for (let i = 0; i < 40; i++) draw2D(.25); } }
-  else raf = requestAnimationFrame(frame);
-})();
-</script>
-<script>
-"use strict";
-/* ---------- auth + boot ---------- */
-let authMode = "login";
-function showAuth() { $("authGate").hidden = false; $("authEmail").focus(); }
-function hideAuth() { $("authGate").hidden = true; }
-$("authToggle").onclick = () => {
-  authMode = authMode === "login" ? "register" : "login";
-  $("authTitle").textContent = authMode === "login" ? "Welcome back 🌿" : "Join the sesh 🌿";
-  $("authSub").textContent = authMode === "login"
-    ? "Sign in with your SeshBudAI app account — same memories, journal, stash and vault."
-    : "Create your account (password 10+ characters). Works in the Android app too.";
-  $("authGo").textContent = authMode === "login" ? "Sign in" : "Create account";
-  $("authToggle").textContent = authMode === "login" ? "New here? Create an account" : "Already have an account? Sign in";
-  $("authPass").autocomplete = authMode === "login" ? "current-password" : "new-password";
-  $("authErr").textContent = "";
-};
-$("authForm").onsubmit = async e => {
-  e.preventDefault();
-  const email = $("authEmail").value.trim(), password = $("authPass").value;
-  if (authMode === "register" && password.length < 10) { $("authErr").textContent = "Password needs at least 10 characters."; return; }
-  $("authGo").disabled = true; $("authErr").textContent = "";
-  try {
-    const data = await api("/v1/auth/" + authMode, { body: { email, password }, noAuth: true });
-    token = data.token; store.set("token", token);
-    hideAuth();
-    await boot(true);
-  } catch (err) {
-    $("authErr").textContent = err.message;
-  } finally { $("authGo").disabled = false; }
-};
-function signOut(expired) {
-  token = null; me = null; activeSesh = null;
-  conversationId = null; settings = {};
-  if (typeof stashItems !== "undefined") stashItems = [];
-  if (typeof journal !== "undefined") journal = [];
-  if (typeof galleryItems !== "undefined") galleryItems = [];
-  if (typeof seshData !== "undefined") seshData = null;
-  if (typeof doses30 !== "undefined") doses30 = [];
-  if (typeof editImage !== "undefined") editImage = null;
-  if (typeof scanImage !== "undefined") scanImage = null;
-  try {
-    if (typeof clockTimer !== "undefined" && clockTimer) { clearInterval(clockTimer); clockTimer = null; }
-    if (typeof edibleTimer !== "undefined" && edibleTimer) { clearInterval(edibleTimer); edibleTimer = null; }
-    if (typeof wdTimer !== "undefined" && wdTimer) { clearInterval(wdTimer); wdTimer = null; }
-    if (typeof breathTimer !== "undefined" && breathTimer) { clearInterval(breathTimer); breathTimer = null; }
-  } catch {}
-  try {
-    Object.keys(localStorage).forEach(k => {
-      if (k.startsWith("sbw_") && k !== "sbw_theme" && k !== "sbw_age21") localStorage.removeItem(k);
-    });
-  } catch {}
-  if (chatEl) { chatEl.innerHTML = ""; syncQuickPrompts(); }
-  if (expired) toast("Session expired — sign in again. 🌿");
-  showAuth();
-}
-$("logoutBtn").onclick = () => { signOut(false); toast("Signed out. See you next sesh. 🌿"); };
-
-async function loadHistory() {
-  try {
-    if (!conversationId) {
-      const data = await api("/v1/conversations");
-      if (data.conversations?.length) {
-        conversationId = data.conversations[0].id;
-        store.set("conversationId", conversationId);
-      }
-    }
-    if (conversationId) {
-      const data = await api("/v1/conversations/" + conversationId + "/messages");
-      const msgs = (data.messages || []).slice(-30);
-      if (msgs.length) {
-        store.set("cacheChat_" + conversationId, msgs.map(m => ({ role: m.role, content: m.content })));
-        chatEl.innerHTML = "";
-        msgs.forEach(m => addMsg(m.content, m.role === "user" ? "me" : "bot"));
-        return true;
-      }
-    }
-  } catch {
-    const cached = store.get("cacheChat_" + (conversationId || "local"), null) || store.get("cacheLastChat", []);
-    if (cached && cached.length) {
-      chatEl.innerHTML = "";
-      cached.forEach(m => addMsg(m.content, m.role === "user" ? "me" : "bot"));
-      addMsg("📴 Offline — this is your cached chat. New doses will queue and sync when you're back.", "bot");
-      return true;
-    }
-    conversationId = null; store.del("conversationId");
-  }
-  return false;
-}
-
-async function boot(fresh) {
-  paintTheme(); paintTts(); setVibe(vibeIdx, true);
-  if (!store.get("age21", false)) { $("ageGate").hidden = false; return; }
-  if (!token) { showAuth(); return; }
-  hideAuth();
-  let offlineBoot = false;
-  try {
-    const data = await api("/v1/me");
-    me = data.user;
-    settings = (me && me.settings && typeof me.settings === "object") ? me.settings : {};
-    store.set("settingsCache", settings);
-    applySettings();
-    paintSettingsForm();
-  } catch (err) {
-    if (!token) return; // 401 triggered signOut
-    offlineBoot = true;
-    settings = store.get("settingsCache", {}) || {};
-    applySettings();
-    paintSettingsForm();
-    toast("📴 Offline mode — showing cached data.");
-  }
-  const hadHistory = await loadHistory();
-  if (!hadHistory) {
-    chatEl.innerHTML = "";
-    addMsg("Yo" + (me?.display_name ? " " + me.display_name : "") + ", I'm SeshBud — now on the web, synced with your app. Pick a vibe above, tap the orb to talk, or open 🧰 for your sesh tools. 🌿", "bot");
-  } else if (fresh) {
-    toast("Signed in — welcome back 🌿");
-  }
-  paintNet();
-  if (!offlineBoot) {
-    syncDoseQueue(); refreshSession(); refreshStash(); refreshJournal(); paintTbreak(); refreshSweetSpot();
-  } else {
-    refreshStash(); refreshJournal(); paintTbreak();
-  }
-}
-$("ageYes").onclick = () => { store.set("age21", true); $("ageGate").hidden = true; boot(false); };
-
-/* ---------- drawer ---------- */
-function openDrawer(tab) {
-  $("drawer").classList.add("open");
-  if (tab) switchTab(tab);
-}
-function switchTab(name) {
-  document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.tab === name)));
-  ["session", "toolkit", "create", "social", "history", "memory", "journal", "settings"].forEach(n => $("pane-" + n).hidden = n !== name);
-  if (name === "create") refreshGallery();
-  if (name === "session") { refreshSession(); refreshStash(); refreshSweetSpot(); }
-  if (name === "history") refreshHistory();
-  if (name === "memory") refreshMemories();
-  if (name === "journal") refreshJournal();
-  if (name === "settings") paintSettingsForm();
-}
-document.querySelectorAll(".tab").forEach(t => t.onclick = () => switchTab(t.dataset.tab));
-$("panelBtn").onclick = () => $("drawer").classList.toggle("open");
-$("drawerClose").onclick = () => $("drawer").classList.remove("open");
-$("clockBtn").onclick = () => { if (!token) { showAuth(); return; } openDrawer("session"); };
-
-/* ---------- sesh / doses / check-in ---------- */
-let clockTimer = null, hydrationAt = 0;
-function fmtDur(ms) {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
-  return (h ? h + ":" : "") + m + ":" + String(sec).padStart(2, "0");
-}
-function paintClock() {
-  const btn = $("clockBtn");
-  if (activeSesh) {
-    const elapsed = Date.now() - new Date(activeSesh.started_at).getTime();
-    $("clockTxt").textContent = fmtDur(elapsed);
-    $("arc").style.strokeDashoffset = 94.2 * (1 - (elapsed / 1000 % 1200) / 1200);
-    btn.classList.add("live");
-    $("seshState").textContent = "🌿 " + (activeSesh.strain_name || activeSesh.method) + " · " + fmtDur(elapsed);
-    $("seshToggle").textContent = "End sesh";
-    if (elapsed > hydrationAt) {
-      hydrationAt = elapsed + 20 * 60 * 1000;
-      if (elapsed > 60 * 1000) addMsg("Hydration check! Water time. 💧", "bot");
-    }
-  } else {
-    $("clockTxt").textContent = "Start sesh";
-    $("arc").style.strokeDashoffset = 94.2;
-    btn.classList.remove("live");
-    $("seshState").textContent = "No active sesh";
-    $("seshToggle").textContent = "Start sesh";
-    hydrationAt = 0;
-  }
-}
-async function refreshSession() {
-  if (!token) return;
-  try {
-    seshData = await api("/v1/sesh");
-    activeSesh = seshData.active;
-    const st = seshData.stats || {};
-    $("seshStats").textContent =
-      "Sessions this week: " + (st.sessionsThisWeek ?? 0) +
-      " · Doses today: " + (st.dosesToday ?? 0) +
-      (st.daysSinceLastDose != null && st.daysSinceLastDose >= 1 ? " · T-break day " + st.daysSinceLastDose : "");
-    paintClock();
-    clearInterval(clockTimer);
-    if (activeSesh) clockTimer = setInterval(paintClock, 1000);
-    paintDoses(seshData.dosesToday || []);
-    paintEdibleWarn();
-    paintCheckin(seshData.checkins || []);
-    drawOnset(seshData.dosesToday || []);
-    refreshTolerance();
-  } catch (err) { $("seshStats").textContent = err.message; }
-}
-$("seshToggle").onclick = async () => {
-  if (!token) { showAuth(); return; }
-  try {
-    if (activeSesh) {
-      const started = new Date(activeSesh.started_at).getTime();
-      await api("/v1/sesh/" + activeSesh.id + "/end", { body: {} });
-      addMsg("Sesh wrapped at " + Math.round((Date.now() - started) / 60000) + " min. Hydrate and grab a snack. 💧", "bot");
-    } else {
-      const data = await api("/v1/sesh/start", { body: { method: $("seshMethod").value, strainName: $("seshStrain").value.trim() } });
-      addMsg("Sesh clock started" + (data.session.strain_name ? " with " + data.session.strain_name : "") + ". I'll nudge you to hydrate every 20 minutes. 💧", "bot");
-    }
-    refreshSession();
-  } catch (err) { toast(err.message); }
-};
-function paintDoses(doses) {
-  const list = $("doseList");
-  const queued = store.get("doseQueue", []) || [];
-  list.innerHTML = (doses.length || queued.length) ? "" : '<div class="sub">No doses logged today.</div>';
-  queued.forEach(q => {
-    const row = document.createElement("div"); row.className = "item";
-    row.innerHTML = '<div class="grow"><div class="t">📴 ' + esc(q.body.strainName || q.body.method) + '</div><div class="s">queued offline — syncs when back online</div></div>';
-    list.appendChild(row);
-  });
-  doses.forEach(d => {
-    const row = document.createElement("div"); row.className = "item";
-    const feelingAt = d.onset_feeling_at || d.feeling_at || d.feelingAt;
-    const peakingAt = d.onset_peak_at || d.peaking_at || d.onset_peaking_at || d.peakingAt;
-    const onsetNote = [feelingAt ? "feeling it " + new Date(feelingAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "",
-      peakingAt ? "peaking " + new Date(peakingAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""].filter(Boolean).join(" · ");
-    row.innerHTML = '<div class="grow"><div class="t">' + esc(d.strain_name || d.method) + '</div><div class="s">' +
-      esc([d.method, d.amount_label, d.mg ? d.mg + "mg" : "", new Date(d.logged_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), onsetNote].filter(Boolean).join(" · ")) + "</div></div>";
-    [["feeling", "🌱 Feeling it", feelingAt], ["peaking", "✨ Peaking", peakingAt]].forEach(([stage, label, already]) => {
-      const b = document.createElement("button");
-      b.className = "btn small ghost"; b.textContent = already ? "✓ " + label : label;
-      b.disabled = !!already;
-      b.setAttribute("aria-label", "Mark " + stage + " for this dose");
-      b.onclick = async () => {
-        b.disabled = true;
-        try {
-          await api("/v1/doses/" + d.id + "/onset", { method: "PATCH", body: { phase: stage } });
-          toast(stage === "feeling" ? "🌱 Noted — feeling it" : "✨ Noted — peaking");
-          refreshSession(); refreshSweetSpot();
-        } catch (e) { b.disabled = false; toast(e.message); }
-      };
-      row.appendChild(b);
-    });
-    const del = document.createElement("button"); del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Delete dose");
-    del.onclick = async () => { try { await api("/v1/doses/" + d.id, { method: "DELETE" }); refreshSession(); } catch (e) { toast(e.message); } };
-    row.appendChild(del); list.appendChild(row);
-  });
-}
-let syncingQueue = false;
-async function syncDoseQueue() {
-  if (syncingQueue || !token || !navigator.onLine) { paintNet(); return; }
-  let queue = store.get("doseQueue", []) || [];
-  if (!queue.length) { paintNet(); return; }
-  syncingQueue = true;
-  try {
-    const left = [];
-    for (const q of queue) {
-      try {
-        await api("/v1/doses", { body: q.body });
-        if (q.stashId) {
-          const item = stashItems.find(x => x.id === q.stashId);
-          if (item) {
-            const nextGrams = Math.max(0, Math.round((Number(item.grams) - 0.5) * 100) / 100);
-            item.grams = nextGrams;
-            await api("/v1/stash/" + q.stashId, { method: "PATCH", body: { grams: nextGrams } }).catch(() => {});
-          }
-        }
-      } catch (err) {
-        const msg = String(err?.message || "");
-        // Drop permanent client validation/missing-ref errors (keep 401/429/5xx/network).
-        if (/^Invalid dose|Sesh not found|400|404/i.test(msg)) continue;
-        left.push(q);
-      }
-    }
-    store.set("doseQueue", left);
-    paintNet();
-    if (left.length < queue.length) { toast("📴→🌿 Queued dose(s) synced"); refreshSession(); refreshStash(); }
-  } finally {
-    syncingQueue = false;
-  }
-}
-function paintEdibleWarn() {
-  const el = $("edibleWarn"); if (!el) return;
-  const left = $("doseMethod").value === "edible" ? recentEdibleWait() : null;
-  if (!left) { el.hidden = true; el.innerHTML = ""; return; }
-  el.hidden = false;
-  el.innerHTML = "⚠️ <strong>Edible guardrail:</strong> your last edible may still be kicking in — about <strong>" +
-    left + " min</strong> left in the wait window. Re-dosing now is how people end up way too high. ";
-  const b = document.createElement("button");
-  b.className = "btn small"; b.textContent = "⏱️ Start " + left + "-min wait timer";
-  b.onclick = () => startEdibleTimer(left);
-  el.appendChild(b);
-}
-$("doseMethod").addEventListener("change", paintEdibleWarn);
-$("doseAdd").onclick = async () => {
-  if (!token) { showAuth(); return; }
-  const method = $("doseMethod").value;
-  if (method === "edible") {
-    paintEdibleWarn();
-    const left = recentEdibleWait();
-    if (left && !confirm("⚠️ Edible guardrail: ~" + left + " min left in your wait window. Log another edible anyway?")) return;
-  }
-  const mgMatch = $("doseAmount").value.match(/(\d+(?:\.\d+)?)\s*mg/i);
-  const body = {
-    method,
-    amountLabel: $("doseAmount").value.trim(),
-    strainName: $("doseStrain").value.trim() || (activeSesh?.strain_name || ""),
-    ...(mgMatch ? { mg: Number(mgMatch[1]) } : {}),
-    ...(activeSesh ? { sessionId: activeSesh.id } : {})
-  };
-  const stashId = $("doseStash").value || null;
-  if (!navigator.onLine) {
-    const q = store.get("doseQueue", []) || [];
-    q.push({ body, stashId, queuedAt: new Date().toISOString() });
-    store.set("doseQueue", q);
-    $("doseAmount").value = ""; paintNet();
-    paintDoses(seshData?.dosesToday || []);
-    toast("📴 Offline — dose queued, will sync automatically");
-    return;
-  }
-  try {
-    await api("/v1/doses", { body });
-    if (stashId) {
-      const item = stashItems.find(x => x.id === stashId);
-      if (item) await api("/v1/stash/" + stashId, { method: "PATCH", body: { grams: Math.max(0, Math.round((item.grams - 0.5) * 100) / 100) } });
-      refreshStash();
-    }
-    $("doseAmount").value = "";
-    toast("Dose logged 🌿");
-    if (method === "edible") offerEdibleTimer();
-    refreshSession();
-  } catch (err) {
-    if (!navigator.onLine || /failed to fetch|network/i.test(err.message)) {
-      const q = store.get("doseQueue", []) || [];
-      q.push({ body, stashId, queuedAt: new Date().toISOString() });
-      store.set("doseQueue", q); paintNet(); paintDoses(seshData?.dosesToday || []);
-      toast("📴 Connection dropped — dose queued for sync");
-    } else toast(err.message);
-  }
-};
-const checkVals = { mood: 3, sleep: 3, pain: 3 };
-document.querySelectorAll(".seg").forEach(seg => {
-  const key = seg.dataset.check;
-  for (let i = 1; i <= 5; i++) {
-    const b = document.createElement("button");
-    b.textContent = i; b.setAttribute("aria-pressed", String(checkVals[key] === i));
-    b.setAttribute("aria-label", key + " " + i + " of 5");
-    b.onclick = () => { checkVals[key] = i; seg.querySelectorAll("button").forEach((x, j) => x.setAttribute("aria-pressed", String(j + 1 === i))); };
-    seg.appendChild(b);
-  }
-});
-function paintCheckin(checkins) {
-  const today = new Date().toISOString().slice(0, 10);
-  const t = checkins.find(c => String(c.day).slice(0, 10) === today);
-  if (t) {
-    checkVals.mood = t.mood; checkVals.sleep = t.sleep; checkVals.pain = t.pain;
-    document.querySelectorAll(".seg").forEach(seg => {
-      const key = seg.dataset.check;
-      seg.querySelectorAll("button").forEach((x, j) => x.setAttribute("aria-pressed", String(j + 1 === checkVals[key])));
-    });
-    $("checkState").textContent = "Checked in today: mood " + t.mood + " · sleep " + t.sleep + " · pain " + t.pain + ". SeshBud sees this in chat.";
-  }
-  const latest = checkins[0];
-  if (latest) {
-    $("playlistHint").textContent = latest.mood <= 2
-      ? "Mood's been low (" + latest.mood + "/5) — a mellow playlist might help. Paste a Spotify/YouTube link per vibe."
-      : latest.mood >= 4
-        ? "Mood's up (" + latest.mood + "/5) — match it with something bright. Paste a Spotify/YouTube link per vibe."
-        : "Paste a Spotify or YouTube playlist link per vibe — saved on this device.";
-  }
-}
-$("checkSave").onclick = async () => {
-  if (!token) { showAuth(); return; }
-  try {
-    await api("/v1/checkins", { body: { ...checkVals, note: $("checkNote").value.trim() } });
-    toast("Check-in saved 🌿");
-    refreshSession();
-  } catch (err) { toast(err.message); }
-};
-
-/* ---------- onset curve ---------- */
-const ONSET = { flower: [20, 40], vape: [15, 32], dab: [10, 26], edible: [90, 80], other: [30, 50] };
-function drawOnset(doses) {
-  const cv = $("onsetCanvas"), cx = cv.getContext("2d");
-  const W = cv.width, H = cv.height;
-  cx.clearRect(0, 0, W, H);
-  const now = Date.now(), start = now - 3 * 3600e3, end = now + 2 * 3600e3;
-  const levelAt = t => doses.reduce((sum, d) => {
-    const [peakMin, sigmaMin] = ONSET[d.method] || ONSET.other;
-    const peak = new Date(d.logged_at).getTime() + peakMin * 60000;
-    const x = (t - peak) / (sigmaMin * 60000);
-    return sum + Math.exp(-x * x);
-  }, 0);
-  let max = 0.001;
-  for (let x = 0; x <= W; x += 4) max = Math.max(max, levelAt(start + (end - start) * x / W));
-  const hue = getComputedStyle(root).getPropertyValue("--h") || 140;
-  cx.beginPath();
-  for (let x = 0; x <= W; x += 4) {
-    const t = start + (end - start) * x / W;
-    const y = H - 24 - (levelAt(t) / max) * (H - 60);
-    x === 0 ? cx.moveTo(x, y) : cx.lineTo(x, y);
-  }
-  cx.strokeStyle = "hsl(" + hue + " 80% 60%)"; cx.lineWidth = 4; cx.stroke();
-  cx.lineTo(W, H - 24); cx.lineTo(0, H - 24); cx.closePath();
-  cx.fillStyle = "hsla(" + hue + ",80%,55%,.18)"; cx.fill();
-  const nowX = (now - start) / (end - start) * W;
-  cx.strokeStyle = "#f5c542"; cx.lineWidth = 3;
-  cx.beginPath(); cx.moveTo(nowX, 10); cx.lineTo(nowX, H - 24); cx.stroke();
-  cx.fillStyle = "#f5c542"; cx.font = "bold 22px system-ui";
-  cx.fillText("now", Math.min(W - 52, nowX + 8), 32);
-  if (!doses.length) { $("onsetPhase").textContent = "Log a dose and I'll sketch where you're at. Rough estimate only — your body, your call."; return; }
-  const cur = levelAt(now), soon = levelAt(now + 15 * 60000);
-  const phase = cur < 0.08 ? "barely started — give it time" : soon > cur * 1.05 ? "rising 📈" : soon < cur * 0.92 ? "coming down 🌙" : "peaking ✨";
-  $("onsetPhase").textContent = "Estimate: you're " + phase + " (from " + doses.length + " dose" + (doses.length > 1 ? "s" : "") + " today). Not medical advice.";
-}
-
-/* ---------- tolerance + T-break ---------- */
-async function refreshTolerance() {
-  if (!token) return;
-  try {
-    const data = await api("/v1/doses?days=30");
-    doses30 = data.doses || [];
-    const weekAgo = Date.now() - 7 * 86400e3;
-    const d7 = doses30.filter(d => new Date(d.logged_at).getTime() >= weekAgo).length;
-    const sessionsWeek = seshData?.stats?.sessionsThisWeek ?? 0;
-    const pct = Math.min(100, Math.round(d7 * 8 + sessionsWeek * 6));
-    $("tolBar").style.width = pct + "%";
-    $("tolLabel").textContent = pct < 25 ? "🌱 Low" : pct < 55 ? "🌿 Building" : pct < 85 ? "🔥 High" : "🌶️ Spicy";
-    $("tolDetail").textContent = d7 + " doses + " + sessionsWeek + " sessions in the last 7 days · " + doses30.length + " doses in 30 days.";
-  } catch {}
-}
-function paintTbreak() {
-  const el = $("tbreakState");
-  if (!me?.tbreak_target_days || !me?.tbreak_started_at) { el.textContent = "No T-break planned."; return; }
-  const start = new Date(me.tbreak_started_at).getTime();
-  const day = Math.floor((Date.now() - start) / 86400e3) + 1;
-  const left = me.tbreak_target_days - day + 1;
-  el.textContent = left > 0
-    ? "T-break day " + Math.min(day, me.tbreak_target_days) + " of " + me.tbreak_target_days + " — " + left + " day" + (left === 1 ? "" : "s") + " to go. You got this. 💪"
-    : "T-break complete (" + me.tbreak_target_days + " days)! First sesh back: start low. 🌿";
-}
-$("tbreakStart").onclick = async () => {
-  const days = Number($("tbreakDays").value);
-  if (!days || days < 1) { toast("Pick a target number of days."); return; }
-  try {
-    const data = await api("/v1/me", { method: "PATCH", body: { tbreakTargetDays: days, tbreakStartedAt: new Date().toISOString() } });
-    me = data.user; paintTbreak(); toast("T-break started — day 1 of " + days + " 💪");
-  } catch (err) { toast(err.message); }
-};
-$("tbreakClear").onclick = async () => {
-  try {
-    const data = await api("/v1/me", { method: "PATCH", body: { tbreakTargetDays: null, tbreakStartedAt: null } });
-    me = data.user; paintTbreak(); toast("T-break cleared.");
-  } catch (err) { toast(err.message); }
-};
-
-/* ---------- stash ---------- */
-function paintWeeklySpend() {
-  const el = $("weeklySpend"); if (!el) return;
-  const weekAgo = Date.now() - 7 * 86400e3;
-  let weekly = 0, dated = false, value = 0;
-  stashItems.forEach(i => {
-    const ppg = Number(i.price_per_gram ?? i.pricePerGram) || 0;
-    value += ppg * (Number(i.grams) || 0);
-    const when = new Date(i.created_at || i.createdAt || "").getTime();
-    if (isFinite(when)) { dated = true; if (when >= weekAgo) weekly += ppg * (Number(i.grams) || 0); }
-  });
-  const spend = dated ? weekly : value;
-  const budget = Number(store.get("weeklyBudget", 0)) || 0;
-  el.textContent = (dated ? "Spent this week (stash added): $" : "Stash value: $") + spend.toFixed(2) +
-    (budget ? " of $" + budget.toFixed(0) + " weekly budget" + (spend > budget ? " — over budget ⚠️" : "") : " · set a weekly budget below");
-  $("budgetBar").style.width = budget ? Math.min(100, spend / budget * 100) + "%" : "0%";
-  if (budget) $("weeklyBudget").value = budget;
-}
-$("budgetSave").onclick = () => {
-  const v = Number($("weeklyBudget").value) || 0;
-  store.set("weeklyBudget", v); paintWeeklySpend();
-  toast(v ? "Weekly budget set: $" + v : "Weekly budget cleared");
-};
-async function refreshStash() {
-  if (!token) return;
-  try {
-    const data = await api("/v1/stash");
-    stashItems = data.items || [];
-    store.set("cacheStash", stashItems);
-    const list = $("stashList");
-    list.innerHTML = stashItems.length ? "" : '<div class="sub">Stash is empty. Add what you have on hand.</div>';
-    stashItems.forEach(item => {
-      const row = document.createElement("div"); row.className = "item";
-      const meta = [item.type,
-        (item.thc_percent ?? item.thcPercent) != null ? "THC " + (item.thc_percent ?? item.thcPercent) + "%" : "",
-        (item.cbd_percent ?? item.cbdPercent) != null ? "CBD " + (item.cbd_percent ?? item.cbdPercent) + "%" : "",
-        terpList(item.terpenes).join(", "),
-        (item.price_per_gram ?? item.pricePerGram) != null ? "$" + Number(item.price_per_gram ?? item.pricePerGram).toFixed(2) + "/g" : "",
-        item.notes || ""].filter(Boolean).join(" · ");
-      row.innerHTML = '<div class="grow"><div class="t">' + esc(item.strain_name) + '</div><div class="s">' + esc(meta) + "</div></div>";
-      const grams = document.createElement("div"); grams.className = "grams";
-      const minus = document.createElement("button"); minus.textContent = "−"; minus.setAttribute("aria-label", "Use 0.5 grams of " + item.strain_name);
-      const label = document.createElement("span"); label.textContent = Number(item.grams).toFixed(1) + "g";
-      const plus = document.createElement("button"); plus.textContent = "+"; plus.setAttribute("aria-label", "Add 0.5 grams of " + item.strain_name);
-      const adjust = async delta => {
-        try {
-          await api("/v1/stash/" + item.id, { method: "PATCH", body: { grams: Math.max(0, Math.round((item.grams + delta) * 100) / 100) } });
-          refreshStash();
-        } catch (e) { toast(e.message); }
-      };
-      minus.onclick = () => adjust(-0.5); plus.onclick = () => adjust(0.5);
-      const del = document.createElement("button"); del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Remove " + item.strain_name);
-      del.onclick = async () => { try { await api("/v1/stash/" + item.id, { method: "DELETE" }); refreshStash(); } catch (e) { toast(e.message); } };
-      grams.append(minus, label, plus);
-      row.append(grams, del);
-      list.appendChild(row);
-    });
-    const sel = $("doseStash");
-    sel.innerHTML = '<option value="">No stash deduction</option>' +
-      stashItems.filter(s => s.grams > 0).map(s => '<option value="' + s.id + '">−0.5g from ' + esc(s.strain_name) + " (" + Number(s.grams).toFixed(1) + "g)</option>").join("");
-    paintWeeklySpend();
-  } catch (err) {
-    const cached = store.get("cacheStash", []);
-    if (cached.length && !stashItems.length) {
-      stashItems = cached;
-      $("stashList").innerHTML = '<div class="sub">📴 Offline — cached stash:</div>' +
-        cached.map(i => '<div class="item"><div class="grow"><div class="t">' + esc(i.strain_name) + '</div><div class="s">' +
-          esc([i.type, terpList(i.terpenes).join(", ")].filter(Boolean).join(" · ")) + "</div></div><span>" + Number(i.grams || 0).toFixed(1) + "g</span></div>").join("");
-      paintWeeklySpend();
-    } else $("stashList").innerHTML = '<div class="sub">' + esc(err.message) + "</div>";
-  }
-}
-$("stashAdd").onclick = async () => {
-  const name = $("stashName").value.trim();
-  if (!name) { toast("Name the strain first."); return; }
-  try {
-    const thc = numOrNull($("stashThc").value), cbd = numOrNull($("stashCbd").value), ppg = numOrNull($("stashPrice").value);
-    await api("/v1/stash", { body: { strainName: name, grams: Number($("stashGrams").value) || 0, type: $("stashType").value,
-      ...(thc != null ? { thcPercent: thc } : {}), ...(cbd != null ? { cbdPercent: cbd } : {}),
-      ...(ppg != null ? { pricePerGram: ppg } : {}),
-      ...(terpList($("stashTerpenes").value).length ? { terpenes: terpList($("stashTerpenes").value) } : {}) } });
-    ["stashName","stashGrams","stashThc","stashCbd","stashPrice","stashTerpenes"].forEach(id => $(id).value = "");
-    toast("Stashed 🌿"); refreshStash();
-  } catch (err) { toast(err.message); }
-};
-</script>
-<script>
-"use strict";
-/* ---------- edible timer ---------- */
-let edibleEnd = null, edibleTimer = null;
-function startEdibleTimer(mins) {
-  mins = Math.max(1, Number(mins) || Number($("edibleMinutes").value) || 120);
-  $("edibleMinutes").value = mins;
-  clearInterval(edibleTimer);
-  edibleEnd = Date.now() + mins * 60000;
-  $("edibleToggle").textContent = "Cancel";
-  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
-  const tick = () => {
-    const sec = Math.max(0, Math.round((edibleEnd - Date.now()) / 1000));
-    $("edibleClock").textContent = Math.floor(sec / 3600) + ":" + String(Math.floor(sec % 3600 / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0");
-    if (!sec) {
-      clearInterval(edibleTimer); edibleEnd = null; $("edibleToggle").textContent = "Start wait";
-      addMsg("Edible wait is up. Check in with yourself before taking more. 🍬", "bot");
-      toast("🍬 Edible wait complete");
-      if ("Notification" in window && Notification.permission === "granted") {
-        try { new Notification("SeshBud", { body: "Edible wait is up. Check in with yourself first. 🍬" }); } catch {}
-      }
-    }
-  };
-  tick(); edibleTimer = setInterval(tick, 1000);
-  toast("⏱️ Edible wait timer running (" + mins + " min)");
-}
-$("edibleToggle").onclick = () => {
-  if (edibleEnd) {
-    clearInterval(edibleTimer); edibleEnd = null;
-    $("edibleClock").textContent = "2:00:00"; $("edibleToggle").textContent = "Start wait";
-    return;
-  }
-  startEdibleTimer(Number($("edibleMinutes").value) || 120);
-};
-
-/* ---------- munchie roulette deluxe ---------- */
-const DEFAULT_SNACKS = ["Nachos 🧀", "Cereal bowl 🥣", "Grilled cheese 🥪", "Ice cream 🍨", "Pizza rolls 🍕", "Popcorn 🍿", "Gummy worms 🐛", "PB&J 🥜", "Quesadilla 🌮", "Milkshake 🥤", "Fruit + Tajín 🍉", "Ramen upgrade 🍜"];
-let favorites = store.get("favorites", DEFAULT_SNACKS);
-function paintFavorites() {
-  const list = $("favList");
-  list.innerHTML = "";
-  favorites.forEach((f, i) => {
-    const row = document.createElement("div"); row.className = "item";
-    row.innerHTML = '<div class="grow t">' + esc(f) + "</div>";
-    const del = document.createElement("button"); del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Remove " + f);
-    del.onclick = () => { favorites.splice(i, 1); store.set("favorites", favorites); paintFavorites(); };
-    row.appendChild(del); list.appendChild(row);
-  });
-}
-$("favAdd").onclick = () => {
-  const v = $("favInput").value.trim();
-  if (!v) return;
-  favorites.push(v); store.set("favorites", favorites);
-  $("favInput").value = ""; paintFavorites();
-};
-$("rouletteSpin").onclick = () => {
-  const pool = favorites.length ? favorites : DEFAULT_SNACKS;
-  const out = $("rouletteOut");
-  $("orderLinks").hidden = true;
-  let n = 0;
-  const t = setInterval(() => {
-    out.textContent = pool[Math.floor(Math.random() * pool.length)];
-    if (++n > 16) {
-      clearInterval(t);
-      const pick = out.textContent.replace(/[^\p{L}\p{N} ]/gu, "").trim();
-      const q = encodeURIComponent(pick);
-      $("orderDD").href = "https://www.doordash.com/search/store/" + q;
-      $("orderUE").href = "https://www.ubereats.com/search?q=" + q;
-      $("orderMaps").href = "https://www.google.com/maps/search/" + q + "+near+me";
-      $("orderLinks").hidden = false;
-      addMsg("Roulette says: " + out.textContent + ". No arguments. 🍽️", "bot");
-    }
-  }, 80);
-};
-paintFavorites();
-
-/* ---------- box breathing ---------- */
-let breathTimer = null, breathCycles = 0;
-function startBreathing() {
-  if (breathTimer) return;
-  const phases = ["Breathe in…", "Hold…", "Breathe out…", "Hold…"];
-  let i = 0;
-  const step = () => {
-    $("breathPhase").textContent = phases[i % 4];
-    $("breathBall").style.transform = (i % 4 === 0 || i % 4 === 1) ? "scale(1.7)" : "scale(1)";
-    if (i > 0 && i % 4 === 0) { breathCycles++; $("breathCycles").textContent = "Cycles: " + breathCycles; }
-    i++;
-  };
-  step(); breathTimer = setInterval(step, 4000);
-  $("breathToggle").textContent = "Stop breathing";
-}
-function stopBreathing() {
-  clearInterval(breathTimer); breathTimer = null;
-  $("breathBall").style.transform = "";
-  $("breathPhase").textContent = "4 · 4 · 4 · 4 — tap start";
-  $("breathToggle").textContent = "Start breathing";
-}
-$("breathToggle").onclick = () => breathTimer ? stopBreathing() : startBreathing();
-
-/* ---------- vibe playlists ---------- */
-function paintPlaylists() {
-  const links = store.get("playlists", {});
-  const list = $("playlistList");
-  list.innerHTML = "";
-  VIBES.forEach(v => {
-    const row = document.createElement("div"); row.className = "item";
-    const label = document.createElement("div");
-    label.className = "grow";
-    label.innerHTML = '<div class="t">' + v.e + " " + v.n + '</div>' +
-      (links[v.n] ? '<div class="s">' + esc(links[v.n].slice(0, 42)) + "…</div>" : '<div class="s">No playlist yet</div>');
-    const input = document.createElement("input");
-    input.type = "url"; input.placeholder = "Paste Spotify/YouTube URL"; input.value = links[v.n] || "";
-    input.setAttribute("aria-label", v.n + " playlist URL"); input.style.width = "150px";
-    input.onchange = () => {
-      const val = input.value.trim();
-      if (val && !/^https:\/\//.test(val)) { toast("Playlist link must start with https://"); return; }
-      links[v.n] = val; store.set("playlists", links); paintPlaylists();
-      toast(v.n + " playlist saved 🎧");
-    };
-    const open = document.createElement("button");
-    open.className = "btn small"; open.textContent = "Open";
-    open.disabled = !links[v.n];
-    open.onclick = () => {
-      try {
-        const u = new URL(links[v.n]);
-        if (u.protocol !== "https:") throw new Error("unsafe");
-        window.open(u.href, "_blank", "noopener,noreferrer");
-      } catch { toast("Invalid playlist URL — must start with https://"); }
-    };
-    row.append(label, input, open);
-    list.appendChild(row);
-  });
-}
-
-function safeImageMime(m) {
-  return /^image\/(jpeg|png|webp)$/.test(String(m || "")) ? String(m) : "image/jpeg";
-}
-function showSafeImg(container, src, alt) {
-  if (!container) return;
-  container.innerHTML = "";
-  const im = document.createElement("img");
-  im.src = src;
-  im.alt = alt || "Image";
-  im.style.cssText = "width:100%;border-radius:14px;border:1px solid var(--line)";
-  container.appendChild(im);
-}
-
-/* ---------- create + gallery ---------- */
-async function generateArt(prompt) {
-  if (!token) { showAuth(); return null; }
-  $("artState").textContent = "Painting… 🎨";
-  const data = await api("/v1/images/generate", { body: { prompt } });
-  const src = "data:" + safeImageMime(data.mimeType) + ";base64," + data.imageBase64;
-  showSafeImg($("artOut"), src, "Generated art");
-  $("artState").textContent = data.galleryId ? "Saved to your cloud vault ☁️" : "Done (vault save skipped).";
-  refreshGallery();
-  return data;
-}
-$("artGo").onclick = async () => {
-  const prompt = $("artPrompt").value.trim();
-  if (prompt.length < 3) { toast("Describe the art first."); return; }
-  $("artGo").disabled = true;
-  try { await generateArt(prompt); } catch (err) { $("artState").textContent = err.message; }
-  $("artGo").disabled = false;
-};
-$("dailyArt").onclick = async () => {
-  const strain = activeSesh?.strain_name || stashItems[0]?.strain_name || "cosmic bud";
-  const day = new Date().toLocaleDateString([], { weekday: "long" });
-  const prompt = "Maximalist poster art: a cannabis bud mascot with gold headphones, " + vibe().n.toLowerCase() +
-    " mood, inspired by " + strain + ", neon green amber and gold, smoke swirls, " + day + " energy, rich detail, no text";
-  $("artPrompt").value = prompt;
-  $("dailyArt").disabled = true;
-  try { await generateArt(prompt); } catch (err) { $("artState").textContent = err.message; }
-  $("dailyArt").disabled = false;
-};
-let galleryLoaded = false, galleryItems = [], galleryTagTimer = null;
-const galFav = img => img.favorite === true || img.is_favorite === true || img.isFavorite === true;
-const galTags = img => terpList(img.tags);
-function paintGallery() {
-  const filter = $("galleryFilter").value;
-  const tagQ = $("galleryTag").value.trim().toLowerCase();
-  const images = galleryItems.filter(img =>
-    (filter !== "favorites" || galFav(img)) &&
-    (!tagQ || galTags(img).some(t => t.toLowerCase().includes(tagQ))));
-  const grid = $("galleryGrid");
-  grid.innerHTML = "";
-  $("galleryState").textContent = galleryItems.length
-    ? "Showing " + images.length + " of " + galleryItems.length + " piece(s)" +
-      (galleryItems.some(galFav) ? " · ⭐ " + galleryItems.filter(galFav).length + " favorite(s)" : "")
-    : "Vault is empty — generate something!";
-  if (!images.length && galleryItems.length)
-    grid.innerHTML = '<div class="sub">Nothing matches that filter.</div>';
-  for (const img of images) {
-    const fig = document.createElement("figure");
-    const el = document.createElement("img");
-    el.alt = img.file_name || img.prompt || "Vault art"; el.loading = "lazy";
-    if (img._src) el.src = img._src;
-    const fav = document.createElement("button");
-    fav.className = "fav"; fav.textContent = galFav(img) ? "⭐" : "☆";
-    fav.setAttribute("aria-label", (galFav(img) ? "Unfavorite" : "Favorite") + " image");
-    fav.setAttribute("aria-pressed", String(galFav(img)));
-    fav.onclick = async () => {
-      const next = !galFav(img);
-      try {
-        await api("/v1/gallery/" + img.id + "/meta", { method: "PATCH", body: { favorite: next, tags: galTags(img) } });
-        img.favorite = next; paintGallery();
-        toast(next ? "⭐ Favorited" : "Removed from favorites");
-      } catch (e) { toast(e.message); }
-    };
-    const del = document.createElement("button");
-    del.className = "del"; del.textContent = "✕"; del.setAttribute("aria-label", "Delete image");
-    del.onclick = async () => {
-      try { await api("/v1/gallery/" + img.id, { method: "DELETE" });
-        galleryItems = galleryItems.filter(x => x.id !== img.id); paintGallery(); toast("Deleted from vault."); }
-      catch (e) { toast(e.message); }
-    };
-    const btns = document.createElement("div"); btns.className = "gbtns";
-    const remix = document.createElement("button"); remix.textContent = "🪄 Remix";
-    remix.setAttribute("aria-label", "Remix this image in the editor");
-    remix.onclick = async () => {
-      remix.disabled = true; remix.textContent = "Loading…";
-      try {
-        const d = img._src ? null : await api("/v1/gallery/" + img.id);
-        const src = img._src || ("data:" + safeImageMime(d.mimeType) + ";base64," + d.imageBase64);
-        img._src = src;
-        editImage = { imageData: src.split(",")[1], imageMime: (src.match(/^data:([^;]+)/) || [])[1] || "image/jpeg" };
-        showSafeImg($("editPreview"), src, "Image to remix");
-        $("editState").textContent = "Remix loaded — describe the change and hit Edit. 🪄";
-        $("editPrompt").focus();
-        $("editPrompt").scrollIntoView({ behavior: "smooth", block: "center" });
-      } catch (e) { toast(e.message); }
-      remix.disabled = false; remix.textContent = "🪄 Remix";
-    };
-    const tagBtn = document.createElement("button"); tagBtn.textContent = "🏷️ Tags";
-    tagBtn.setAttribute("aria-label", "Edit image tags");
-    tagBtn.onclick = async () => {
-      const val = prompt("Tags (comma separated):", galTags(img).join(", "));
-      if (val === null) return;
-      const tags = terpList(val).slice(0, 12);
-      try {
-        await api("/v1/gallery/" + img.id + "/meta", { method: "PATCH", body: { favorite: galFav(img), tags } });
-        img.tags = tags; paintGallery(); toast("🏷️ Tags saved");
-      } catch (e) { toast(e.message); }
-    };
-    btns.append(remix, tagBtn);
-    const cap = document.createElement("figcaption");
-    cap.textContent = galTags(img).map(t => "#" + t).join(" ");
-    fig.append(el, fav, del, btns, cap); grid.appendChild(fig);
-    if (!img._src && !img._loading) {
-      img._loading = true;
-      api("/v1/gallery/" + img.id)
-        .then(d => {
-          img._src = "data:" + safeImageMime(d.mimeType) + ";base64," + d.imageBase64;
-          el.src = img._src;
-        })
-        .catch(() => {})
-        .finally(() => { img._loading = false; });
-    }
-  }
-}
-async function refreshGallery() {
-  if (!token) return;
-  try {
-    const data = await api("/v1/gallery");
-    const prev = Object.fromEntries(galleryItems.map(i => [i.id, i._src]));
-    galleryItems = (data.images || []).slice(0, 48);
-    galleryItems.forEach(i => { if (prev[i.id]) i._src = prev[i.id]; });
-    paintGallery();
-    galleryLoaded = true;
-  } catch (err) { $("galleryState").textContent = err.message; }
-}
-$("galleryRefresh").onclick = refreshGallery;
-$("galleryFilter").onchange = paintGallery;
-$("galleryTag").addEventListener("input", () => {
-  clearTimeout(galleryTagTimer);
-  galleryTagTimer = setTimeout(paintGallery, 200);
-});
-
-/* ---------- social: sesh card ---------- */
-let cardBlob = null, cardUrl = null;
-(function restoreCardPrefs() {
-  const cp = store.get("cardPrefs", null); if (!cp) return;
-  if (cp.tpl) $("cardTemplate").value = cp.tpl;
-  $("cardShowStrain").checked = cp.strain !== false;
-  $("cardShowVibe").checked = cp.vibe !== false;
-  $("cardShowDuration").checked = cp.duration !== false;
-  $("cardShowDate").checked = cp.date !== false;
-})();
-$("cardMake").onclick = () => {
-  const cv = document.createElement("canvas");
-  cv.width = 1080; cv.height = 1350;
-  const cx = cv.getContext("2d");
-  const hue = vibe().h;
-  const tpl = $("cardTemplate").value;
-  store.set("cardPrefs", { tpl, strain: $("cardShowStrain").checked, vibe: $("cardShowVibe").checked,
-    duration: $("cardShowDuration").checked, date: $("cardShowDate").checked });
-  const palettes = {
-    classic: ["hsl(" + hue + " 65% 14%)", "hsl(38 60% 16%)", "hsl(42 70% 14%)"],
-    neon: ["hsl(38 75% 12%)", "hsl(8 70% 18%)", "hsl(140 70% 12%)"],
-    gold: ["hsl(42 70% 12%)", "hsl(32 75% 16%)", "hsl(140 55% 12%)"],
-    minimal: ["hsl(150 30% 7%)", "hsl(150 25% 10%)", "hsl(150 30% 7%)"]
-  };
-  const pal = palettes[tpl] || palettes.classic;
-  const grad = cx.createLinearGradient(0, 0, 1080, 1350);
-  grad.addColorStop(0, pal[0]); grad.addColorStop(.55, pal[1]); grad.addColorStop(1, pal[2]);
-  cx.fillStyle = grad; cx.fillRect(0, 0, 1080, 1350);
-  for (let i = 0; i < (tpl === "minimal" ? 14 : tpl === "gold" ? 110 : 60); i++) {
-    cx.beginPath();
-    cx.arc(Math.random() * 1080, Math.random() * 1350, 2 + Math.random() * 5, 0, 6.28);
-    cx.fillStyle = "hsla(" + [140, 42, 18, 8][Math.floor(Math.random() * 4)] + ",85%,70%,.5)"; cx.fill();
-  }
-  const orbGrad = cx.createRadialGradient(460, 430, 40, 540, 520, 330);
-  orbGrad.addColorStop(0, "hsla(" + hue + ",90%,75%,.95)");
-  orbGrad.addColorStop(.6, "hsla(42,85%,55%,.8)");
-  orbGrad.addColorStop(1, "hsla(38,80%,45%,0)");
-  cx.fillStyle = orbGrad;
-  cx.beginPath(); cx.arc(540, 520, 330, 0, 6.28); cx.fill();
-  cx.textAlign = "center"; cx.fillStyle = "#f5c542";
-  cx.font = "900 92px system-ui"; cx.fillText("SeshBud", 540, 210);
-  cx.font = "600 40px system-ui"; cx.fillStyle = "#eef5ef";
-  if ($("cardShowVibe").checked) cx.fillText(vibe().e + " " + vibe().n + " vibe", 540, 280);
-  const strain = activeSesh?.strain_name || stashItems[0]?.strain_name || "Mystery strain";
-  cx.font = "800 84px system-ui";
-  cx.fillText($("cardShowStrain").checked ? strain.slice(0, 22) : "🌿🌿🌿", 540, 940);
-  cx.font = "500 44px system-ui"; cx.fillStyle = "#cfe6d2";
-  const dur = activeSesh ? fmtDur(Date.now() - new Date(activeSesh.started_at).getTime()) + " and counting" : "good vibes only";
-  if ($("cardShowDuration").checked) cx.fillText(dur, 540, 1020);
-  if ($("cardShowDate").checked)
-    cx.fillText(new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }), 540, 1090);
-  cx.font = "700 38px system-ui"; cx.fillStyle = "#f5c542";
-  cx.fillText("🌿 seshbud-web.vercel.app", 540, 1240);
-  cv.toBlob(blob => {
-    if (cardUrl) URL.revokeObjectURL(cardUrl);
-    cardBlob = blob;
-    cardUrl = URL.createObjectURL(blob);
-    showSafeImg($("cardOut"), cardUrl, "Your sesh card");
-    const dl = $("cardDownload"); dl.href = cardUrl; dl.hidden = false;
-    $("cardShare").hidden = !(navigator.canShare && navigator.canShare({ files: [new File([blob], "seshbud-card.png", { type: "image/png" })] }));
-  }, "image/png");
-};
-$("cardShare").onclick = async () => {
-  if (!cardBlob) return;
-  try {
-    await navigator.share({ files: [new File([cardBlob], "seshbud-card.png", { type: "image/png" })], title: "My SeshBud card 🌿" });
-  } catch {}
-};
-
-/* ---------- social: strain battle ---------- */
-async function refreshJournal() {
-  if (!token) return;
-  try {
-    const data = await api("/v1/strains");
-    journal = data.strains || data.items || [];
-    store.set("cacheJournal", journal);
-    const opts = journal.map((s, i) => '<option value="' + i + '">' + esc(s.strain) + " (" + s.rating + "/5)</option>").join("");
-    $("battleA").innerHTML = opts; $("battleB").innerHTML = opts;
-    if (journal.length > 1) $("battleB").selectedIndex = 1;
-    paintBattle();
-    paintJournalList();
-    if (typeof refreshSweetSpot === "function") refreshSweetSpot();
-  } catch {
-    const cached = store.get("cacheJournal", []);
-    if (cached.length && !journal.length) {
-      journal = cached;
-      const opts = journal.map((x, i) => '<option value="' + i + '">' + esc(x.strain) + " (" + x.rating + "/5)</option>").join("");
-      $("battleA").innerHTML = opts; $("battleB").innerHTML = opts;
-      paintBattle(); paintJournalList();
-      $("jrState").textContent = "📴 Offline — cached journal (" + journal.length + " strains).";
-    }
-  }
-}
-function paintBattle() {
-  const a = journal[Number($("battleA").value)], b = journal[Number($("battleB").value)];
-  if (!a || !b) { $("battleCompare").textContent = "Log strains in the app journal to battle them here."; return; }
-  $("battleCompare").textContent =
-    a.strain + ": " + a.rating + "/5" + (a.effects ? " — " + a.effects : "") +
-    "  ⚔️  " + b.strain + ": " + b.rating + "/5" + (b.effects ? " — " + b.effects : "");
-}
-$("battleA").onchange = paintBattle;
-$("battleB").onchange = paintBattle;
-$("battleGo").onclick = () => {
-  const a = journal[Number($("battleA").value)], b = journal[Number($("battleB").value)];
-  if (!a || !b) { toast("Log at least two strains in your journal first."); return; }
-  $("drawer").classList.remove("open");
-  sendChat("Strain battle! " + a.strain + " (I rated it " + a.rating + "/5" + (a.effects ? ", effects: " + a.effects : "") +
-    ") vs " + b.strain + " (" + b.rating + "/5" + (b.effects ? ", effects: " + b.effects : "") +
-    "). For a " + vibe().n.toLowerCase() + " vibe tonight, who wins and why? Keep it fun.");
-};
-
-/* ---------- sleepy wind-down ---------- */
-let wdTimer = null;
-$("wdStart").onclick = () => {
-  setVibe(3, true);
-  const mins = Number($("wdMinutes").value) || 20;
-  const end = Date.now() + mins * 60000;
-  const overlay = $("winddown");
-  overlay.classList.add("on");
-  overlay.setAttribute("aria-hidden", "false");
-  openDrawer("toolkit");
-  startBreathing();
-  setTimeout(() => { try { $("wdCancel").focus(); } catch {} }, 100);
-  const tick = () => {
-    const left = Math.max(0, end - Date.now());
-    const done = 1 - left / (mins * 60000);
-    overlay.style.opacity = String(0.25 + done * 0.7);
-    $("wdClock").textContent = fmtDur(left);
-    $("wdPhase").textContent = left <= 0 ? "Lights out. Sleep well. 🌙" : "Dimming slowly… breathe calmly.";
-    if (left <= 0) { clearInterval(wdTimer); wdTimer = null; stopBreathing(); }
-  };
-  tick(); clearInterval(wdTimer); wdTimer = setInterval(tick, 1000);
-  toast("Wind-down started 🌙");
-};
-$("wdCancel").onclick = () => {
-  clearInterval(wdTimer); wdTimer = null;
-  $("winddown").classList.remove("on");
-  $("winddown").setAttribute("aria-hidden", "true");
-  $("winddown").style.opacity = "0";
-  stopBreathing();
-};
-
-
-/* ---------- settings / profile (1.9.0) ---------- */
-function applySettings() {
-  if (settings.colorMode) { store.set("theme", settings.colorMode); paintTheme(); }
-  if (window.__setSmokeMode) window.__setSmokeMode(settings.smokeMode || "full");
-  if (settings.defaultMethod) {
-    $("seshMethod").value = settings.defaultMethod;
-    $("doseMethod").value = settings.defaultMethod;
-  }
-  if (settings.edibleTimerMinutes && !edibleEnd) {
-    $("edibleMinutes").value = settings.edibleTimerMinutes;
-    const m = settings.edibleTimerMinutes;
-    $("edibleClock").textContent = Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0") + ":00";
-  }
-  root.style.setProperty("--ts", settings.textScale || 1);
-}
-function paintSettingsForm() {
-  if (!me) return;
-  const cs = settings.contextSources || {};
-  $("setEmail").textContent = me.email ? "Signed in as " + me.email : "";
-  $("setName").value = me.display_name || "";
-  $("setPersona").value = me.preferred_persona || "classic";
-  $("setAutoMemory").checked = me.auto_memory !== false;
-  $("setDeep").checked = me.deep_answers === true;
-  $("setCustom").value = settings.customInstructions || "";
-  $("setLength").value = settings.responseLength || "balanced";
-  $("ctxStash").checked = cs.stash !== false;
-  $("ctxJournal").checked = cs.journal !== false;
-  $("ctxSesh").checked = cs.sesh !== false;
-  $("ctxCheckins").checked = cs.checkins !== false;
-  $("ctxMemories").checked = cs.memories !== false;
-  $("setColor").value = settings.colorMode || store.get("theme", "dark") || "dark";
-  $("setSmoke").value = settings.smokeMode || "full";
-  $("setMethod").value = settings.defaultMethod || "flower";
-  $("setEdible").value = settings.edibleTimerMinutes || 120;
-  const vp = voicePrefs();
-  $("voiceAutoSend").checked = vp.autoSend !== false;
-  $("voiceSilence").value = vp.silenceSec || 2;
-  $("voiceAutoListen").checked = vp.autoListen === true;
-}
-$("settingsBtn").onclick = () => { if (!token) { showAuth(); return; } openDrawer("settings"); };
-$("setSave").onclick = async () => {
-  if (!token) { showAuth(); return; }
-  const edible = Math.min(240, Math.max(5, Math.round(Number($("setEdible").value) || 120)));
-  const voiceObj = {
-    autoSend: $("voiceAutoSend").checked,
-    silenceSec: Math.min(10, Math.max(1, Math.round(Number($("voiceSilence").value) || 2))),
-    autoListen: $("voiceAutoListen").checked
-  };
-  store.set("voicePrefs", voiceObj);
-  $("setSave").disabled = true; $("setState").textContent = "Saving…";
-  try {
-    const data = await api("/v1/me", { method: "PATCH", body: {
-      displayName: $("setName").value.trim(),
-      preferredPersona: $("setPersona").value,
-      autoMemory: $("setAutoMemory").checked,
-      deepAnswers: $("setDeep").checked,
-      settings: {
-        customInstructions: $("setCustom").value.slice(0, 1000),
-        responseLength: $("setLength").value,
-        contextSources: {
-          stash: $("ctxStash").checked, journal: $("ctxJournal").checked,
-          sesh: $("ctxSesh").checked, checkins: $("ctxCheckins").checked,
-          memories: $("ctxMemories").checked
-        },
-        colorMode: $("setColor").value,
-        smokeMode: $("setSmoke").value,
-        defaultMethod: $("setMethod").value,
-        edibleTimerMinutes: edible,
-        voice: voiceObj
-      }
-    }});
-    me = data.user;
-    settings = me.settings || {};
-    store.set("settingsCache", settings);
-    store.set("voicePrefs", settings.voice || voiceObj);
-    applySettings(); paintSettingsForm();
-    $("setState").textContent = "Saved — synced with the app. 🌿";
-    toast("Settings saved 🌿");
-  } catch (err) { $("setState").textContent = err.message; }
-  $("setSave").disabled = false;
-};
-$("exportBtn").onclick = async () => {
-  if (!token) { showAuth(); return; }
-  $("exportBtn").disabled = true;
-  try {
-    const data = await api("/v1/me/export");
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "seshbud-export-" + new Date().toISOString().slice(0, 10) + ".json";
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    toast("Export downloaded 📦");
-  } catch (err) { toast(err.message); }
-  $("exportBtn").disabled = false;
-};
-document.querySelectorAll("[data-csv]").forEach(btn => {
-  btn.onclick = async () => {
-    if (!token) { showAuth(); return; }
-    const type = btn.getAttribute("data-csv");
-    btn.disabled = true;
-    try {
-      const res = await fetch(API + "/v1/me/export/csv?type=" + encodeURIComponent(type), {
-        headers: { Authorization: "Bearer " + token }
-      });
-      if (res.status === 401) { signOut(true); throw new Error("Session expired. Sign in again."); }
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        throw new Error(d.error || ("CSV export failed (" + res.status + ")"));
-      }
-      const blob = await res.blob();
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = "seshbud-" + type + "-" + new Date().toISOString().slice(0, 10) + ".csv";
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast(type + " CSV downloaded 📄");
-    } catch (err) { toast(err.message); }
-    btn.disabled = false;
-  };
-});
-$("pwSave").onclick = async () => {
-  const currentPassword = $("pwCurrent").value, newPassword = $("pwNew").value;
-  if (newPassword.length < 10) { $("pwState").textContent = "New password needs at least 10 characters."; return; }
-  $("pwSave").disabled = true;
-  try {
-    const data = await api("/v1/me/password", { method: "PATCH", body: { currentPassword, newPassword } });
-    if (data.token) { token = data.token; store.set("token", token); }
-    $("pwCurrent").value = ""; $("pwNew").value = "";
-    $("pwState").textContent = data.message || "Password updated. 🔑";
-    toast("Password updated 🔑");
-  } catch (err) { $("pwState").textContent = err.message; }
-  $("pwSave").disabled = false;
-};
-$("delAccount").onclick = async () => {
-  const password = $("delPassword").value;
-  if (!password) { $("delState").textContent = "Enter your password to confirm."; return; }
-  if (!confirm("Delete your SeshBud account and ALL synced data permanently? This cannot be undone.")) return;
-  $("delAccount").disabled = true;
-  try {
-    await api("/v1/me", { method: "DELETE", body: { password } });
-    $("delPassword").value = "";
-    chatEl.innerHTML = "";
-    signOut(false);
-    toast("Account deleted. Take care. 🌿");
-  } catch (err) { $("delState").textContent = err.message; }
-  $("delAccount").disabled = false;
-};
-
-/* ---------- history switcher ---------- */
-let histSearchTimer = null;
-async function refreshHistory(qOverride) {
-  if (!token) return;
-  const searchEl = $("histSearch");
-  const q = (typeof qOverride === "string" ? qOverride : (searchEl ? searchEl.value : "")).trim();
-  try {
-    const path = q ? "/v1/conversations?q=" + encodeURIComponent(q) : "/v1/conversations";
-    const data = await api(path);
-    const convs = data.conversations || [];
-    if (!q) store.set("cacheConversations", convs);
-    const list = $("histList");
-    list.innerHTML = convs.length ? "" : '<div class="sub">' + (q ? "No matching conversations." : "No conversations yet — say hi to SeshBud.") + "</div>";
-    $("histState").textContent = convs.length + " conversation" + (convs.length === 1 ? "" : "s") + (q ? ' matching "' + q + '".' : ", newest first.");
-    convs.forEach(c => {
-      const row = document.createElement("div");
-      row.className = "item" + (c.id === conversationId ? " active" : "");
-      const open = document.createElement("button");
-      open.className = "open";
-      open.innerHTML = '<div class="t">' + esc(c.title || "Conversation") + '</div><div class="s">' +
-        esc(new Date(c.updated_at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + "</div>";
-      open.onclick = () => openConversation(c.id);
-      const ren = document.createElement("button");
-      ren.className = "ib"; ren.textContent = "✎"; ren.setAttribute("aria-label", "Rename conversation");
-      ren.onclick = async () => {
-        const next = prompt("Rename conversation", c.title || "");
-        if (next == null) return;
-        const title = next.trim();
-        if (!title || title.length > 120) { toast("Title must be 1 to 120 characters."); return; }
-        try {
-          await api("/v1/conversations/" + c.id, { method: "PATCH", body: { title } });
-          refreshHistory(); toast("Conversation renamed.");
-        } catch (e) { toast(e.message); }
-      };
-      const del = document.createElement("button");
-      del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Delete conversation");
-      del.onclick = async () => {
-        if (!confirm("Delete this conversation?")) return;
-        try {
-          await api("/v1/conversations/" + c.id, { method: "DELETE" });
-          if (c.id === conversationId) { conversationId = null; store.del("conversationId"); chatEl.innerHTML = ""; syncQuickPrompts(); }
-          refreshHistory(); toast("Conversation deleted.");
-        } catch (e) { toast(e.message); }
-      };
-      row.append(open, ren, del); list.appendChild(row);
-    });
-  } catch (err) { $("histState").textContent = err.message; }
-}
-if ($("histSearch")) {
-  $("histSearch").addEventListener("input", () => {
-    clearTimeout(histSearchTimer);
-    histSearchTimer = setTimeout(() => refreshHistory(), 220);
-  });
-}
-async function openConversation(id) {
-  try {
-    const data = await api("/v1/conversations/" + id + "/messages");
-    store.set("cacheChat_" + id, (data.messages || []).map(m => ({ role: m.role, content: m.content })));
-    conversationId = id; store.set("conversationId", id);
-    chatEl.innerHTML = "";
-    const msgs = data.messages || [];
-    if (msgs.length) msgs.forEach(m => addMsg(m.content, m.role === "user" ? "me" : "bot"));
-    else addMsg("This chat is empty — start it off. 🌿", "bot");
-    $("drawer").classList.remove("open");
-    scrollChat();
-  } catch (err) { toast(err.message); }
-}
-function startNewChat() {
-  conversationId = null; store.del("conversationId");
-  chatEl.innerHTML = "";
-  addMsg("Fresh sesh, fresh chat. " + vibe().g, "bot");
-  $("drawer").classList.remove("open");
-}
-$("histNew").onclick = startNewChat;
-$("histRefresh").onclick = refreshHistory;
-
-/* ---------- memory viewer / editor ---------- */
-let editingMemoryId = null;
-async function refreshMemories() {
-  if (!token) return;
-  try {
-    const data = await api("/v1/memories");
-    const mems = data.memories || [];
-    const list = $("memList");
-    list.innerHTML = mems.length ? "" : '<div class="sub">Nothing remembered yet. Chat with auto-memory on, or add one above.</div>';
-    $("memState").textContent = mems.length + " memor" + (mems.length === 1 ? "y" : "ies") + " saved.";
-    mems.forEach(m => {
-      const row = document.createElement("div"); row.className = "item";
-      row.innerHTML = '<div class="grow"><div class="t">' + esc(m.content) + '</div><div class="s">' + esc(m.category) + "</div></div>";
-      const edit = document.createElement("button");
-      edit.className = "ib"; edit.textContent = "✏️"; edit.setAttribute("aria-label", "Edit memory");
-      edit.onclick = () => {
-        editingMemoryId = m.id;
-        $("memContent").value = m.content;
-        $("memCategory").value = m.category;
-        $("memSave").textContent = "Save memory";
-        $("memCancel").hidden = false;
-        $("memContent").focus();
-      };
-      const del = document.createElement("button");
-      del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Delete memory");
-      del.onclick = async () => {
-        try { await api("/v1/memories/" + m.id, { method: "DELETE" }); refreshMemories(); toast("Memory deleted."); }
-        catch (e) { toast(e.message); }
-      };
-      row.append(edit, del); list.appendChild(row);
-    });
-  } catch (err) { $("memState").textContent = err.message; }
-}
-function resetMemoryForm() {
-  editingMemoryId = null;
-  $("memContent").value = ""; $("memCategory").value = "preference";
-  $("memSave").textContent = "Add memory"; $("memCancel").hidden = true;
-}
-$("memCancel").onclick = resetMemoryForm;
-$("memSave").onclick = async () => {
-  const content = $("memContent").value.trim();
-  if (!content) { toast("Write the memory first."); return; }
-  try {
-    if (editingMemoryId) {
-      await api("/v1/memories/" + editingMemoryId, { method: "PATCH", body: { content, category: $("memCategory").value } });
-      toast("Memory updated 🧠");
-    } else {
-      await api("/v1/memories", { body: { content, category: $("memCategory").value } });
-      toast("Memory saved 🧠");
-    }
-    resetMemoryForm(); refreshMemories();
-  } catch (err) { toast(err.message); }
-};
-
-/* ---------- strain journal CRUD ---------- */
-let editingStrainId = null;
-function paintJournalList() {
-  const list = $("jrList"); if (!list) return;
-  list.innerHTML = journal.length ? "" : '<div class="sub">Journal is empty — log your first strain above.</div>';
-  $("jrState").textContent = journal.length + " strain" + (journal.length === 1 ? "" : "s") + " logged.";
-  journal.forEach(st => {
-    const row = document.createElement("div"); row.className = "item";
-    row.innerHTML = '<div class="grow"><div class="t">' + esc(st.strain) +
-      ' <span class="stars">' + "★".repeat(st.rating) + "</span></div>" +
-      '<div class="s">' + esc([st.effects,
-        (st.thc_percent ?? st.thcPercent) != null ? "THC " + (st.thc_percent ?? st.thcPercent) + "%" : "",
-        (st.cbd_percent ?? st.cbdPercent) != null ? "CBD " + (st.cbd_percent ?? st.cbdPercent) + "%" : "",
-        terpList(st.terpenes).join(", "),
-        (st.price_per_gram ?? st.pricePerGram) != null ? "$" + Number(st.price_per_gram ?? st.pricePerGram).toFixed(2) + "/g" : "",
-        st.notes].filter(Boolean).join(" · ")) + "</div></div>";
-    const edit = document.createElement("button");
-    edit.className = "ib"; edit.textContent = "✏️"; edit.setAttribute("aria-label", "Edit " + st.strain);
-    edit.onclick = () => {
-      editingStrainId = st.id;
-      $("jrStrain").value = st.strain;
-      $("jrEffects").value = st.effects || "";
-      $("jrRating").value = String(st.rating);
-      $("jrNotes").value = st.notes || "";
-      $("jrThc").value = st.thc_percent ?? st.thcPercent ?? "";
-      $("jrCbd").value = st.cbd_percent ?? st.cbdPercent ?? "";
-      $("jrPrice").value = st.price_per_gram ?? st.pricePerGram ?? "";
-      $("jrTerpenes").value = terpList(st.terpenes).join(", ");
-      $("jrSave").textContent = "Save changes";
-      $("jrCancel").hidden = false;
-      $("jrStrain").focus();
-    };
-    const del = document.createElement("button");
-    del.className = "ib"; del.textContent = "✕"; del.setAttribute("aria-label", "Delete " + st.strain);
-    del.onclick = async () => {
-      if (!confirm("Delete " + st.strain + " from your journal?")) return;
-      try { await api("/v1/strains/" + st.id, { method: "DELETE" }); refreshJournal(); toast("Journal entry deleted."); }
-      catch (e) { toast(e.message); }
-    };
-    row.append(edit, del); list.appendChild(row);
-  });
-}
-function resetJournalForm() {
-  editingStrainId = null;
-  ["jrStrain","jrEffects","jrNotes","jrThc","jrCbd","jrPrice","jrTerpenes"].forEach(id => $(id).value = "");
-  $("jrRating").value = "5";
-  $("jrSave").textContent = "Add to journal"; $("jrCancel").hidden = true;
-}
-$("jrCancel").onclick = resetJournalForm;
-$("jrSave").onclick = async () => {
-  const strain = $("jrStrain").value.trim();
-  if (!strain) { toast("Name the strain first."); return; }
-  const thc = numOrNull($("jrThc").value), cbd = numOrNull($("jrCbd").value), ppg = numOrNull($("jrPrice").value);
-  const terps = terpList($("jrTerpenes").value);
-  const body = editingStrainId
-    ? {
-        strain, effects: $("jrEffects").value.trim(),
-        rating: Number($("jrRating").value), notes: $("jrNotes").value.trim(),
-        thcPercent: thc, cbdPercent: cbd, pricePerGram: ppg, terpenes: terps
-      }
-    : {
-        strain, effects: $("jrEffects").value.trim(),
-        rating: Number($("jrRating").value), notes: $("jrNotes").value.trim(),
-        ...(thc != null ? { thcPercent: thc } : {}), ...(cbd != null ? { cbdPercent: cbd } : {}),
-        ...(ppg != null ? { pricePerGram: ppg } : {}),
-        ...(terps.length ? { terpenes: terps } : {})
-      };
-  try {
-    if (editingStrainId) {
-      await api("/v1/strains/" + editingStrainId, { method: "PATCH", body });
-      toast("Journal updated 📓");
-    } else {
-      await api("/v1/strains", { body });
-      toast("Logged 📓");
-    }
-    resetJournalForm(); refreshJournal();
-  } catch (err) { toast(err.message); }
-};
-
-/* ---------- image editing ---------- */
-let editImage = null; // { imageData, imageMime }
-$("editFile").onchange = () => {
-  const file = $("editFile").files && $("editFile").files[0];
-  editImage = null; $("editPreview").innerHTML = ""; $("editOut").innerHTML = "";
-  if (!file) return;
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = () => {
-    // Downscale to <=512px: the edit provider wants small inputs, and it
-    // keeps the upload light. Re-encode as JPEG.
-    const scale = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight));
-    const cv = document.createElement("canvas");
-    cv.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    cv.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-    const dataUrl = cv.toDataURL("image/jpeg", .88);
-    editImage = { imageData: dataUrl.split(",")[1], imageMime: "image/jpeg" };
-    showSafeImg($("editPreview"), dataUrl, "Image to edit");
-    $("editState").textContent = "Ready — describe the edit and hit Edit. 🪄";
-    URL.revokeObjectURL(url);
-  };
-  img.onerror = () => { $("editState").textContent = "That file could not be read as an image."; URL.revokeObjectURL(url); };
-  img.src = url;
-};
-$("editGo").onclick = async () => {
-  if (!token) { showAuth(); return; }
-  const prompt = $("editPrompt").value.trim();
-  if (!editImage) { toast("Pick an image first."); return; }
-  if (prompt.length < 3) { toast("Describe the edit first."); return; }
-  $("editGo").disabled = true; $("editState").textContent = "Remixing… 🪄";
-  try {
-    const data = await api("/v1/images/edit", { body: { prompt, imageData: editImage.imageData, imageMime: editImage.imageMime } });
-    const src = "data:" + safeImageMime(data.mimeType) + ";base64," + data.imageBase64;
-    showSafeImg($("editOut"), src, "Edited image");
-    $("editState").textContent = data.galleryId ? "Done — saved to your cloud vault ☁️" : "Done (vault save skipped).";
-    refreshGallery();
-  } catch (err) { $("editState").textContent = err.message; }
-  $("editGo").disabled = false;
-};
-
-
-/* ---------- 2.0: Sweet Spot insights ---------- */
-async function refreshSweetSpot() {
-  const el = $("sweetSpot"); if (!el || !token) return;
-  try {
-    const data = await api("/v1/insights/sweet-spot");
-    el.innerHTML = "";
-    const pills = [];
-    if (data && data.idealDoseMg != null) pills.push("Edible: " + data.idealDoseMg + "mg");
-    if (data && data.idealAmountGrams != null) pills.push("Typical: " + data.idealAmountGrams + "g");
-    if (data && data.bestTiming && data.bestTiming.hourBucket) pills.push(data.bestTiming.hourBucket);
-    if (data && data.stashRunway && data.stashRunway.estimatedDaysLeft != null && data.stashRunway.totalGrams > 0) {
-      pills.push("~" + data.stashRunway.estimatedDaysLeft + "d runway");
-    }
-    if (data && data.wellnessAverages && data.wellnessAverages.days >= 1 && data.wellnessAverages.mood != null) {
-      pills.push("Mood " + data.wellnessAverages.mood + "/5 · Sleep " + (data.wellnessAverages.sleep ?? "—") + "/5");
-    }
-    if (pills.length) {
-      const row = document.createElement("div");
-      row.className = "metric-row";
-      pills.slice(0, 5).forEach(label => {
-        const span = document.createElement("span");
-        span.className = "metric-pill";
-        span.textContent = label;
-        row.appendChild(span);
-      });
-      el.appendChild(row);
-    }
-    const insights = (data && Array.isArray(data.insights)) ? data.insights.filter(Boolean) : [];
-    if (insights.length) {
-      const ul = document.createElement("ul");
-      ul.className = "sweet-list";
-      insights.forEach(line => {
-        const li = document.createElement("li");
-        li.textContent = String(line);
-        ul.appendChild(li);
-      });
-      el.appendChild(ul);
-    } else if (!pills.length) {
-      el.textContent = "Not enough logged data yet — log doses, tap 🌱 Feeling / ✨ Peaking, and rate strains in your journal.";
-    }
-  } catch (err) {
-    // Honest local fallback from cached journal while endpoint rolls out.
-    const top = [...journal].sort((a, b) => (b.rating || 0) - (a.rating || 0))[0];
-    el.textContent = top
-      ? "✨ From your journal so far: " + top.strain + " (" + top.rating + "/5" +
-        (terpList(top.terpenes).length ? ", " + terpList(top.terpenes).join(", ") : "") +
-        "). Full Sweet Spot insights need the 2.0 backend (" + err.message + ")."
-      : "Sweet Spot needs the 2.0 backend and a few logged doses/journal entries. (" + err.message + ")";
-  }
-}
-$("sweetRefresh").onclick = refreshSweetSpot;
-
-/* ---------- 2.0: label scanner ---------- */
-let scanImage = null;
-$("scanFile").onchange = () => {
-  const file = $("scanFile").files && $("scanFile").files[0];
-  scanImage = null; $("scanPreview").innerHTML = ""; $("scanForm").hidden = true;
-  if (!file) return;
-  if (!token) { showAuth(); return; }
-  const url = URL.createObjectURL(file);
-  const img = new Image();
-  img.onload = async () => {
-    const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
-    const cv = document.createElement("canvas");
-    cv.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    cv.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-    const dataUrl = cv.toDataURL("image/jpeg", .88);
-    scanImage = { imageData: dataUrl.split(",")[1], imageMime: "image/jpeg" };
-    $("scanPreview").innerHTML = '<img src="' + dataUrl + '" alt="Label to scan" style="width:100%;border-radius:14px;border:1px solid var(--line)">';
-    URL.revokeObjectURL(url);
-    $("scanState").textContent = "Reading the label… 🏷️";
-    try {
-      const data = await api("/v1/scan/label", { body: {
-        imageData: scanImage.imageData, imageBase64: scanImage.imageData, imageMime: scanImage.imageMime } });
-      const d = data.extraction || data.label || data.extracted || data.result || data.fields || data || {};
-      $("scanStrain").value = d.strain || d.strainName || d.name || d.productName || "";
-      $("scanThc").value = d.thcPercent ?? d.thc_percent ?? d.thc ?? "";
-      $("scanCbd").value = d.cbdPercent ?? d.cbd_percent ?? d.cbd ?? "";
-      $("scanGrams").value = d.grams ?? d.weightGrams ?? d.weight ?? "";
-      $("scanTerpenes").value = terpList(d.terpenes).join(", ");
-      $("scanPrice").value = d.pricePerGram ?? d.price_per_gram ?? "";
-      if (d.type && [...$("scanType").options].some(o => o.value === d.type)) $("scanType").value = d.type;
-      $("scanEffects").value = Array.isArray(d.effects) ? d.effects.join(", ") : (d.effects || "");
-      $("scanForm").hidden = false;
-      $("scanState").textContent = "Check every field — labels get misread. Edit, then confirm where it goes. Nothing is saved yet.";
-    } catch (err) {
-      $("scanState").textContent = "Scan failed: " + err.message + " — you can still type it in manually below.";
-      $("scanForm").hidden = false;
-    }
-  };
-  img.onerror = () => { $("scanState").textContent = "That file could not be read as an image."; URL.revokeObjectURL(url); };
-  img.src = url;
-};
-function scanFields() {
-  return {
-    strain: $("scanStrain").value.trim(),
-    thc: numOrNull($("scanThc").value), cbd: numOrNull($("scanCbd").value),
-    grams: Number($("scanGrams").value) || 0, ppg: numOrNull($("scanPrice").value),
-    terpenes: terpList($("scanTerpenes").value), type: $("scanType").value,
-    effects: $("scanEffects").value.trim()
-  };
-}
-$("scanToStash").onclick = async () => {
-  const f = scanFields();
-  if (!f.strain) { toast("Strain name is empty — check the scan."); return; }
-  try {
-    await api("/v1/stash", { body: { strainName: f.strain, grams: f.grams, type: f.type,
-      ...(f.thc != null ? { thcPercent: f.thc } : {}), ...(f.cbd != null ? { cbdPercent: f.cbd } : {}),
-      ...(f.ppg != null ? { pricePerGram: f.ppg } : {}),
-      ...(f.terpenes.length ? { terpenes: f.terpenes } : {}) } });
-    toast("🏷️→🌿 " + f.strain + " added to stash");
-    $("scanState").textContent = "Saved to stash. Scan another label anytime.";
-    refreshStash();
-  } catch (err) { toast(err.message); }
-};
-$("scanToJournal").onclick = async () => {
-  const f = scanFields();
-  if (!f.strain) { toast("Strain name is empty — check the scan."); return; }
-  try {
-    await api("/v1/strains", { body: { strain: f.strain, effects: f.effects, rating: 3,
-      notes: "From label scan — update rating after trying.",
-      ...(f.thc != null ? { thcPercent: f.thc } : {}), ...(f.cbd != null ? { cbdPercent: f.cbd } : {}),
-      ...(f.ppg != null ? { pricePerGram: f.ppg } : {}),
-      ...(f.terpenes.length ? { terpenes: f.terpenes } : {}) } });
-    toast("🏷️→📓 " + f.strain + " added to journal");
-    $("scanState").textContent = "Saved to journal (3★ placeholder — rate it after your sesh).";
-    refreshJournal();
-  } catch (err) { toast(err.message); }
-};
-
-/* ---------- keyboard shortcuts & PWA ---------- */
-addEventListener("keydown", e => {
-  if (e.key === "Escape") {
-    const wd = $("winddown");
-    if (wd && wd.classList.contains("on")) { $("wdCancel")?.click(); return; }
-    if ($("drawer")?.classList.contains("open")) { $("drawer").classList.remove("open"); return; }
-  }
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-    e.preventDefault();
-    if (typeof openDrawer === "function") openDrawer("history");
-    else $("drawer")?.classList.add("open");
-    refreshHistory();
-    setTimeout(() => $("histSearch")?.focus(), 40);
-  }
-});
-if ("serviceWorker" in navigator && location.protocol === "https:") {
-  addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  });
-}
-
-/* ---------- quick prompts & go ---------- */
-document.querySelectorAll("#quickPrompts .qchip").forEach(btn => {
-  btn.onclick = () => sendChat(btn.getAttribute("data-prompt") || btn.textContent);
-});
-syncQuickPrompts();
-paintNet();
-boot(false);
-</script>
+<script src="./app.js"></script>
+<script src="./stagec.js"></script>
 </body>
 </html>

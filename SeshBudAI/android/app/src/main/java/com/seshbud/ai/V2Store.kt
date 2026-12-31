@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import java.security.MessageDigest
+import java.io.File
 import java.security.SecureRandom
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,22 +58,40 @@ internal object OfflineStore {
     }
 
     // --- offline dose queue ---------------------------------------------------
-    fun queuedDoses(context: Context): List<V2Logic.QueuedDose> = try {
-        val raw = prefs(context).getString("dose_queue", null) ?: return emptyList()
+    // 2.7.0 Stage A: the queue lives in Room (LocalFirstStore) after
+    // a verified migration; the SharedPreferences payload below is
+    // the legacy store + migration backup + fallback. It is never
+    // rewritten by the migration itself (downgrade caveat in
+    // LocalFirstStore.kt).
+    fun queuedDoses(context: Context): List<V2Logic.QueuedDose> =
+        LocalFirstStore.queuedDoses(context)
+
+    /** Raw legacy queue payload, verbatim (migration backup). */
+    fun legacyQueueRaw(context: Context): String =
+        prefs(context).getString("dose_queue", "") ?: ""
+
+    fun legacyQueuedDoses(context: Context): List<V2Logic.QueuedDose> = try {
+        val raw = prefs(context).getString("dose_queue", null)
+            ?: return emptyList()
         val arr = JSONArray(raw)
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             V2Logic.QueuedDose(
                 o.optString("localId"), o.optString("body"),
-                o.optLong("queuedAtMs", 0L))
+                o.optLong("queuedAtMs", 0L),
+                o.optString("idempotencyKey"))
         }.filter { it.localId.isNotBlank() && it.bodyJson.isNotBlank() }
     } catch (_: Exception) { emptyList() }
 
-    private fun saveQueue(context: Context, queue: List<V2Logic.QueuedDose>) {
+    private fun saveLegacyQueue(
+        context: Context, queue: List<V2Logic.QueuedDose>
+    ) {
         val arr = JSONArray()
         queue.forEach { item ->
             arr.put(JSONObject().put("localId", item.localId)
-                .put("body", item.bodyJson).put("queuedAtMs", item.queuedAtMs))
+                .put("body", item.bodyJson)
+                .put("queuedAtMs", item.queuedAtMs)
+                .put("idempotencyKey", item.idempotencyKey))
         }
         prefs(context).edit().putString("dose_queue", arr.toString()).apply()
     }
@@ -80,27 +99,62 @@ internal object OfflineStore {
     fun queueScope(context: Context): String =
         prefs(context).getString("queue_scope", "") ?: ""
 
-    fun enqueueDose(context: Context, body: JSONObject, token: String? = null): Int {
+    /**
+     * Queue a dose offline. [idempotencyKey] is the UUID the online
+     * attempt already used (so the queued retry dedupes against it);
+     * a fresh one is minted when the caller has none. The key is
+     * also stamped into the body so it survives every store.
+     */
+    fun enqueueDose(
+        context: Context,
+        body: JSONObject,
+        token: String? = null,
+        idempotencyKey: String = java.util.UUID.randomUUID().toString()
+    ): Int {
         val scope = accountScope(token)
+        if (scope.isNotBlank()) {
+            prefs(context).edit().putString("queue_scope", scope).apply()
+        }
+        val key = body.optString("idempotencyKey")
+            .takeIf { StageALogic.isUuidLike(it) } ?: idempotencyKey
+        if (!body.has("idempotencyKey")) body.put("idempotencyKey", key)
+        return LocalFirstStore.enqueueDose(
+            context, body.toString(), scope, key)
+    }
+
+    /** Legacy-store enqueue (migration fallback only). */
+    fun legacyEnqueueDose(
+        context: Context, bodyJson: String,
+        scope: String, idempotencyKey: String
+    ): Int {
         if (scope.isNotBlank()) {
             prefs(context).edit().putString("queue_scope", scope).apply()
         }
         val item = V2Logic.QueuedDose(
             localId = "q" + System.currentTimeMillis() + "_" +
                 (0..9999).random(),
-            bodyJson = body.toString(),
-            queuedAtMs = System.currentTimeMillis())
-        val merged = V2Logic.mergeQueue(queuedDoses(context), listOf(item))
-        saveQueue(context, merged)
+            bodyJson = bodyJson,
+            queuedAtMs = System.currentTimeMillis(),
+            idempotencyKey = idempotencyKey)
+        val merged = V2Logic.mergeQueue(
+            legacyQueuedDoses(context), listOf(item))
+        saveLegacyQueue(context, merged)
         return merged.size
     }
 
-    fun removeQueued(context: Context, localId: String) {
-        saveQueue(context, queuedDoses(context).filterNot { it.localId == localId })
+    fun removeQueued(context: Context, localId: String) =
+        LocalFirstStore.removeQueued(context, localId)
+
+    fun legacyRemoveQueued(context: Context, localId: String) {
+        saveLegacyQueue(
+            context,
+            legacyQueuedDoses(context).filterNot { it.localId == localId })
     }
 
     fun clearAll(context: Context) {
         try { prefs(context).edit().clear().apply() } catch (_: Exception) {}
+        // 2.7.0: sign-out wipe covers the Room queue too (parity).
+        LocalFirstStore.clearQueue(context)
     }
 }
 
@@ -143,7 +197,178 @@ internal object AppLockStore {
     }
 
     fun clearPin(context: Context) {
-        prefs(context).edit().remove("pin_salt").remove("pin_hash").apply()
+        prefs(context).edit().remove("pin_salt").remove("pin_hash")
+            .remove("pin_fail_count").remove("pin_lockout_until_ms").apply()
+    }
+
+    // 2.4.1: fail count + lockout deadline persist across process
+    // death / relaunch (wall-clock deadline, so reboot keeps it too).
+    fun failCount(context: Context): Int =
+        prefs(context).getInt("pin_fail_count", 0)
+
+    fun lockoutUntilMs(context: Context): Long =
+        prefs(context).getLong("pin_lockout_until_ms", 0L)
+
+    /** Record a wrong PIN; returns (failCount, lockoutUntilMs). */
+    fun recordPinFailure(context: Context, nowMs: Long): Pair<Int, Long> {
+        val count = failCount(context) + 1
+        val delay = Hotfix241.pinLockoutDelayMs(count)
+        val until = if (delay > 0L) nowMs + delay else lockoutUntilMs(context)
+        prefs(context).edit().putInt("pin_fail_count", count)
+            .putLong("pin_lockout_until_ms", until).apply()
+        return count to until
+    }
+
+    fun recordPinSuccess(context: Context) {
+        prefs(context).edit().putInt("pin_fail_count", 0)
+            .putLong("pin_lockout_until_ms", 0L).apply()
+    }
+}
+
+/**
+ * 2.4.1 account scoping for device-local data that used to be shared
+ * by whoever signed in next: gallery files + meta, toolkit pins /
+ * recents, munchie favorites, vibe playlists. Everything is keyed by
+ * a hashed account scope; legacy unscoped data is claimed by exactly
+ * one account (the first signed in after the update), copied — never
+ * moved or deleted — and verified before it is relied on.
+ */
+internal object AccountScopeStore {
+    private const val PREFS = "seshbud_prefs"
+    private const val CLAIM_KEY = "legacy_unscoped_claimed_by"
+    private const val CURRENT_KEY = "current_account_scope"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** Scope for the signed-in account, "" when unknown / signed out. */
+    fun currentScope(context: Context): String =
+        prefs(context).getString(CURRENT_KEY, "") ?: ""
+
+    /**
+     * Remember which account this token belongs to (stable across
+     * token refresh / re-login because it derives from the account
+     * id, not the token). Returns the scope.
+     */
+    fun rememberAccount(context: Context, accountId: String, token: String?): String {
+        val scope = Hotfix241.accountScopeFor(accountId)
+        if (scope.isBlank()) return currentScope(context)
+        val edit = prefs(context).edit().putString(CURRENT_KEY, scope)
+        val tokenScope = OfflineStore.accountScope(token)
+        if (tokenScope.isNotBlank()) {
+            edit.putString("account_scope_for_$tokenScope", scope)
+        }
+        edit.apply()
+        return scope
+    }
+
+    /** Restore scope for a stored token before /v1/me answers. */
+    fun scopeForToken(context: Context, token: String?): String {
+        val tokenScope = OfflineStore.accountScope(token)
+        if (tokenScope.isBlank()) return ""
+        return prefs(context).getString("account_scope_for_$tokenScope", "")
+            ?: ""
+    }
+
+    fun clearCurrent(context: Context) {
+        prefs(context).edit().remove(CURRENT_KEY).apply()
+    }
+
+    fun mayClaimLegacy(context: Context, scope: String): Boolean =
+        Hotfix241.mayClaimLegacy(
+            prefs(context).getString(CLAIM_KEY, "") ?: "", scope)
+
+    /** Claim legacy data for [scope] if unclaimed; true if it owns it. */
+    fun claimLegacy(context: Context, scope: String): Boolean {
+        if (scope.isBlank()) return false
+        val claimedBy = prefs(context).getString(CLAIM_KEY, "") ?: ""
+        if (!Hotfix241.mayClaimLegacy(claimedBy, scope)) return false
+        if (claimedBy.isBlank()) {
+            prefs(context).edit().putString(CLAIM_KEY, scope).apply()
+        }
+        return true
+    }
+
+    fun legacyGalleryDir(context: Context): File =
+        File(context.filesDir, "seshbud_gallery")
+
+    /** Account-scoped gallery directory (never the legacy root). */
+    fun galleryDir(context: Context, scope: String): File =
+        if (scope.isBlank()) File(context.filesDir, "seshbud_gallery_pending")
+        else File(legacyGalleryDir(context), scope)
+
+    /**
+     * Copy+verify legacy gallery files into [scope]'s directory.
+     * Legacy files stay in place as the backup; a different account
+     * later gets nothing. Returns null when this account does not
+     * own the legacy data.
+     */
+    fun migrateLegacyGallery(
+        context: Context, scope: String
+    ): Hotfix241.GalleryMigration? {
+        if (!claimLegacy(context, scope)) return null
+        return try {
+            Hotfix241.migrateGalleryFiles(
+                legacyGalleryDir(context), galleryDir(context, scope))
+        } catch (_: Exception) { null }
+    }
+
+    /**
+     * Read a scoped string pref, migrating the legacy unscoped value
+     * (copy, keep the legacy backup) the first time the owning
+     * account asks. Other accounts see only their own value.
+     */
+    fun scopedString(context: Context, baseKey: String, scope: String): String? {
+        if (scope.isBlank()) return null
+        val key = Hotfix241.scopedPrefKey(baseKey, scope)
+        prefs(context).getString(key, null)?.let { return it }
+        if (claimLegacy(context, scope)) {
+            val legacy = prefs(context).getString(baseKey, null)
+            if (legacy != null) {
+                prefs(context).edit().putString(key, legacy).apply()
+                return legacy
+            }
+        }
+        return null
+    }
+
+    fun putScopedString(
+        context: Context, baseKey: String, scope: String, value: String
+    ) {
+        if (scope.isBlank()) return
+        prefs(context).edit()
+            .putString(Hotfix241.scopedPrefKey(baseKey, scope), value).apply()
+    }
+
+    /** Delete only this account's scoped gallery (account deletion). */
+    fun deleteScopedGallery(context: Context, scope: String) {
+        try {
+            if (scope.isNotBlank()) galleryDir(context, scope).deleteRecursively()
+        } catch (_: Exception) { /* best-effort */ }
+    }
+}
+
+/**
+ * 2.4.1: an end-sesh tap from the notification that could not reach
+ * the server is queued here and retried on next launch / sign-in,
+ * instead of clearing the local sesh and pretending it ended.
+ */
+internal object PendingEndSesh {
+    private const val KEY = "pending_end_sesh_id"
+
+    fun queue(context: Context, seshId: String) {
+        if (seshId.isBlank()) return
+        context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+            .edit().putString(KEY, seshId).apply()
+    }
+
+    fun pending(context: Context): String =
+        context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+            .getString(KEY, "") ?: ""
+
+    fun clear(context: Context) {
+        context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
+            .edit().remove(KEY).apply()
     }
 }
 
@@ -248,17 +473,9 @@ internal object DiscreetMode {
             }
             context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE)
                 .edit().putBoolean("discreet_mode", discreet).apply()
-            // Refresh any placed Quick-Log widgets immediately.
-            val mgr = android.appwidget.AppWidgetManager.getInstance(context)
-            val ids = mgr.getAppWidgetIds(
-                ComponentName(context, QuickLogWidgetProvider::class.java))
-            if (ids.isNotEmpty()) {
-                val update = android.content.Intent(context, QuickLogWidgetProvider::class.java).apply {
-                    action = android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                    putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-                }
-                context.sendBroadcast(update)
-            }
+            // Refresh widgets/tiles/watch immediately so labels go
+            // generic (or come back) with the launcher swap.
+            WidgetUpdater.refreshAll(context)
         } catch (_: Exception) { /* launcher swap is best-effort */ }
     }
 }
@@ -269,6 +486,8 @@ internal object QuickActionBus {
     const val LOG_DOSE = "quick_log_dose"
     const val OPEN_SESH = "open_sesh"
     const val SCAN_LABEL = "scan_label"
+    const val GROUND_ME = "ground_me"
+    const val OPEN_STASH = "open_stash"
 }
 
 /** Set by MainActivity after 2+ min in background; UI re-locks. */

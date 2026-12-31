@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 2.9.0 Stage C: soundscape foreground playback. No CAMERA
+         permission: QR photos come from the system camera app /
+         image picker, decoded on-device. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <queries>
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
@@ -18,8 +23,29 @@
         </intent>
     </queries>
     <application android:allowBackup="false" android:fullBackupContent="@xml/full_backup_content" android:dataExtractionRules="@xml/data_extraction_rules" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="SeshBud AI" android:theme="@style/Theme.SeshBud" android:usesCleartextTraffic="false">
-        <activity android:name="com.seshbud.ai.MainActivity" android:exported="false"
-            android:launchMode="singleTop" />
+        <!-- Exported for the verify-email deep links only; the
+             launcher entry stays on the aliases below. The token
+             is confirmed in-app before anything is sent. -->
+        <activity android:name="com.seshbud.ai.MainActivity" android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="seshbud" android:host="verify-email" />
+            </intent-filter>
+            <!-- https app link: backend links carry ?verify=<token>
+                 on the API/web host; autoVerify stays off until the
+                 domain's assetlinks.json is published, so Android
+                 may offer a chooser — the in-app confirm still runs. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https"
+                    android:host="seshbud-api.vercel.app" />
+            </intent-filter>
+        </activity>
         <!-- Keep MainActivity always enabled; toggle between DefaultLauncherAlias
              and DiscreetAlias so launcher swaps never break PendingIntents or
              expose MainActivity directly to third-party quick_action spoofing. -->
@@ -59,16 +85,81 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-        <!-- Quick-Log home-screen widget. -->
+        <!-- Glance widgets (2.8.0 chunk 3). QuickLogWidgetProvider
+             keeps its pre-Glance component name so placed widgets
+             survive the upgrade in place. -->
         <receiver android:name="com.seshbud.ai.QuickLogWidgetProvider"
             android:exported="true"
-            android:label="SeshBud Quick Log">
+            android:label="Quick Log">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider"
                 android:resource="@xml/widget_quick_log_info" />
         </receiver>
+        <receiver android:name="com.seshbud.ai.SeshStatusWidgetProvider"
+            android:exported="true"
+            android:label="Sesh status">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/widget_sesh_status_info" />
+        </receiver>
+        <receiver android:name="com.seshbud.ai.GroundMeWidgetProvider"
+            android:exported="true"
+            android:label="Ground Me">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ground_me_info" />
+        </receiver>
+        <receiver android:name="com.seshbud.ai.StashBurpWidgetProvider"
+            android:exported="true"
+            android:label="Stash and cure">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider"
+                android:resource="@xml/widget_stash_burp_info" />
+        </receiver>
+        <!-- Quick Settings tiles (labels go generic in discreet/decoy). -->
+        <service android:name="com.seshbud.ai.SeshTileService"
+            android:exported="true"
+            android:label="Sesh"
+            android:icon="@drawable/ic_tile_sesh"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+        <service android:name="com.seshbud.ai.GroundMeTileService"
+            android:exported="true"
+            android:label="Ground Me"
+            android:icon="@drawable/ic_tile_ground"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <!-- Wear OS companion: watch dose taps land here; the watch
+             holds no token and never calls the API directly. -->
+        <service android:name="com.seshbud.ai.WearListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*"
+                    android:pathPrefix="/seshbud" />
+            </intent-filter>
+        </service>
+        <!-- 2.9.0 Stage C: procedural soundscape playback with a
+             media-style notification + Stop action. -->
+        <service android:name="com.seshbud.ai.SoundscapeService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="com.seshbud.ai.fileprovider"
             android:exported="false" android:grantUriPermissions="true">

@@ -1,0 +1,39 @@
+{
+  "pdfNoText": {
+    "code": "coa_pdf_no_text",
+    "extractedText": "",
+    "extraction": {
+      "batch": null,
+      "cbdPercent": null,
+      "confidence": null,
+      "labName": null,
+      "strain": null,
+      "terpenes": [],
+      "testDate": null,
+      "thcPercent": null
+    },
+    "manualEntry": true,
+    "message": "That PDF has no readable text layer (it may be a scanned image) — enter the COA details manually from the document.",
+    "sourceKind": "pdf",
+    "sourceUrl": "https://coa.example-lab.test/results/GLT-2026-0114.pdf"
+  },
+  "pdfOk": {
+    "extractedText": "Certificate of Analysis\nStrain: Gelato\nTotal THC: 24.5%\nTotal CBD: 0.1%\nTerpenes: myrcene, limonene\nBatch: GLT-2026-0114\nTested by: Example Analytical Labs\nTest Date: 2026-12-20",
+    "extraction": {
+      "batch": "GLT-2026-0114",
+      "cbdPercent": 0.1,
+      "confidence": 1,
+      "labName": "Example Analytical Labs",
+      "strain": "Gelato",
+      "terpenes": [
+        "myrcene",
+        "limonene"
+      ],
+      "testDate": "2026-12-20",
+      "thcPercent": 24.5
+    },
+    "manualEntry": false,
+    "sourceKind": "pdf",
+    "sourceUrl": "https://coa.example-lab.test/results/GLT-2026-0114.pdf"
+  }
+}

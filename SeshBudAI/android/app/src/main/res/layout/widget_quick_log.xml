@@ -10,7 +10,7 @@
         android:id="@+id/widget_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="🌿 SeshBud"
+        android:text="Daily Notes"
         android:textColor="#EEF5EF"
         android:textSize="17sp"
         android:textStyle="bold" />
@@ -29,7 +29,7 @@
             android:background="@drawable/widget_button"
             android:gravity="center"
             android:padding="10dp"
-            android:text="＋ Log dose"
+            android:text="＋ Quick log"
             android:textColor="#07130B"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -42,7 +42,7 @@
             android:background="@drawable/widget_button_alt"
             android:gravity="center"
             android:padding="10dp"
-            android:text="Sesh"
+            android:text="Open"
             android:textColor="#EEF5EF"
             android:textSize="14sp"
             android:textStyle="bold" />

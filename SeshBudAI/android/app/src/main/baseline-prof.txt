@@ -1,0 +1,24 @@
+# SeshBudAI 3.0.0 — HAND-WRITTEN baseline profile rules.
+#
+# This is NOT a generated profile. No device/emulator was
+# available in the build environment, so these are conservative
+# class-level rules for the cold-start path only (activity,
+# settings model, logic objects touched on first frame).
+#
+# What remains for a real profile: add a Macrobenchmark
+# baselineprofile module (androidx.baselineprofile plugin),
+# run BaselineProfileRule.collect on a physical device or
+# managed emulator against the release build (startup +
+# Toolkit open + chat scroll journeys), and replace this file
+# with the generated output. ProfileInstaller (1.4.0) is wired
+# so either version installs at first launch.
+Lcom/seshbud/ai/MainActivity;
+Lcom/seshbud/ai/SeshBudLogic;
+Lcom/seshbud/ai/ToolkitLogic;
+Lcom/seshbud/ai/StageCLogic;
+Lcom/seshbud/ai/Wave3Logic;
+Lcom/seshbud/ai/V2Logic;
+Lcom/seshbud/ai/Hotfix241;
+Lcom/seshbud/ai/OfflineStore;
+Lcom/seshbud/ai/AccountScopeStore;
+Lcom/seshbud/ai/DiscreetMode;

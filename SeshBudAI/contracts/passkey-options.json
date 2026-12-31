@@ -1,0 +1,38 @@
+{
+  "registerOptions": {
+    "publicKey": {
+      "challenge": "dGVzdC1jaGFsbGVuZ2UtMzItYnl0ZXMtbG9uZy1mb3ItZml4dHVyZQ",
+      "rp": { "id": "seshbud-web.vercel.app", "name": "SeshBudAI" },
+      "user": {
+        "id": "P4osHntNTm-cGis9Tl9qew",
+        "name": "bud@example.com",
+        "displayName": "bud@example.com"
+      },
+      "pubKeyCredParams": [
+        { "type": "public-key", "alg": -7 },
+        { "type": "public-key", "alg": -257 }
+      ],
+      "timeout": 300000,
+      "attestation": "none",
+      "authenticatorSelection": {
+        "residentKey": "preferred",
+        "userVerification": "preferred"
+      },
+      "excludeCredentials": []
+    }
+  },
+  "authOptions": {
+    "publicKey": {
+      "challenge": "dGVzdC1jaGFsbGVuZ2UtMzItYnl0ZXMtbG9uZy1mb3ItZml4dHVyZQ",
+      "rpId": "seshbud-web.vercel.app",
+      "timeout": 300000,
+      "userVerification": "preferred",
+      "allowCredentials": []
+    }
+  },
+  "unavailable": {
+    "error": "Passkeys aren't set up on this server yet. Sign in with your password instead.",
+    "code": "passkeys_unavailable"
+  },
+  "notes": "POST /v1/auth/passkey/register/options (auth) and POST /v1/auth/passkey/auth/options (no auth; optional {email} narrows allowCredentials, omitted/unknown email = discoverable usernameless). Binary fields are base64url. Verify endpoints take {id, rawId, type:'public-key', response:{...base64url fields}}; register verify also accepts optional name. Auth verify returns the login shape {token, user:{id,email}}. 503 passkeys_unavailable when WEBAUTHN_RP_ID/WEBAUTHN_ORIGINS are unset in production."
+}

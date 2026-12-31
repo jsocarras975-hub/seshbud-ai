@@ -1,0 +1,14 @@
+{
+  "extraction": {
+    "strain": "Gelato",
+    "thcPercent": 24.5,
+    "cbdPercent": 0.1,
+    "terpenes": [
+      "myrcene",
+      "limonene"
+    ],
+    "weightGrams": 3.5,
+    "confidence": 0.88
+  },
+  "manualEntry": false
+}

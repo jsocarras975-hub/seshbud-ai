@@ -1,0 +1,37 @@
+{
+  "sessions": [
+    {
+      "id": "current",
+      "kind": "token-generation",
+      "current": true,
+      "tokenVersion": 3,
+      "userId": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "email": "bud@example.com",
+      "issuedAt": "2026-12-31T15:00:00.000Z",
+      "expiresAt": "2027-01-30T15:00:00.000Z"
+    }
+  ],
+  "tokenVersion": 3,
+  "note": "Sign-in uses stateless tokens, so devices are not listed individually. Revoking other sessions signs out every token issued before now; this device gets a fresh token and stays signed in.",
+  "passkeyList": {
+    "passkeys": [
+      {
+        "id": "6c9a3d2f-8b5e-4f7a-8d2b-3c4e5f6a7b8c",
+        "credentialId": "dGVzdC1jcmVkZW50aWFsLWlk",
+        "name": "This browser",
+        "transports": ["internal", "hybrid"],
+        "createdAt": "2026-12-31T15:00:00.000Z",
+        "lastUsedAt": null
+      }
+    ]
+  },
+  "revokeOthers": {
+    "token": "example-session-token",
+    "user": {
+      "id": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "email": "bud@example.com"
+    },
+    "message": "Signed out on all other devices. This device stays signed in."
+  },
+  "notes": "GET /v1/me/sessions (auth). POST /v1/me/sessions/revoke-others (auth) = sign-out-all semantics, returns revokeOthers shape. GET /v1/me/passkeys returns passkeyList; DELETE /v1/me/passkeys/:id revokes one passkey."
+}

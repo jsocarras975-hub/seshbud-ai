@@ -22,14 +22,24 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,8 +57,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,7 +76,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -143,13 +160,14 @@ internal fun parseStashItems(result: JSONObject): List<StashItem> {
 /** "THC 24% · CBD 1% · myrcene, limonene · $10/g" style chem summary. */
 internal fun chemLabel(
     thcPercent: Double?, cbdPercent: Double?, terpenes: String,
-    pricePerGram: Double?
+    pricePerGram: Double?, currencyCode: String = "USD"
 ): String {
     val parts = mutableListOf<String>()
     thcPercent?.let { parts += "THC ${trimNum(it)}%" }
     cbdPercent?.let { parts += "CBD ${trimNum(it)}%" }
     if (terpenes.isNotBlank()) parts += terpenes
-    pricePerGram?.let { parts += "${V2Logic.formatMoney(it)}/g" }
+    pricePerGram?.let {
+        parts += "${Wave3Logic.moneyLabel(it, currencyCode)}/g" }
     return parts.joinToString(" · ")
 }
 
@@ -180,28 +198,36 @@ internal fun wpSaveBitmap(context: Context, bitmap: Bitmap, png: Boolean = false
     val ext = if (png) "png" else "jpg"
     val mime = if (png) "image/png" else "image/jpeg"
     val format = if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-    val name = "seshbud_${System.currentTimeMillis()}.$ext"
+    // 2.4.1: discreet mode saves to a neutral folder/name.
+    val discreet = DiscreetMode.isDiscreet(context)
+    val name = Hotfix241.discreetSaveName(
+        discreet, System.currentTimeMillis(), ext)
     if (Build.VERSION.SDK_INT >= 29) {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, mime)
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/SeshBud")
+            put(MediaStore.Images.Media.RELATIVE_PATH,
+                Hotfix241.discreetSaveFolder(discreet))
         }
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("Couldn't save to phone gallery.")
         context.contentResolver.openOutputStream(uri)?.use { bitmap.compress(format, 92, it) }
             ?: throw IllegalStateException("Couldn't save to phone gallery.")
-        return "Saved to Pictures/SeshBud 📸"
+        return Hotfix241.discreetSaveLabel(discreet)
     }
-    val dir = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "SeshBud").apply { mkdirs() }
+    val dir = File(context.getExternalFilesDir(
+        android.os.Environment.DIRECTORY_PICTURES),
+        if (discreet) "Notes" else "SeshBud").apply { mkdirs() }
     File(dir, name).outputStream().use { bitmap.compress(format, 92, it) }
-    return "Saved to Pictures/SeshBud 📸"
+    return Hotfix241.discreetSaveLabel(discreet)
 }
 
 internal fun wpShareBitmap(context: Context, bitmap: Bitmap, png: Boolean = false) {
     val ext = if (png) "png" else "jpg"
     val shareDir = File(context.cacheDir, "share").apply { mkdirs() }
-    val file = File(shareDir, "seshbud_share.$ext")
+    val discreet = DiscreetMode.isDiscreet(context)
+    val file = File(shareDir,
+        if (discreet) "note_share.$ext" else "seshbud_share.$ext")
     file.outputStream().use {
         bitmap.compress(if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 92, it)
     }
@@ -211,27 +237,8 @@ internal fun wpShareBitmap(context: Context, bitmap: Bitmap, png: Boolean = fals
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(share, "Share SeshBud image"))
-}
-
-internal fun notifyEdibleDone(context: Context) {
-    try {
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(
-                NotificationChannel("seshbud_timers", "SeshBud timers", NotificationManager.IMPORTANCE_DEFAULT)
-                    .apply { description = "Edible wait and sesh timer alerts" })
-        }
-        val discreet = DiscreetMode.isDiscreet(context)
-        val notification = NotificationCompat.Builder(context, "seshbud_timers")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(V2Logic.notificationTitle(discreet, "SeshBud 🍬"))
-            .setContentText(V2Logic.notificationText(discreet,
-                "Edible wait is up. Check in with yourself before taking more."))
-            .setAutoCancel(true)
-            .build()
-        manager.notify(1701, notification)
-    } catch (_: Exception) { /* notifications are best-effort */ }
+    context.startActivity(Intent.createChooser(share,
+        if (discreet) "Share image" else "Share SeshBud image"))
 }
 
 @Composable
@@ -241,7 +248,7 @@ internal fun WpSectionTitle(text: String, accent: Color) {
 
 @Composable
 internal fun WpCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = WpPanel, border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = WpPanel, border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().depthSurface(20.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
@@ -410,10 +417,19 @@ internal fun StashScreen(
     segmented: @Composable () -> Unit = {},
     doseIncrementGrams: Double = 0.5,
     weeklyBudget: Double = 0.0,
-    bottomBar: @Composable () -> Unit = {}
+    bottomBar: @Composable () -> Unit = {},
+    // 2.6.0 Wave 3 display units/currency + cure freshness badges.
+    unitsSystem: String = "metric",
+    currencyCode: String = "USD",
+    accountScope: String = "",
+    quietStartHour: Int = 22,
+    quietEndHour: Int = 8
 ) {
     val context = LocalContext.current
     var items by remember { mutableStateOf(listOf<StashItem>()) }
+    val cureEntries = remember(accountScope, items) {
+        CureStore.load(context, accountScope)
+    }
     var name by remember { mutableStateOf("") }
     var grams by remember { mutableStateOf("") }
     var type by remember { mutableStateOf("flower") }
@@ -468,16 +484,25 @@ internal fun StashScreen(
             }
             if (items.isNotEmpty()) {
                 val value = V2Logic.stashValue(items.map { it.grams to it.pricePerGram })
-                val spent = V2Logic.weeklySpend(
+                // 2.4.1 honest math: value added this week still on
+                // hand — not spend, not value consumed.
+                val spent = Hotfix241.weeklyAddedValue(
                     items.map { Triple(it.grams, it.pricePerGram, it.createdAtMs) },
                     System.currentTimeMillis())
+                val runwayG = Hotfix241.runwayGrams(
+                    items.map { it.type to it.grams })
                 WpCard {
                     Text("💰 Stash value & budget", color = ConceptText,
                         fontWeight = FontWeight.Bold)
-                    Text("On hand: ${V2Logic.formatMoney(value)} " +
+                    Text("On hand: ${Wave3Logic.moneyLabel(value, currencyCode)} " +
                         "(${items.count { it.pricePerGram != null }} of ${items.size} priced)",
                         color = WpMuted, fontSize = 12.sp)
-                    Text("Added this week: ${V2Logic.formatMoney(spent)}",
+                    Text("Added this week (still on hand): " +
+                        Wave3Logic.moneyLabel(spent, currencyCode),
+                        color = WpMuted, fontSize = 12.sp)
+                    Text("%.1fg counts toward gram runway ".format(
+                            java.util.Locale.US, runwayG) +
+                        "(edibles are mg-dosed, so their weight doesn't).",
                         color = WpMuted, fontSize = 12.sp)
                     Text(V2Logic.budgetLabel(spent, weeklyBudget),
                         color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -501,11 +526,29 @@ internal fun StashScreen(
                                 Text(item.type + if (item.notes.isNotBlank()) " · ${item.notes}" else "",
                                     color = WpMuted, fontSize = 11.sp)
                                 val chem = chemLabel(item.thcPercent, item.cbdPercent,
-                                    item.terpenes, item.pricePerGram)
+                                    item.terpenes, item.pricePerGram,
+                                    currencyCode)
                                 if (chem.isNotBlank()) Text(chem, color = accent,
                                     fontSize = 11.sp)
+                                // 2.6.0 freshness/cure badge.
+                                val cure = cureEntries.firstOrNull {
+                                    it.stashId == item.id
+                                }
+                                if (cure != null) {
+                                    val due = Wave3Logic.burpDue(cure,
+                                        System.currentTimeMillis(),
+                                        quietStartHour, quietEndHour)
+                                    Text(
+                                        "🫙 " + Wave3Logic.freshnessLabel(
+                                            cure.startMs,
+                                            System.currentTimeMillis()) +
+                                            if (due) " · burp due" else "",
+                                        color = if (due) WpGold else accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold)
+                                }
                             }
-                            Text("%.1fg".format(Locale.US, item.grams), color = accent,
+                            Text(Wave3Logic.weightLabel(item.grams, unitsSystem), color = accent,
                                 fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -599,16 +642,11 @@ internal fun StashScreen(
                     busy = true
                     scope.launch {
                         try {
-                            val body = JSONObject().put("strainName", name.trim())
-                                .put("grams", grams.toDoubleOrNull() ?: 0.0)
-                                .put("type", type).put("notes", notes.trim())
-                            thc.toDoubleOrNull()?.let { body.put("thcPercent", it) }
-                            cbd.toDoubleOrNull()?.let { body.put("cbdPercent", it) }
-                            if (terpenes.isNotBlank()) {
-                                body.put("terpenes", terpenes.trim())
-                            }
-                            pricePerGram.toDoubleOrNull()?.let {
-                                body.put("pricePerGram", it) }
+                            // 2.4.1: terpenes array + explicit nulls.
+                            val body = Hotfix241.stashPayloadMap(
+                                name, grams, type, notes,
+                                thc, cbd, terpenes, pricePerGram)
+                                .toJsonObject()
                             val current = editing
                             if (current != null) api("/v1/stash/${current.id}", body, token, "PATCH")
                             else api("/v1/stash", body, token, "POST")
@@ -617,7 +655,11 @@ internal fun StashScreen(
                             editing = null; name = ""; grams = ""; notes = ""
                             thc = ""; cbd = ""; terpenes = ""; pricePerGram = ""
                             refresh()
-                        } catch (e: Exception) { status = e.message ?: "Save failed" }
+                        } catch (e: Exception) {
+                            status = "Save failed: " +
+                                (e.message ?: "couldn't save. Try again.")
+                            onStatus(status)
+                        }
                         busy = false
                     }
                 }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
@@ -898,6 +940,15 @@ internal fun renderSeshCardV2(
     return bitmap
 }
 
+/**
+ * 2.2.2 — Toolkit host. This composable stays in the composition for the
+ * whole signed-in session (MainActivity calls it unconditionally, before
+ * any early-return screen), so every tool's state — running edible timer,
+ * breathing, wind-down, roulette result, typed playlist links, rendered
+ * card/art, battle picks — survives opening/closing the pop-up, the index
+ * and each tool's own page, and navigating to other tabs and back.
+ * Only the visible surface changes: pop-up menu, full index, tool page.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ToolkitScreen(
@@ -911,20 +962,61 @@ internal fun ToolkitScreen(
     onBack: () -> Unit,
     onChatVerdict: (String) -> Unit,
     onArtGenerated: (Bitmap, String) -> Unit,
-    onStatus: (String) -> Unit
+    onStatus: (String) -> Unit,
+    // 2.2.2 surfaces, controlled by MainActivity's return stack.
+    showPopup: Boolean = false,
+    showIndex: Boolean = false,
+    openToolId: String? = null,
+    onOpenTool: (String) -> Unit = {},
+    onOpenIndex: () -> Unit = {},
+    onOpenPopup: () -> Unit = {},
+    onDismissPopup: () -> Unit = {},
+    onCloseToolPage: () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
+    // 2.4.1: hashed account scope for pins/recents/favorites/playlists.
+    accountScope: String = "",
+    // 2.6.0 Wave 3: real doses/stash/settings for the new tools.
+    wave3Doses: List<Wave3Logic.DoseInput> = emptyList(),
+    wave3Stash: List<StashItem> = emptyList(),
+    wave3Settings: SeshSettings = SeshSettings(),
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("seshbud_prefs", Context.MODE_PRIVATE) }
     var status by remember { mutableStateOf("") }
+    // The host outlives sign-out now, so per-account tool state must not
+    // leak into the next account signed in on this device/process.
+    var seenToken by remember { mutableStateOf(token) }
+    // 2.6.0 Wave 3 tool state: host-held so it survives navigation.
+    val wave3 = remember { Wave3ToolState() }
+    var wave3NowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            wave3NowMs = System.currentTimeMillis()
+            if (wave3.vapeRunning) {
+                wave3TickTimers(wave3, context, wave3NowMs)
+            }
+        }
+    }
 
     // --- edible timer ---
     var edibleMinutes by remember(edibleDefaultMinutes) {
         mutableStateOf(edibleDefaultMinutes.toString())
     }
-    var edibleEndMs by remember { mutableStateOf<Long?>(null) }
+    // Restore a still-running edible wait (persisted by the notification
+    // scheduler) so reopening the Toolkit shows it live, not reset.
+    var edibleEndMs by remember {
+        val savedEnd = prefs.getLong("edible_wait_end_ms", 0L)
+        mutableStateOf<Long?>(if (savedEnd > System.currentTimeMillis()) savedEnd else null)
+    }
     var edibleLeftSec by remember(edibleDefaultMinutes) {
-        mutableStateOf(edibleDefaultMinutes * 60L)
+        val savedEnd = prefs.getLong("edible_wait_end_ms", 0L)
+        mutableStateOf(
+            if (savedEnd > System.currentTimeMillis())
+                maxOf(0L, (savedEnd - System.currentTimeMillis()) / 1000)
+            else edibleDefaultMinutes * 60L)
     }
     val notifPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { /* best-effort */ }
@@ -944,25 +1036,22 @@ internal fun ToolkitScreen(
     }
 
     // --- munchie roulette deluxe ---
-    var favorites by remember {
-        mutableStateOf(
-            try {
-                val raw = prefs.getString("munchie_favorites", null)
-                if (raw == null) DefaultSnacks else {
-                    val arr = JSONArray(raw)
-                    (0 until arr.length()).map { arr.getString(it) }
-                }
-            } catch (_: Exception) { DefaultSnacks }
-        )
-    }
+    var favorites by remember { mutableStateOf(DefaultSnacks) }
     fun saveFavorites(list: List<String>) {
         favorites = list
-        prefs.edit().putString("munchie_favorites", JSONArray(list).toString()).apply()
+        if (accountScope.isBlank()) {
+            status = "Favorites will save once your account finishes loading."
+            return
+        }
+        AccountScopeStore.putScopedString(
+            context, "munchie_favorites", accountScope,
+            JSONArray(list).toString())
     }
     var favInput by remember { mutableStateOf("") }
     var rouletteOut by remember { mutableStateOf("🎰") }
     var roulettePick by remember { mutableStateOf<String?>(null) }
     var spinning by remember { mutableStateOf(false) }
+    var wheelRotation by remember { mutableFloatStateOf(0f) }
 
     // --- box breathing (shared with wind-down) ---
     var breathing by remember { mutableStateOf(false) }
@@ -985,20 +1074,25 @@ internal fun ToolkitScreen(
 
     // --- vibe playlists ---
     var playlists by remember {
-        mutableStateOf(
-            try {
-                val obj = JSONObject(prefs.getString("vibe_playlists", "{}") ?: "{}")
-                SeshBudLogic.vibes.associate { it.name to obj.optString(it.name) }
-            } catch (_: Exception) { SeshBudLogic.vibes.associate { it.name to "" } }
-        )
+        mutableStateOf(SeshBudLogic.vibes.associate { it.name to "" })
     }
+    // Hoisted so collapsing/filtering the card never loses typed text.
+    var playlistFields by remember { mutableStateOf(mapOf<String, String>()) }
     fun savePlaylist(vibeName: String, url: String) {
         playlists = playlists + (vibeName to url)
-        prefs.edit().putString("vibe_playlists", JSONObject(playlists).toString()).apply()
+        if (accountScope.isBlank()) {
+            status = "Playlist will save once your account finishes loading."
+            return
+        }
+        AccountScopeStore.putScopedString(
+            context, "vibe_playlists", accountScope,
+            JSONObject(playlists).toString())
     }
 
     // --- sesh card (2.0 templates + privacy) ---
     var cardBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    // 2.5.0: card render/compress runs off the UI thread.
+    var cardBusy by remember { mutableStateOf(false) }
     var cardTemplateState by remember(cardTemplate) {
         mutableStateOf(V2Logic.normalizeCardTemplate(cardTemplate)) }
     var hideMgState by remember(hideMgOnCard) { mutableStateOf(hideMgOnCard) }
@@ -1042,8 +1136,13 @@ internal fun ToolkitScreen(
             val left = maxOf(0L, end - System.currentTimeMillis())
             windLeftMs = left
             if (left <= 0L) {
+                // 2.4.1: 0:00 completes — clear the end time so the
+                // overlay dismisses, with plain feedback.
                 breathing = false
-                status = "Lights out. Sleep well. 🌙"
+                windEndMs = null
+                windLeftMs = 0L
+                status = "Wind-down complete. Lights out — sleep well. 🌙"
+                onStatus(status)
                 break
             }
             delay(1000)
@@ -1052,22 +1151,230 @@ internal fun ToolkitScreen(
     val windProgress = if (windEndMs == null) 0f
         else (1f - windLeftMs.toFloat() / (windMinutes * 60_000f)).coerceIn(0f, 1f)
 
-    Box(Modifier.fillMaxSize()) {
-        Scaffold(containerColor = Color.Transparent, topBar = {
-            TopAppBar(title = { Text("Toolkit 🧰", color = ConceptText) },
-                navigationIcon = { TextButton(onClick = onBack) { Text("Back", color = accent) } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = WpNight))
-        }) { pad ->
-            Column(
-                Modifier.fillMaxSize().padding(pad).padding(18.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                WpSectionTitle("SESH TOOLS · ${vibe.emoji} ${vibe.name.uppercase()} VIBE", accent)
-                if (status.isNotBlank()) Text(status, color = accent, fontSize = 12.sp)
+    // --- Toolkit organization state (2.2.1 index, 2.2.2 pages/pop-up) ---
+    // 2.7.0 Stage A: owned by ToolkitViewModel (StateFlow); the
+    // delegates keep every call site below unchanged.
+    val toolkitVm: ToolkitViewModel = viewModel()
+    val toolkitState by toolkitVm.state.collectAsState()
+    @Suppress("UNUSED_EXPRESSION") toolkitState
+    var toolkitQuery: String by remember<StateFlowVar<String>> {
+        StateFlowVar(
+            { toolkitVm.state.value.query },
+            { toolkitVm.setQuery(it) })
+    }
+    var toolkitCategory: String? by remember<StateFlowVar<String?>> {
+        StateFlowVar(
+            { toolkitVm.state.value.category },
+            { toolkitVm.setCategory(it) })
+    }
+    var pinnedIds: List<String> by remember<StateFlowVar<List<String>>> {
+        StateFlowVar(
+            { toolkitVm.state.value.pinnedIds },
+            { toolkitVm.loadForScope(
+                toolkitVm.state.value.loadedForScope ?: "",
+                it, toolkitVm.state.value.recentIds) })
+    }
+    var recentIds: List<String> by remember<StateFlowVar<List<String>>> {
+        StateFlowVar(
+            { toolkitVm.state.value.recentIds },
+            { toolkitVm.loadForScope(
+                toolkitVm.state.value.loadedForScope ?: "",
+                toolkitVm.state.value.pinnedIds, it) })
+    }
+    // Active tool mirrors the host route (MainActivity owns nav).
+    LaunchedEffect(openToolId) { toolkitVm.setActiveTool(openToolId) }
 
-                // Edible wait timer
-                WpCard {
-                    Text("Edible wait timer 🍬", color = ConceptText, fontWeight = FontWeight.Bold)
+    // 2.4.1: load this account's scoped toolkit data (migrating the
+    // legacy unscoped values only for the claiming account). Signed
+    // out / unknown account exposes nothing.
+    // 2.6.0: preload cure jars + vape presets so live badges are
+    // right before the tool page is ever opened.
+    LaunchedEffect(accountScope) {
+        if (accountScope.isNotBlank()) {
+            if (wave3.cureLoadedForScope != accountScope) {
+                wave3.cureEntries = CureStore.load(context, accountScope)
+                wave3.cureLoadedForScope = accountScope
+            }
+            if (wave3.vapeLoadedForScope != accountScope) {
+                wave3.vapeSteps = VapePresetStore.load(context, accountScope)
+                wave3.vapeLoadedForScope = accountScope
+            }
+        }
+    }
+    LaunchedEffect(accountScope) {
+        if (accountScope.isBlank()) {
+            favorites = DefaultSnacks
+            playlists = SeshBudLogic.vibes.associate { it.name to "" }
+            toolkitVm.clearForSignedOut()
+            return@LaunchedEffect
+        }
+        favorites = try {
+            val raw = AccountScopeStore.scopedString(
+                context, "munchie_favorites", accountScope)
+            if (raw == null) DefaultSnacks else {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).map { arr.getString(it) }
+            }
+        } catch (_: Exception) { DefaultSnacks }
+        playlists = try {
+            val raw = AccountScopeStore.scopedString(
+                context, "vibe_playlists", accountScope)
+            val obj = JSONObject(raw ?: "{}")
+            SeshBudLogic.vibes.associate { it.name to obj.optString(it.name) }
+        } catch (_: Exception) {
+            SeshBudLogic.vibes.associate { it.name to "" }
+        }
+        toolkitVm.loadForScope(
+            accountScope,
+            ToolkitLogic.decodeIds(AccountScopeStore.scopedString(
+                context, "toolkit_pins", accountScope)),
+            ToolkitLogic.decodeIds(AccountScopeStore.scopedString(
+                context, "toolkit_recents", accountScope)))
+    }
+
+    fun recordRecent(id: String) {
+        val next = toolkitVm.recordRecent(id)
+        AccountScopeStore.putScopedString(
+            context, "toolkit_recents", accountScope,
+            ToolkitLogic.encodeIds(next))
+    }
+    /** Open a tool's own page (records it in Recents first). */
+    fun openTool(id: String) {
+        if (ToolkitLogic.toolById(id) == null) {
+            status = "That tool isn't available."
+            return
+        }
+        recordRecent(id)
+        AccountScopeStore.putScopedString(
+            context, "toolkit_last_expanded", accountScope, id)
+        onOpenTool(id)
+    }
+    fun togglePin(tool: ToolkitLogic.ToolDef) {
+        val (next, nowPinned) = toolkitVm.togglePin(tool.id)
+        AccountScopeStore.putScopedString(
+            context, "toolkit_pins", accountScope,
+            ToolkitLogic.encodeIds(next))
+        status = if (nowPinned)
+            "📌 ${tool.title} pinned to the top."
+        else "${tool.title} unpinned."
+    }
+    fun badgeFor(tool: ToolkitLogic.ToolDef): String? {
+        val cureDueEntry = wave3.cureEntries.firstOrNull {
+            Wave3Logic.burpDue(it, wave3NowMs,
+                wave3Settings.hydrationQuietStartHour,
+                wave3Settings.hydrationQuietEndHour)
+        }
+        val cureNextLabel = wave3.cureEntries.minByOrNull {
+            Wave3Logic.nextBurpDueMs(it,
+                wave3Settings.hydrationQuietStartHour,
+                wave3Settings.hydrationQuietEndHour)
+        }?.let {
+            Wave3Logic.burpDueLabel(it, wave3NowMs,
+                wave3Settings.hydrationQuietStartHour,
+                wave3Settings.hydrationQuietEndHour)
+        } ?: ""
+        val onsetWarn = wave3.plannedDoses.any { planned ->
+            Wave3Logic.doseWarnings(planned,
+                wave3Doses + wave3.plannedDoses.filter { it !== planned },
+                wave3Settings.redoseBufferMinutes,
+                wave3Settings.dailySoftCapMg,
+                wave3Doses.sumOf { it.mg ?: 0.0 }).isNotEmpty()
+        }
+        return ToolkitLogic.statusBadge(
+            id = tool.id,
+            edibleRunning = edibleEndMs != null,
+            edibleLeftSec = edibleLeftSec,
+            breathing = breathing, breathCycles = breathCycles,
+            windRunning = windEndMs != null, windLeftMs = windLeftMs,
+            roulettePick = roulettePick,
+            cardReady = cardBitmap != null,
+            artReady = artBitmap != null, artBusy = artBusy,
+            cureBurpDue = cureDueEntry != null,
+            cureBurpLabel = cureNextLabel,
+            onsetWarning = onsetWarn,
+            vapeRunning = wave3.vapeRunning,
+            vapeLabel = wave3.vapeBadgeLabel(wave3NowMs),
+            soundscapePlaying = SoundscapePlayer.state.value.playing,
+            soundscapeLabel = SoundscapePlayer.state.value.kind.label +
+                if (SoundscapePlayer.state.value.paused) " paused" else "")
+    }
+
+    // Reset per-account state when the signed-in account changes.
+    LaunchedEffect(token) {
+        if (token != seenToken) {
+            seenToken = token
+            journal = emptyList(); battleA = 0; battleB = 1
+            artBitmap = null; artBusy = false; stashStrain = ""
+            cardBitmap = null
+            roulettePick = null; rouletteOut = "🎰"; spinning = false
+            favInput = ""; playlistFields = emptyMap()
+            breathing = false; breathCycles = 0; breathPhaseIdx = 0
+            windEndMs = null; windLeftMs = 0L
+            wave3.resetForAccount()
+            status = ""
+        }
+    }
+
+    val activeNow = ToolkitLogic.activeTools(
+        edibleRunning = edibleEndMs != null, edibleLeftSec = edibleLeftSec,
+        breathing = breathing, breathCycles = breathCycles,
+        windRunning = windEndMs != null, windLeftMs = windLeftMs,
+        cureBurpDue = wave3.cureEntries.any {
+            Wave3Logic.burpDue(it, wave3NowMs,
+                wave3Settings.hydrationQuietStartHour,
+                wave3Settings.hydrationQuietEndHour)
+        },
+        vapeRunning = wave3.vapeRunning,
+        vapeLabel = wave3.vapeBadgeLabel(wave3NowMs),
+        soundscapePlaying = SoundscapePlayer.state.value.playing,
+        soundscapeLabel = SoundscapePlayer.state.value.kind.label +
+            if (SoundscapePlayer.state.value.paused) " paused" else "")
+
+    // Rows to render: pinned tools move to the Pinned section (never
+    // duplicated) in the All/no-search view; in search/category views
+    // every match shows once, in place, with its pin state on the header.
+    val browsingAll = toolkitState.browsingAll
+    val visibleTools = toolkitVm.visibleTools()
+    val pinnedVisible = toolkitVm.pinnedVisible()
+    data class ToolkitRow(val key: String, val header: String?, val tool: ToolkitLogic.ToolDef?)
+    val toolkitRows = mutableListOf<ToolkitRow>()
+    if (visibleTools.isEmpty()) {
+        toolkitRows += ToolkitRow("empty", null, null)
+    } else if (toolkitQuery.isNotBlank()) {
+        toolkitRows += ToolkitRow("header-results",
+            "Results · ${visibleTools.size}", null)
+        visibleTools.forEach { toolkitRows += ToolkitRow("tool-${it.id}", null, it) }
+    } else if (toolkitCategory != null) {
+        toolkitRows += ToolkitRow("header-category",
+            "$toolkitCategory · ${visibleTools.size}", null)
+        visibleTools.forEach { toolkitRows += ToolkitRow("tool-${it.id}", null, it) }
+    } else {
+        if (pinnedVisible.isNotEmpty()) {
+            toolkitRows += ToolkitRow("header-pinned",
+                "📌 Pinned · ${pinnedVisible.size}", null)
+            pinnedVisible.forEach { toolkitRows += ToolkitRow("tool-${it.id}", null, it) }
+        }
+        ToolkitLogic.categories.forEach { category ->
+            val inCategory = ToolkitLogic.toolsInCategory(category)
+                .filter { it.id !in pinnedIds }
+            if (inCategory.isNotEmpty()) {
+                toolkitRows += ToolkitRow("header-$category",
+                    "$category · ${inCategory.size}", null)
+                inCategory.forEach { toolkitRows += ToolkitRow("tool-${it.id}", null, it) }
+            }
+        }
+    }
+    @Composable
+    fun ToolkitToolBody(id: String) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (id) {
+                "edible-timer" -> {
+                    EdibleHero(
+                        running = edibleEndMs != null,
+                        leftSec = edibleLeftSec,
+                        totalSec = (edibleMinutes.toLongOrNull()
+                            ?: edibleDefaultMinutes.toLong()) * 60,
+                        label = fmtClock(edibleLeftSec), accent = accent)
                     Text(fmtClock(edibleLeftSec), color = accent, fontSize = 36.sp, fontWeight = FontWeight.Black)
                     if (edibleEndMs != null) {
                         val total = (edibleMinutes.toLongOrNull() ?: edibleDefaultMinutes.toLong()) * 60
@@ -1106,22 +1413,120 @@ internal fun ToolkitScreen(
                     Text("You'll get a notification when the wait is up. Start low, go slow.",
                         color = WpMuted, fontSize = 11.sp)
                 }
-
-                // Munchie roulette deluxe
-                WpCard {
-                    Text("Munchie roulette deluxe 🎰", color = ConceptText, fontWeight = FontWeight.Bold)
+                "box-breathing" -> {
+                    BreathHero(
+                        breathing = breathing, phaseIdx = breathPhaseIdx,
+                        phaseLabel = if (breathing)
+                            breathPhases[breathPhaseIdx] else "Ready",
+                        cycles = breathCycles, accent = accent)
+                    Text(if (breathing) breathPhases[breathPhaseIdx] else "4 · 4 · 4 · 4 — tap start",
+                        color = ConceptText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("Cycles: $breathCycles", color = WpMuted, fontSize = 11.sp)
+                    Button(onClick = { breathing = !breathing },
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        Text(if (breathing) "Stop breathing" else "Start breathing")
+                    }
+                }
+                "wind-down" -> {
+                    WindDownHero(
+                        running = windEndMs != null,
+                        progress = windProgress,
+                        label = if (windEndMs != null)
+                            fmtClock(windLeftMs / 1000)
+                            else "${windMinutes}m to lights out",
+                        accent = accent)
+                    Text("Dims the screen slowly, starts box breathing, counts down to lights out. Best with the Sleepy vibe.",
+                        color = WpMuted, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(10, 20, 30, 45).forEach { mins ->
+                            FilterChip(selected = windMinutes == mins, onClick = { windMinutes = mins },
+                                label = { Text("${mins}m") })
+                        }
+                    }
+                    Button(onClick = {
+                        windLeftMs = windMinutes * 60_000L
+                        windEndMs = System.currentTimeMillis() + windMinutes * 60_000L
+                        status = "Wind-down started 🌙"
+                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        Text("Start wind-down")
+                    }
+                }
+                "vibe-playlists" -> {
+                    VinylHero(
+                        hasSavedPlaylist =
+                            (playlists[vibe.name] ?: "").isNotBlank(),
+                        vibeName = vibe.name, accent = accent)
+                    Text(when {
+                        latestMood != null && latestMood <= 2 ->
+                            "Mood's been low ($latestMood/5) — a mellow playlist might help. Paste a Spotify/YouTube link per vibe."
+                        latestMood != null && latestMood >= 4 ->
+                            "Mood's up ($latestMood/5) — match it with something bright. Paste a Spotify/YouTube link per vibe."
+                        else -> "Paste a Spotify or YouTube playlist link per vibe — saved on this device."
+                    }, color = WpMuted, fontSize = 11.sp)
+                    SeshBudLogic.vibes.forEach { v ->
+                        val field = playlistFields[v.name] ?: playlists[v.name] ?: ""
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("${v.emoji} ${v.name}", color = ConceptText, fontSize = 13.sp,
+                                fontWeight = if (v.name == vibe.name) FontWeight.Bold else FontWeight.Normal)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(field, { playlistFields = playlistFields + (v.name to it) }, Modifier.weight(1f),
+                                    label = { Text("Spotify/YouTube URL") }, singleLine = true)
+                                Button(enabled = field.isNotBlank(), onClick = {
+                                    val url = field.trim()
+                                    if (!url.startsWith("https://")) {
+                                        status = "Playlist link must start with https://"
+                                    } else {
+                                        savePlaylist(v.name, url)
+                                        status = "${v.name} playlist saved 🎧"
+                                    }
+                                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B)),
+                                    contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                    Text("Save", fontSize = 12.sp)
+                                }
+                                OutlinedButton(enabled = (playlists[v.name] ?: "").isNotBlank(),
+                                    onClick = { openUrl(context, playlists[v.name] ?: "") },
+                                    contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                    Text("Open", color = accent, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+                "munchie-roulette" -> {
+                    val wheelPool = favorites.ifEmpty { DefaultSnacks }
+                    RouletteWheel(options = wheelPool,
+                        rotationDeg = wheelRotation, accent = accent)
                     Text(rouletteOut, color = accent, fontSize = 26.sp, fontWeight = FontWeight.Black)
                     Button(enabled = !spinning, onClick = {
                         val pool = favorites.ifEmpty { DefaultSnacks }
                         spinning = true; roulettePick = null
                         scope.launch {
-                            repeat(17) {
-                                rouletteOut = pool.random()
-                                delay(80)
+                            // Real result first; wheel lands on it.
+                            val pickIndex = pool.indices.random()
+                            val start = wheelRotation
+                            val target = UltraLogic.rouletteTargetAngle(
+                                start, pickIndex, pool.size,
+                                jitterFrac = kotlin.random.Random
+                                    .nextFloat())
+                            val steps = 42
+                            for (step in 1..steps) {
+                                val t = step.toFloat() / steps
+                                val eased = 1f - (1f - t) * (1f - t) *
+                                    (1f - t)
+                                wheelRotation = start +
+                                    (target - start) * eased
+                                val landed = UltraLogic
+                                    .rouletteSegmentForAngle(
+                                        wheelRotation, pool.size)
+                                rouletteOut = pool[landed]
+                                delay(38)
                             }
-                            roulettePick = rouletteOut
+                            wheelRotation = target
+                            rouletteOut = pool[pickIndex]
+                            roulettePick = pool[pickIndex]
                             spinning = false
-                            status = "Roulette says: $rouletteOut. No arguments. 🍽️"
+                            status = "Roulette says: ${pool[pickIndex]}. No arguments. 🍽️"
                         }
                     }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
                         Text(if (spinning) "Spinning…" else "Spin")
@@ -1166,92 +1571,7 @@ internal fun ToolkitScreen(
                         }
                     }
                 }
-
-                // Box breathing
-                WpCard {
-                    Text("Box breathing 🫁", color = ConceptText, fontWeight = FontWeight.Bold)
-                    Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier.size(72.dp)
-                                .graphicsLayer(scaleX = breathScale, scaleY = breathScale)
-                                .background(accent.copy(alpha = 0.85f), CircleShape)
-                        )
-                    }
-                    Text(if (breathing) breathPhases[breathPhaseIdx] else "4 · 4 · 4 · 4 — tap start",
-                        color = ConceptText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("Cycles: $breathCycles", color = WpMuted, fontSize = 11.sp)
-                    Button(onClick = { breathing = !breathing },
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
-                        Text(if (breathing) "Stop breathing" else "Start breathing")
-                    }
-                }
-
-                // Sleepy wind-down
-                WpCard {
-                    Text("Sleepy wind-down 🌙", color = ConceptText, fontWeight = FontWeight.Bold)
-                    Text("Dims the screen slowly, starts box breathing, counts down to lights out. Best with the Sleepy vibe.",
-                        color = WpMuted, fontSize = 11.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(10, 20, 30, 45).forEach { mins ->
-                            FilterChip(selected = windMinutes == mins, onClick = { windMinutes = mins },
-                                label = { Text("${mins}m") })
-                        }
-                    }
-                    Button(onClick = {
-                        windLeftMs = windMinutes * 60_000L
-                        windEndMs = System.currentTimeMillis() + windMinutes * 60_000L
-                        status = "Wind-down started 🌙"
-                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
-                        Text("Start wind-down")
-                    }
-                }
-
-                // Vibe playlists
-                WpCard {
-                    Text("Vibe playlists 🎧", color = ConceptText, fontWeight = FontWeight.Bold)
-                    Text(when {
-                        latestMood != null && latestMood <= 2 ->
-                            "Mood's been low ($latestMood/5) — a mellow playlist might help. Paste a Spotify/YouTube link per vibe."
-                        latestMood != null && latestMood >= 4 ->
-                            "Mood's up ($latestMood/5) — match it with something bright. Paste a Spotify/YouTube link per vibe."
-                        else -> "Paste a Spotify or YouTube playlist link per vibe — saved on this device."
-                    }, color = WpMuted, fontSize = 11.sp)
-                    SeshBudLogic.vibes.forEach { v ->
-                        var field by remember(v.name, playlists[v.name]) {
-                            mutableStateOf(playlists[v.name] ?: "")
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${v.emoji} ${v.name}", color = ConceptText, fontSize = 13.sp,
-                                fontWeight = if (v.name == vibe.name) FontWeight.Bold else FontWeight.Normal)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(field, { field = it }, Modifier.weight(1f),
-                                    label = { Text("Spotify/YouTube URL") }, singleLine = true)
-                                Button(enabled = field.isNotBlank(), onClick = {
-                                    val url = field.trim()
-                                    if (!url.startsWith("https://")) {
-                                        status = "Playlist link must start with https://"
-                                    } else {
-                                        savePlaylist(v.name, url)
-                                        status = "${v.name} playlist saved 🎧"
-                                    }
-                                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B)),
-                                    contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                    Text("Save", fontSize = 12.sp)
-                                }
-                                OutlinedButton(enabled = (playlists[v.name] ?: "").isNotBlank(),
-                                    onClick = { openUrl(context, playlists[v.name] ?: "") },
-                                    contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                    Text("Open", color = accent, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Sesh card
-                WpCard {
-                    Text("Sesh card 🌿", color = ConceptText, fontWeight = FontWeight.Bold)
+                "sesh-card" -> {
                     Text("A shareable card with your strain, vibe and sesh time. " +
                         "Pick a template; hide mg/strain for privacy.",
                         color = WpMuted, fontSize = 11.sp)
@@ -1275,72 +1595,88 @@ internal fun ToolkitScreen(
                             onCardPrefs(cardTemplateState, hideMgState, hideStrainState)
                         }, label = { Text("Hide strain", fontSize = 11.sp) })
                     }
-                    Button(onClick = {
+                    SeshCardFlipHero(
+                        bitmap = cardBitmap,
+                        // 2.4.1: back face honors hide toggles too.
+                        backLines = Hotfix241.seshCardBackLines(
+                            strain = activeStrain.ifBlank { stashStrain },
+                            vibeName = vibe.name,
+                            durationLabel = seshDurationLabel,
+                            template = cardTemplateState,
+                            mgLabel = doseMgLabel,
+                            hideStrain = hideStrainState,
+                            hideMg = hideMgState),
+                        accent = accent)
+                    Button(enabled = !cardBusy, onClick = {
                         val strain = activeStrain.ifBlank { stashStrain }.ifBlank { "Mystery strain" }
-                        cardBitmap = renderSeshCardV2(
-                            vibe, strain, seshDurationLabel,
-                            template = cardTemplateState, mgLabel = doseMgLabel,
-                            terpenes = V2Logic.parseTerpenes(cardTerpenes),
-                            hideMg = hideMgState, hideStrain = hideStrainState)
+                        cardBusy = true
+                        status = "Making your sesh card…"
+                        scope.launch {
+                            try {
+                                cardBitmap = withContext(Dispatchers.Default) {
+                                    renderSeshCardV2(
+                                        vibe, strain, seshDurationLabel,
+                                        template = cardTemplateState,
+                                        mgLabel = doseMgLabel,
+                                        terpenes = V2Logic.parseTerpenes(
+                                            cardTerpenes),
+                                        hideMg = hideMgState,
+                                        hideStrain = hideStrainState)
+                                }
+                                status = "Sesh card ready — save or share it below."
+                            } catch (e: Exception) {
+                                status = "Couldn't make the sesh card: " +
+                                    (e.message ?: "render failed")
+                            }
+                            cardBusy = false
+                        }
                     }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
-                        Text("Make my sesh card")
+                        Text(if (cardBusy) "Making card…" else "Make my sesh card")
                     }
                     cardBitmap?.let { bitmap ->
                         Image(bitmap.asImageBitmap(), contentDescription = "Your sesh card",
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)),
                             contentScale = ContentScale.FillWidth)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                try { status = wpSaveBitmap(context, bitmap, png = true) }
-                                catch (e: Exception) { status = e.message ?: "Save failed" }
+                            OutlinedButton(enabled = !cardBusy, onClick = {
+                                cardBusy = true
+                                status = "Saving sesh card…"
+                                scope.launch {
+                                    try {
+                                        status = withContext(Dispatchers.IO) {
+                                            wpSaveBitmap(
+                                                context, bitmap, png = true)
+                                        }
+                                    } catch (e: Exception) {
+                                        status = e.message ?: "Save failed"
+                                    }
+                                    cardBusy = false
+                                }
                             }) { Text("Save PNG", color = accent, fontSize = 12.sp) }
-                            OutlinedButton(onClick = {
-                                try { wpShareBitmap(context, bitmap, png = true) }
-                                catch (e: Exception) { status = e.message ?: "Share failed" }
+                            OutlinedButton(enabled = !cardBusy, onClick = {
+                                cardBusy = true
+                                status = "Preparing share…"
+                                scope.launch {
+                                    try {
+                                        // Compress off-thread; the
+                                        // chooser itself opens on Main.
+                                        withContext(Dispatchers.IO) {
+                                            wpShareBitmap(
+                                                context, bitmap, png = true)
+                                        }
+                                        status = "Share sheet opened."
+                                    } catch (e: Exception) {
+                                        status = e.message ?: "Share failed"
+                                    }
+                                    cardBusy = false
+                                }
                             }) { Text("Share", color = accent, fontSize = 12.sp) }
                         }
                     }
                 }
-
-                // Strain battle
-                WpCard {
-                    Text("Strain battle ⚔️", color = ConceptText, fontWeight = FontWeight.Bold)
-                    if (journal.size < 2) {
-                        Text("Log at least two strains in your Journal to battle them here.",
-                            color = WpMuted, fontSize = 12.sp)
-                    } else {
-                        val a = journal[battleA.coerceIn(0, journal.size - 1)]
-                        val b = journal[battleB.coerceIn(0, journal.size - 1)]
-                        listOf("A" to battleA, "B" to battleB).forEach { (label, selected) ->
-                            Text("Fighter $label", color = WpMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Row(Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                journal.forEachIndexed { index, entry ->
-                                    FilterChip(selected = selected == index, onClick = {
-                                        if (label == "A") battleA = index else battleB = index
-                                    }, label = { Text("${entry.first} (${entry.second}/5)", fontSize = 11.sp) })
-                                }
-                            }
-                        }
-                        Text("${a.first}: ${a.second}/5${if (a.third.isNotBlank()) " — ${a.third}" else ""}  ⚔️  " +
-                            "${b.first}: ${b.second}/5${if (b.third.isNotBlank()) " — ${b.third}" else ""}",
-                            color = ConceptText, fontSize = 12.sp)
-                        Button(onClick = {
-                            onChatVerdict(
-                                "Strain battle! ${a.first} (I rated it ${a.second}/5" +
-                                    (if (a.third.isNotBlank()) ", effects: ${a.third}" else "") +
-                                    ") vs ${b.first} (${b.second}/5" +
-                                    (if (b.third.isNotBlank()) ", effects: ${b.third}" else "") +
-                                    "). For a ${vibe.name.lowercase()} vibe tonight, who wins and why? Keep it fun.")
-                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
-                            Text("Ask SeshBud for the verdict")
-                        }
-                    }
-                }
-
-                // Daily themed art
-                WpCard {
-                    Text("Daily themed art ✨", color = ConceptText, fontWeight = FontWeight.Bold)
+                "daily-art" -> {
+                    EaselHero(bitmap = artBitmap, busy = artBusy,
+                        accent = accent)
                     Text("One tap: poster art from your ${vibe.name.lowercase()} vibe" +
                         (if (activeStrain.isNotBlank() || stashStrain.isNotBlank())
                             " + ${activeStrain.ifBlank { stashStrain }}" else "") +
@@ -1387,19 +1723,546 @@ internal fun ToolkitScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(24.dp))
+                "strain-battle" -> {
+                    if (journal.size < 2) {
+                        Text("Log at least two strains in your Journal to battle them here.",
+                            color = WpMuted, fontSize = 12.sp)
+                    } else {
+                        val a = journal[battleA.coerceIn(0, journal.size - 1)]
+                        val b = journal[battleB.coerceIn(0, journal.size - 1)]
+                        BattleHero(nameA = a.first, nameB = b.first,
+                            ratingA = a.second, ratingB = b.second,
+                            accent = accent)
+                        listOf("A" to battleA, "B" to battleB).forEach { (label, selected) ->
+                            Text("Fighter $label", color = WpMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                journal.forEachIndexed { index, entry ->
+                                    FilterChip(selected = selected == index, onClick = {
+                                        if (label == "A") battleA = index else battleB = index
+                                    }, label = { Text("${entry.first} (${entry.second}/5)", fontSize = 11.sp) })
+                                }
+                            }
+                        }
+                        Text("${a.first}: ${a.second}/5${if (a.third.isNotBlank()) " — ${a.third}" else ""}  ⚔️  " +
+                            "${b.first}: ${b.second}/5${if (b.third.isNotBlank()) " — ${b.third}" else ""}",
+                            color = ConceptText, fontSize = 12.sp)
+                        Button(onClick = {
+                            onChatVerdict(
+                                "Strain battle! ${a.first} (I rated it ${a.second}/5" +
+                                    (if (a.third.isNotBlank()) ", effects: ${a.third}" else "") +
+                                    ") vs ${b.first} (${b.second}/5" +
+                                    (if (b.third.isNotBlank()) ", effects: ${b.third}" else "") +
+                                    "). For a ${vibe.name.lowercase()} vibe tonight, who wins and why? Keep it fun.")
+                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                            Text("Ask SeshBud for the verdict")
+                        }
+                    }
+                }
+                "groundme" -> GroundMePage(
+                    accent = accent, settings = wave3Settings,
+                    doses = wave3Doses,
+                    breathing = breathing,
+                    breathPhaseLabel = breathPhases[breathPhaseIdx],
+                    breathCycles = breathCycles,
+                    breathScale = breathScale,
+                    onToggleBreathing = { breathing = !breathing },
+                    state = wave3, accountScope = accountScope,
+                    onExit = { onCloseToolPage() },
+                    onOpenSettings = onOpenSettings,
+                    onStatus = { status = it; onStatus(it) })
+                "onset" -> OnsetSimulatorPage(
+                    accent = accent, settings = wave3Settings,
+                    dosesToday = wave3Doses, state = wave3,
+                    onStatus = { status = it; onStatus(it) })
+                "cure" -> CureTrackerPage(
+                    accent = accent, token = token, api = api,
+                    accountScope = accountScope,
+                    stashItems = wave3Stash,
+                    settings = wave3Settings, state = wave3,
+                    onStatus = { status = it; onStatus(it) })
+                "vape" -> VapeDabPage(
+                    accent = accent, settings = wave3Settings,
+                    accountScope = accountScope, state = wave3,
+                    onStatus = { status = it; onStatus(it) })
+                "terpene-menu" -> TerpeneMenuPage(
+                    accent = accent, token = token, api = api,
+                    stashItems = wave3Stash,
+                    onStatus = { status = it; onStatus(it) })
+                "soundscapes" -> SoundscapePage(
+                    accent = accent,
+                    onOpenTool = { id -> openTool(id) },
+                    onStatus = { status = it; onStatus(it) })
+                "coa-qr" -> CoaQrPage(
+                    accent = accent, token = token, api = api,
+                    onStatus = { status = it; onStatus(it) })
             }
         }
+    }
 
-        // Sleepy wind-down overlay: progressive dim + breathing + countdown.
-        if (windEndMs != null) {
+    // --- 2.2.2 surfaces: index rows, tool pages, pop-up menu -------------
+    @Composable
+    fun PinButton(tool: ToolkitLogic.ToolDef) {
+        val pinned = tool.id in pinnedIds
+        TextButton(
+            onClick = { togglePin(tool) },
+            modifier = Modifier.size(48.dp)
+                .semantics {
+                    contentDescription = if (pinned)
+                        "Unpin ${tool.title}" else "Pin ${tool.title}"
+                },
+            contentPadding = PaddingValues(0.dp)
+        ) {
+            Text("📌", fontSize = 16.sp,
+                color = if (pinned) accent else WpMuted.copy(alpha = 0.45f))
+        }
+    }
+
+    @Composable
+    fun BadgeChip(badge: String) {
+        Surface(color = accent.copy(alpha = 0.22f),
+            shape = RoundedCornerShape(999.dp)) {
+            Text(badge, color = ConceptText, fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+        }
+    }
+
+    /** Index row: tapping opens the tool's own page. */
+    @Composable
+    fun ToolkitToolRow(tool: ToolkitLogic.ToolDef) {
+        val badge = badgeFor(tool)
+        Surface(
+            color = WpPanel,
+            border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth()
+                .depthSurface(20.dp, elevation = 0.8f).pressTilt3d()
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable { openTool(tool.id) }
+                    .semantics {
+                        contentDescription =
+                            "Open ${tool.title}. ${tool.description}"
+                    }
+                    .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(color = accent.copy(alpha = 0.18f), shape = CircleShape) {
+                    Text(tool.icon, fontSize = 20.sp,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(tool.title, color = ConceptText,
+                        fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(tool.description, color = WpMuted, fontSize = 11.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (badge != null) {
+                        Spacer(Modifier.height(4.dp))
+                        BadgeChip(badge)
+                    }
+                }
+                PinButton(tool)
+                Text("›", color = accent, fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(end = 10.dp))
+            }
+        }
+    }
+
+    /** One cell in the pop-up grid. */
+    @Composable
+    fun PopupToolCell(tool: ToolkitLogic.ToolDef, modifier: Modifier = Modifier) {
+        val badge = badgeFor(tool)
+        Surface(
+            color = WpPanel,
+            border = androidx.compose.foundation.BorderStroke(1.dp,
+                if (badge != null) accent.copy(alpha = 0.8f) else GlassBorder),
+            shape = RoundedCornerShape(18.dp),
+            modifier = modifier.height(104.dp)
+                .depthSurface(18.dp, elevation = 0.8f).pressTilt3d()
+                .clickable { openTool(tool.id) }
+                .semantics {
+                    contentDescription = "Open ${tool.title}" +
+                        (badge?.let { ". $it" } ?: "")
+                }
+        ) {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(tool.icon, fontSize = 22.sp, maxLines = 1)
+                Text(tool.shortLabel, color = ConceptText, fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(badge ?: tool.category, color = if (badge != null) accent else WpMuted,
+                    fontSize = 9.sp, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
+
+    @Composable
+    fun PopupToolGrid(title: String, tools: List<ToolkitLogic.ToolDef>) {
+        if (tools.isEmpty()) return
+        Text(title, color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        tools.chunked(4).forEach { rowTools ->
+            Row(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowTools.forEach { tool ->
+                    PopupToolCell(tool, Modifier.weight(1f))
+                }
+                repeat(4 - rowTools.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+
+    /** Floating Toolkit pop-up: pinned, recent, then all tools
+     * (scrollable grid, readable labels). */
+    @Composable
+    fun ToolkitPopup() {
+        var appeared by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { appeared = true }
+        val popupProgress by animateFloatAsState(
+            if (appeared) 1f else 0f, tween(240), label = "toolkitPopupRise")
+        val sections = ToolkitLogic.popupSections(pinnedIds, recentIds)
+        Dialog(
+            onDismissRequest = onDismissPopup,
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                color = SheetColor,
+                border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder),
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .heightIn(max = 680.dp)
+                    .popupRise(popupProgress)
+                    .depthSurface(28.dp, elevation = 1.6f)
+            ) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState())
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("🧰 Toolkit", color = ConceptText,
+                                fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("Tap a tool — it opens on its own page.",
+                                color = WpMuted, fontSize = 12.sp)
+                        }
+                        TextButton(onClick = onDismissPopup,
+                            modifier = Modifier.size(48.dp)
+                                .semantics { contentDescription = "Close Toolkit menu" },
+                            contentPadding = PaddingValues(0.dp)) {
+                            Text("✕", color = accent, fontSize = 18.sp)
+                        }
+                    }
+                    if (activeNow.isNotEmpty()) {
+                        Surface(
+                            color = accent.copy(alpha = 0.20f),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, accent),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("● Active now", color = ConceptText,
+                                    fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                activeNow.forEach { active ->
+                                    Text(active.label + "  ›", color = ConceptText,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .clickable { openTool(active.id) }
+                                            .semantics {
+                                                contentDescription = "Open ${active.label}"
+                                            }
+                                            .padding(vertical = 6.dp))
+                                }
+                            }
+                        }
+                    }
+                    PopupToolGrid("📌 Pinned", sections.pinned)
+                    PopupToolGrid("Recent", sections.recent)
+                    PopupToolGrid("All tools", sections.all)
+                    Button(
+                        onClick = onOpenIndex,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = Color(0xFF07130B))
+                    ) {
+                        Text("Open full Toolkit", fontWeight = FontWeight.Bold)
+                    }
+                    Text("Search, categories, pins and recents live in the full Toolkit.",
+                        color = WpMuted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+
+    /** Full organized Toolkit index (2.2.1 layout, rows open tool pages). */
+    @Composable
+    fun ToolkitIndex() {
+        Dialog(
+            onDismissRequest = onBack,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false)
+        ) {
+        DepthEnterBox("toolkit-index", Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().background(WpNight).statusBarsPadding()) {
+            Scaffold(containerColor = Color.Transparent, topBar = {
+                TopAppBar(title = { Text("Toolkit 🧰", color = ConceptText) },
+                    navigationIcon = {
+                        TextButton(onClick = onBack,
+                            modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("‹ Back", color = accent)
+                        }
+                    },
+                    actions = {
+                        TextButton(onClick = onOpenPopup,
+                            modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("🧰 Menu", color = accent)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = WpNight))
+            }, bottomBar = { bottomBar() }) { pad ->
+                Column(Modifier.fillMaxSize().padding(pad)) {
+                    Column(
+                        Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WpSectionTitle("SESH TOOLS · ${vibe.emoji} ${vibe.name.uppercase()} VIBE", accent)
+                        OutlinedTextField(
+                            value = toolkitQuery,
+                            onValueChange = { toolkitQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Search tools") },
+                            placeholder = { Text("Try ground, cure, dab, timer, food…") },
+                            singleLine = true,
+                            trailingIcon = {
+                                if (toolkitQuery.isNotBlank()) {
+                                    TextButton(onClick = { toolkitQuery = "" },
+                                        modifier = Modifier.size(48.dp)
+                                            .semantics { contentDescription = "Clear search" },
+                                        contentPadding = PaddingValues(0.dp)) {
+                                        Text("✕", color = accent, fontSize = 16.sp)
+                                    }
+                                }
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = ConceptText,
+                                unfocusedTextColor = ConceptText,
+                                focusedContainerColor = GlassPanel,
+                                unfocusedContainerColor = GlassPanel,
+                                focusedBorderColor = accent,
+                                unfocusedBorderColor = GlassBorder,
+                                focusedLabelColor = accent,
+                                unfocusedLabelColor = WpMuted,
+                                cursorColor = accent)
+                        )
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            (listOf<String?>(null) + ToolkitLogic.categories).forEach { category ->
+                                FilterChip(
+                                    selected = toolkitCategory == category,
+                                    onClick = { toolkitCategory = category },
+                                    label = { Text(category ?: "All", fontSize = 12.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = accent,
+                                        selectedLabelColor = Color(0xFF07130B),
+                                        containerColor = GlassPanel,
+                                        labelColor = ConceptText),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = toolkitCategory == category,
+                                        borderColor = GlassBorder,
+                                        selectedBorderColor = accent)
+                                )
+                            }
+                        }
+                        if (activeNow.isNotEmpty()) {
+                            Surface(
+                                color = accent.copy(alpha = 0.20f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, accent),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("● Active now", color = ConceptText,
+                                        fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    activeNow.forEach { active ->
+                                        Text(active.label + "  ›", color = ConceptText,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier.fillMaxWidth()
+                                                .clickable { openTool(active.id) }
+                                                .semantics {
+                                                    contentDescription =
+                                                        "Open ${active.label}"
+                                                }
+                                                .padding(vertical = 6.dp))
+                                    }
+                                }
+                            }
+                        }
+                        if (recentIds.isNotEmpty() && toolkitQuery.isBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Recent", color = WpMuted, fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.width(8.dp))
+                                Row(
+                                    Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ToolkitLogic.recentTools(recentIds).forEach { tool ->
+                                        Surface(
+                                            color = GlassPanel,
+                                            border = androidx.compose.foundation.BorderStroke(
+                                                1.dp, GlassBorder),
+                                            shape = RoundedCornerShape(999.dp),
+                                            modifier = Modifier.clickable { openTool(tool.id) }
+                                                .semantics {
+                                                    contentDescription =
+                                                        "Open recent tool ${tool.title}"
+                                                }
+                                        ) {
+                                            Text("${tool.icon} ${tool.title}",
+                                                color = ConceptText, fontSize = 12.sp,
+                                                modifier = Modifier.padding(
+                                                    horizontal = 10.dp, vertical = 8.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (status.isNotBlank()) Text(status, color = accent, fontSize = 12.sp)
+                    }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(toolkitRows, key = { it.key }) { row ->
+                            when {
+                                row.header != null -> Text(row.header, color = accent,
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(top = 6.dp))
+                                row.tool != null -> ToolkitToolRow(row.tool)
+                                else -> Column(
+                                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("🔍", fontSize = 28.sp)
+                                    Text("No tools match \"$toolkitQuery\".",
+                                        color = ConceptText, fontWeight = FontWeight.Bold)
+                                    Text("Try ground, cure, dab, timer, food or share.",
+                                        color = WpMuted, fontSize = 12.sp)
+                                    OutlinedButton(onClick = {
+                                        toolkitVm.clearSearchAndCategory()
+                                        status = "Search cleared — all tools shown."
+                                    }) { Text("Clear search", color = accent) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+        }
+    }
+
+    /** A tool's own dedicated page. */
+    @Composable
+    fun ToolkitToolPage(tool: ToolkitLogic.ToolDef) {
+        val badge = badgeFor(tool)
+        Dialog(
+            onDismissRequest = onCloseToolPage,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false)
+        ) {
+        DepthEnterBox(tool.id, Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().background(WpNight).statusBarsPadding()) {
+            Scaffold(containerColor = Color.Transparent, topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("${tool.icon} ${tool.title}", color = ConceptText,
+                                fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tool.category, color = WpMuted, fontSize = 11.sp,
+                                maxLines = 1)
+                        }
+                    },
+                    navigationIcon = {
+                        TextButton(onClick = onCloseToolPage,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                                .semantics {
+                                    contentDescription = "Back from ${tool.title}"
+                                }) {
+                            Text("‹ Back", color = accent)
+                        }
+                    },
+                    actions = {
+                        PinButton(tool)
+                        TextButton(onClick = onOpenPopup,
+                            modifier = Modifier.size(48.dp)
+                                .semantics { contentDescription = "Open Toolkit menu" },
+                            contentPadding = PaddingValues(0.dp)) {
+                            Text("🧰", fontSize = 18.sp)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = WpNight))
+            }, bottomBar = { bottomBar() }) { pad ->
+                Column(
+                    Modifier.fillMaxSize().padding(pad)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(tool.description, color = WpMuted, fontSize = 13.sp,
+                        lineHeight = 18.sp)
+                    if (badge != null) BadgeChip(badge)
+                    if (status.isNotBlank()) Text(status, color = accent, fontSize = 12.sp)
+                    WpCard { ToolkitToolBody(tool.id) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onOpenIndex,
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                            Text("🧰 All tools", color = accent)
+                        }
+                        OutlinedButton(onClick = onOpenPopup,
+                            modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                            Text("Pop-up menu", color = accent)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+            // Sleepy wind-down overlay: progressive dim + breathing +
+            // countdown. Leaving the page keeps it running.
+        if (tool.id == "wind-down" && windEndMs != null) {
             Box(
                 Modifier.fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.25f + windProgress * 0.70f)),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(horizontal = 24.dp)) {
                     Box(
                         Modifier.size(84.dp)
                             .graphicsLayer(scaleX = breathScale, scaleY = breathScale)
@@ -1411,13 +2274,33 @@ internal fun ToolkitScreen(
                     Text(fmtClock(windLeftMs / 1000), color = WpGold,
                         fontSize = 34.sp, fontWeight = FontWeight.Black)
                     Text("Dimming slowly… breathe with the orb.", color = WpMuted, fontSize = 12.sp)
-                    OutlinedButton(onClick = {
-                        windEndMs = null
-                        breathing = false
-                        status = "Wind-down cancelled."
-                    }) { Text("Cancel wind-down", color = accent) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            windEndMs = null
+                            breathing = false
+                            status = "Wind-down cancelled."
+                        }, modifier = Modifier.heightIn(min = 52.dp)) {
+                            Text("Cancel wind-down", color = accent)
+                        }
+                        OutlinedButton(onClick = {
+                            status = "Wind-down keeps running 🌙"
+                            onCloseToolPage()
+                        }, modifier = Modifier.heightIn(min = 52.dp)) {
+                            Text("Leave — keep running", color = accent)
+                        }
+                    }
                 }
             }
         }
+        }
+        }
+        }
     }
+
+    // Surface layering: index under tool page under pop-up. The host
+    // itself never leaves the composition, so tool state survives.
+    if (showIndex) ToolkitIndex()
+    val pageTool = openToolId?.let { ToolkitLogic.toolById(it) }
+    if (pageTool != null) ToolkitToolPage(pageTool)
+    if (showPopup) ToolkitPopup()
 }

@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "flower",
+    "amountLabel": "0.5g",
+    "strainName": "Blue Dream",
+    "idempotencyKey": "7d8f2a1c-4b3e-4a9d-8c6f-1e2b3c4d5e6f"
+  },
+  "requestHeaderAlternative": "Idempotency-Key: 7d8f2a1c-4b3e-4a9d-8c6f-1e2b3c4d5e6f",
+  "created": {
+    "dose": {
+      "id": "5b8f2c1e-7a4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "session_id": null,
+      "method": "flower",
+      "amount_label": "0.5g",
+      "mg": null,
+      "strain_name": "Blue Dream",
+      "logged_at": "2026-12-31T15:00:00.000Z",
+      "onset_feeling_at": null,
+      "onset_peak_at": null
+    },
+    "deduped": false
+  },
+  "duplicate": {
+    "dose": {
+      "id": "5b8f2c1e-7a4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "session_id": null,
+      "method": "flower",
+      "amount_label": "0.5g",
+      "mg": null,
+      "strain_name": "Blue Dream",
+      "logged_at": "2026-12-31T15:00:00.000Z",
+      "onset_feeling_at": null,
+      "onset_peak_at": null
+    },
+    "deduped": true
+  },
+  "notes": "POST /v1/doses: first request 201 deduped:false; retry with same key (body idempotencyKey and/or Idempotency-Key header, UUID) 200 deduped:true with the original dose and no repeated side effects — clients must skip stash deduction when deduped is true. No key = legacy behavior. Same contract inside POST /v1/actions/execute log_dose payload; result carries deduped too."
+}

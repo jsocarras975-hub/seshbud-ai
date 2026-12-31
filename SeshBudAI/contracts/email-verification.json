@@ -1,0 +1,40 @@
+{
+  "alreadyVerified": {
+    "emailVerified": true,
+    "message": "This email is already verified.",
+    "ok": true
+  },
+  "confirmInvalid": {
+    "code": "verification_invalid",
+    "error": "This verification link is invalid or has expired. Request a new one from the app."
+  },
+  "confirmOk": {
+    "emailVerified": true,
+    "message": "Email verified. Thanks!",
+    "ok": true
+  },
+  "requestOk": {
+    "emailVerified": false,
+    "message": "Verification email sent. Open the link within 24 hours to verify this email.",
+    "ok": true
+  },
+  "sessionUser": {
+    "email": "bud@example.com",
+    "emailVerified": false,
+    "id": "3f8a2c1e-7b4d-4e5a-9c6f-1a2b3c4d5e6f"
+  },
+  "status": {
+    "emailVerified": false,
+    "emailVerifiedAt": null,
+    "verificationAvailable": true
+  },
+  "throttled": {
+    "code": "verification_throttled",
+    "error": "A verification email was just sent. Wait a moment before asking for another.",
+    "retryAfterSeconds": 42
+  },
+  "unavailable": {
+    "code": "verification_unavailable",
+    "error": "Verification email isn't set up on this server yet. Your account keeps working unverified."
+  }
+}

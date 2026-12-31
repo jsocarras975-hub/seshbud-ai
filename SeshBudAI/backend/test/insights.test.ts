@@ -20,7 +20,9 @@ test('computeSweetSpot returns helpful empty state when no logs exist', () => {
   assert.deepEqual(res.topTerpenes, []);
   assert.equal(res.weeklySpend.estimated, null);
   assert.deepEqual(res.wellnessAverages, { days: 0, mood: null, sleep: null, pain: null });
-  assert.deepEqual(res.stashRunway, { totalGrams: 0, dailyRateGrams: null, estimatedDaysLeft: null });
+  assert.equal(res.stashRunway.totalGrams, 0);
+  assert.equal(res.stashRunway.dailyRateGrams, null);
+  assert.equal(res.stashRunway.estimatedDaysLeft, null);
   assert.equal(res.insights.length, 1);
   assert.match(res.insights[0], /Log a few doses/i);
 });
@@ -68,7 +70,11 @@ test('computeSweetSpot excludes edibles from weekly spend and merges strains cas
   assert.equal(res.topTerpenes[0].count, 2);
   // 30-day wellness averages and stash runway.
   assert.deepEqual(res.wellnessAverages, { days: 3, mood: 4.3, sleep: 3.7, pain: 1.7 });
-  assert.deepEqual(res.stashRunway, { totalGrams: 10, dailyRateGrams: 0.14, estimatedDaysLeft: 70 });
+  assert.equal(res.stashRunway.totalGrams, 10);
+  assert.equal(res.stashRunway.allStashGrams, 10);
+  assert.equal(res.stashRunway.excludedEdibleGrams, 0);
+  assert.equal(res.stashRunway.dailyRateGrams, 0.14);
+  assert.equal(res.stashRunway.estimatedDaysLeft, 70);
   assert.ok(res.insights.some(line => /runway/i.test(line)));
   assert.ok(res.insights.some(line => /30-day check-in averages/i.test(line)));
 });

@@ -47,29 +47,8 @@ import org.json.JSONObject
 // --- proposed actions ---------------------------------------------------------
 
 /** Parse an `actions` array (chat / stream-done / propose) tolerantly. */
-internal fun parseProposedActions(container: JSONObject?): List<ProposedAction> {
-    if (container == null) return emptyList()
-    val arr = container.optJSONArray("actions")
-        ?: container.optJSONObject("proposedActions")?.optJSONArray("actions")
-        ?: return emptyList()
-    val out = mutableListOf<ProposedAction>()
-    for (i in 0 until arr.length()) {
-        val o = arr.optJSONObject(i) ?: continue
-        val type = o.optString("type", o.optString("kind", "action"))
-        val label = o.optString("label", o.optString("title", ""))
-            .ifBlank { type.replace('_', ' ').replaceFirstChar { it.uppercase() } }
-        val payload = o.optJSONObject("payload") ?: o.optJSONObject("params")
-            ?: JSONObject()
-        out += ProposedAction(
-            id = o.optString("id", o.optString("actionId", "")),
-            type = type,
-            label = label,
-            payloadJson = payload.toString(),
-            requiresConfirmation = o.optBoolean("requiresConfirmation",
-                o.optBoolean("requires_confirmation", true)))
-    }
-    return V2Logic.dedupeActions(out)
-}
+internal fun parseProposedActions(container: JSONObject?): List<ProposedAction> =
+    Hotfix241.parseProposedActionsMap(container?.toPlainMap())
 
 /** Local edible guardrail action when the backend proposed nothing. */
 internal fun localEdibleAction(userText: String, waitMinutes: Int): ProposedAction? {
@@ -247,7 +226,7 @@ internal fun SweetSpotCard(token: String?, api: WpApi, accent: Color) {
             }
             r.optJSONObject("weeklySpend")?.let { ws ->
                 if (!ws.isNull("estimated")) {
-                    bits += "7d spend: ${V2Logic.formatMoney(ws.optDouble("estimated"))}"
+                    bits += Hotfix241.valueConsumedLabel(ws.optDouble("estimated"))
                 }
             }
             detail = bits.joinToString(" · ")
@@ -277,48 +256,9 @@ internal fun SweetSpotCard(token: String?, api: WpApi, accent: Color) {
 
 // --- label scanner ------------------------------------------------------------------
 
-private data class ScanDraft(
-    var strain: String = "", var type: String = "flower", var grams: String = "",
-    var thcPercent: String = "", var cbdPercent: String = "",
-    var terpenes: String = "", var pricePerGram: String = "",
-    var notes: String = "", var effects: String = ""
-)
-
-private fun scanDraftFrom(result: JSONObject): ScanDraft {
-    val o = result.optJSONObject("label") ?: result.optJSONObject("scan")
-        ?: result.optJSONObject("result") ?: result
-    fun str(vararg keys: String): String {
-        for (key in keys) {
-            val v = o.opt(key)
-            if (v != null && v != JSONObject.NULL) {
-                val s = if (v is JSONArray) {
-                    (0 until v.length()).map { v.optString(it) }
-                        .filter { it.isNotBlank() }.joinToString(", ")
-                } else v.toString()
-                if (s.isNotBlank() && s != "null") return s
-            }
-        }
-        return ""
-    }
-    fun numText(vararg keys: String): String {
-        val raw = str(*keys)
-        val parsed = V2Logic.parseScannedNumber(raw)
-        return parsed?.let {
-            if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()
-        } ?: ""
-    }
-    return ScanDraft(
-        strain = str("strain", "strainName", "strain_name", "name", "productName"),
-        type = V2Logic.normalizeScanType(str("type", "method", "category")),
-        grams = numText("grams", "weightGrams", "weight", "netWeight"),
-        thcPercent = numText("thcPercent", "thc_percent", "thc"),
-        cbdPercent = numText("cbdPercent", "cbd_percent", "cbd"),
-        terpenes = str("terpenes", "terpeneProfile"),
-        pricePerGram = numText("pricePerGram", "price_per_gram"),
-        notes = str("notes", "brand", "dispensary"),
-        effects = str("effects", "effect")
-    )
-}
+// 2.4.1: ScanDraft + envelope parsing live in Hotfix241 (the backend
+// returns {extraction:{...}, manualEntry:false}).
+private typealias ScanDraft = Hotfix241.ScanDraft
 
 /**
  * Pick or take a photo of a product label, send it to POST /v1/scan/label,
@@ -344,8 +284,9 @@ internal fun LabelScannerSheet(
                 val result = api("/v1/scan/label", JSONObject()
                     .put("imageData", base64).put("imageMime", "image/jpeg"),
                     token, "POST")
-                draft = scanDraftFrom(result)
-                status = "Check the details, fix anything, then save."
+                val parse = Hotfix241.scanDraftFromMap(result.toPlainMap())
+                draft = parse.draft
+                status = Hotfix241.scanStatus(parse)
             } catch (e: Exception) {
                 status = e.message ?: "Couldn't read that label. Try a clearer photo."
                 // Still let the user type it in manually.
@@ -406,10 +347,11 @@ internal fun LabelScannerSheet(
                 .navigationBarsPadding().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("📷 Scan a label", color = ConceptText, fontSize = 18.sp,
+            Text("📷 Scan a label or COA", color = ConceptText, fontSize = 18.sp,
                 fontWeight = FontWeight.Black)
             Text("Snap a dispensary label and SeshBud fills in strain, THC/CBD, " +
-                "terpenes and price. You confirm before anything saves.",
+                "terpenes and price. Or use the COA section below with a " +
+                "lab link / pasted lab text. You confirm before anything saves.",
                 color = ConceptMuted, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy, onClick = {
@@ -484,14 +426,10 @@ internal fun LabelScannerSheet(
                 OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(),
                     label = { Text("Notes / brand") }, singleLine = true)
 
-                fun chemBody(): JSONObject {
-                    val body = JSONObject()
-                    thc.toDoubleOrNull()?.let { body.put("thcPercent", it) }
-                    cbd.toDoubleOrNull()?.let { body.put("cbdPercent", it) }
-                    if (terpenes.isNotBlank()) body.put("terpenes", terpenes.trim())
-                    pricePerGram.toDoubleOrNull()?.let { body.put("pricePerGram", it) }
-                    return body
-                }
+                // 2.4.1: terpenes as a JSON array; blank chem fields
+                // as explicit null so clearing a field clears it.
+                fun chemBody(): JSONObject = Hotfix241.chemPayloadMap(
+                    thc, cbd, terpenes, pricePerGram).toJsonObject()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = !busy && strain.isNotBlank(), onClick = {
                         busy = true
@@ -505,7 +443,7 @@ internal fun LabelScannerSheet(
                                 onStatus("Saved ${strain.trim()} to your stash 🌿")
                                 onDismiss()
                             } catch (e: Exception) {
-                                status = e.message ?: "Couldn't save to stash"
+                                status = "Save failed: " + (e.message ?: "couldn't save to stash. Try again.")
                             }
                             busy = false
                         }
@@ -526,13 +464,17 @@ internal fun LabelScannerSheet(
                                 onStatus("Saved ${strain.trim()} to your journal 📓")
                                 onDismiss()
                             } catch (e: Exception) {
-                                status = e.message ?: "Couldn't save to journal"
+                                status = "Save failed: " + (e.message ?: "couldn't save to journal. Try again.")
                             }
                             busy = false
                         }
                     }) { Text("Save to journal", color = accent) }
                 }
             }
+            // 2.6.0 Wave 3: COA mode (link/text, confirm-before-save).
+            CoaScannerSection(
+                accent = accent, token = token, api = api,
+                onStatus = onStatus, onSaved = onDismiss)
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -571,7 +513,10 @@ internal fun promptBiometric(
                 }
             })
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(if (DiscreetMode.isDiscreet(context)) "Daily Notes" else "Unlock SeshBud")
+            .setTitle(if (StageBLogic.shouldHideRealContent(
+                    DiscreetMode.isDiscreet(context),
+                    DecoyStore.isActive(context)))
+                    "Daily Notes" else "Unlock SeshBud")
             .setSubtitle("Confirm it's you")
             .setAllowedAuthenticators(
                 BiometricManager.Authenticators.BIOMETRIC_WEAK or
@@ -583,22 +528,55 @@ internal fun promptBiometric(
     }
 }
 
-/** Full-screen lock: biometric first, PIN fallback, never a dead end. */
+/**
+ * Full-screen lock: biometric first, PIN fallback, never a dead end.
+ * 2.8.0 Stage B: a PIN matching the decoy hash opens the decoy
+ * notes surface via [onDecoyUnlocked] instead of the real app.
+ * Biometrics always open the real app, never the decoy. A wrong
+ * PIN looks and counts exactly the same whether or not a decoy
+ * PIN exists (StageBLogic.decideUnlock).
+ */
 @Composable
-internal fun AppLockScreen(accent: Color, onUnlocked: () -> Unit) {
+internal fun AppLockScreen(
+    accent: Color,
+    onUnlocked: () -> Unit,
+    onDecoyUnlocked: () -> Unit = {}
+) {
     val context = LocalContext.current
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     val hasPin = remember { AppLockStore.hasPin(context) }
+    val hasDecoyPin = remember { DecoyStore.hasPin(context) }
     val canBiometric = remember { biometricAvailable(context) }
     var prompted by remember { mutableStateOf(false) }
-    var failCount by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
-    var lockoutUntilMs by androidx.compose.runtime.saveable.rememberSaveable { mutableLongStateOf(0L) }
-    val discreet = remember { DiscreetMode.isDiscreet(context) }
+    // 2.4.1: persisted in AppLockStore — relaunching the app no
+    // longer resets the cooldown.
+    var failCount by remember { mutableIntStateOf(AppLockStore.failCount(context)) }
+    var lockoutUntilMs by remember {
+        mutableLongStateOf(AppLockStore.lockoutUntilMs(context)) }
+    var lockNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lockoutUntilMs) {
+        while (lockoutUntilMs > System.currentTimeMillis()) {
+            lockNowMs = System.currentTimeMillis()
+            kotlinx.coroutines.delay(500)
+        }
+        lockNowMs = System.currentTimeMillis()
+    }
+    // While the decoy was last active, the lock screen itself stays
+    // neutral (no Bud, no stash/journal wording) until a real unlock.
+    val discreet = remember {
+        StageBLogic.shouldHideRealContent(
+            DiscreetMode.isDiscreet(context), DecoyStore.isActive(context))
+    }
+    // Biometric success is always a real unlock, never the decoy.
+    val onBiometricUnlocked: () -> Unit = {
+        DecoyStore.setActive(context, false)
+        onUnlocked()
+    }
     LaunchedEffect(Unit) {
         if (canBiometric && !prompted) {
             prompted = true
-            promptBiometric(context, onUnlocked) { error = it }
+            promptBiometric(context, onBiometricUnlocked) { error = it }
         }
     }
     Scaffold(containerColor = Color.Transparent) { pad ->
@@ -625,7 +603,7 @@ internal fun AppLockScreen(accent: Color, onUnlocked: () -> Unit) {
             Spacer(Modifier.height(20.dp))
             if (canBiometric) {
                 Button(onClick = {
-                    promptBiometric(context, onUnlocked) { error = it }
+                    promptBiometric(context, onBiometricUnlocked) { error = it }
                 }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accent, contentColor = Color(0xFF07130B))) {
@@ -633,33 +611,59 @@ internal fun AppLockScreen(accent: Color, onUnlocked: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
             }
-            if (hasPin) {
+            if (hasPin || hasDecoyPin) {
                 OutlinedTextField(pin, { pin = it.filter { c -> c.isDigit() }.take(8) },
                     Modifier.fillMaxWidth(), label = { Text("PIN") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     shape = RoundedCornerShape(999.dp))
                 Spacer(Modifier.height(10.dp))
-                Button(enabled = pin.length >= 4, onClick = {
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (now < lockoutUntilMs) {
-                        val secs = ((lockoutUntilMs - now) / 1000L).coerceAtLeast(1L)
-                        error = "Too many attempts. Try again in ${secs}s."
+                val lockRemainingMs = Hotfix241.pinLockoutRemainingMs(
+                    lockoutUntilMs, lockNowMs)
+                if (lockRemainingMs > 0L) {
+                    Text(Hotfix241.pinLockoutMessage(lockRemainingMs),
+                        color = Color(0xFFFFC46B), fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                }
+                Button(enabled = pin.length >= 4 && lockRemainingMs <= 0L,
+                    onClick = {
+                    val now = System.currentTimeMillis()
+                    val remaining = Hotfix241.pinLockoutRemainingMs(
+                        lockoutUntilMs, now)
+                    if (remaining > 0L) {
+                        error = Hotfix241.pinLockoutMessage(remaining)
                         pin = ""
                         return@Button
                     }
-                    if (AppLockStore.verifyPin(context, pin)) {
-                        failCount = 0; lockoutUntilMs = 0L; pin = ""; onUnlocked()
-                    } else {
-                        failCount += 1
+                    // Verify both hashes (when a decoy exists) so
+                    // timing and errors reveal nothing about it.
+                    val realMatches = AppLockStore.verifyPin(context, pin)
+                    val decoyMatches = DecoyStore.hasPin(context) &&
+                        DecoyStore.verifyPin(context, pin)
+                    when (StageBLogic.decideUnlock(
+                        realMatches, decoyMatches, biometric = false)) {
+                        StageBLogic.UnlockSurface.REAL -> {
+                            AppLockStore.recordPinSuccess(context)
+                            DecoyStore.setActive(context, false)
+                            failCount = 0; lockoutUntilMs = 0L; pin = ""
+                            onUnlocked()
+                        }
+                        StageBLogic.UnlockSurface.DECOY -> {
+                            AppLockStore.recordPinSuccess(context)
+                            DecoyStore.setActive(context, true)
+                            failCount = 0; lockoutUntilMs = 0L; pin = ""
+                            onDecoyUnlocked()
+                        }
+                        StageBLogic.UnlockSurface.REJECTED -> {
+                        val (count, until) =
+                            AppLockStore.recordPinFailure(context, now)
+                        failCount = count; lockoutUntilMs = until
+                        lockNowMs = now
                         pin = ""
-                        if (failCount >= 5) {
-                            val mult = 1L shl (failCount - 5).coerceAtMost(4)
-                            val delayMs = (30_000L * mult).coerceAtMost(300_000L)
-                            lockoutUntilMs = now + delayMs
-                            error = "Too many attempts. Locked for ${delayMs / 1000L}s."
-                        } else {
-                            error = "Wrong PIN. Try again (${5 - failCount} left before cooldown)."
+                        error = if (until > now)
+                            Hotfix241.pinLockoutMessage(until - now)
+                        else "Wrong PIN. Try again (${5 - count} left before cooldown)."
                         }
                     }
                 }, modifier = Modifier.fillMaxWidth(),
@@ -668,13 +672,13 @@ internal fun AppLockScreen(accent: Color, onUnlocked: () -> Unit) {
                     Text("Unlock with PIN")
                 }
             }
-            if (!hasPin && !canBiometric) {
+            if (!hasPin && !hasDecoyPin && !canBiometric) {
                 // Lock was enabled on another device / biometrics removed:
                 // never trap the user — let them in and point at Settings.
                 Text("No PIN or biometrics set up on this device.",
                     color = ConceptMuted, fontSize = 12.sp)
                 Spacer(Modifier.height(10.dp))
-                Button(onClick = onUnlocked, modifier = Modifier.fillMaxWidth(),
+                Button(onClick = onBiometricUnlocked, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = accent, contentColor = Color(0xFF07130B))) {
                     Text("Continue — set a PIN in Settings")
@@ -704,24 +708,54 @@ internal fun galleryMetaFromJson(item: JSONObject): V2Logic.GalleryMeta {
     return V2Logic.GalleryMeta(favorite, tags)
 }
 
-/** Device-only favorite/tags for local (non-cloud) gallery images. */
+/**
+ * Device-only favorite/tags for local (non-cloud) gallery images,
+ * namespaced by account scope (2.4.1). Legacy unscoped meta is
+ * copied to the claiming account only; other accounts see nothing.
+ */
 internal fun localGalleryMeta(
-    context: android.content.Context, name: String
+    context: android.content.Context, name: String, scope: String
+): V2Logic.GalleryMeta =
+    // 2.7.0 Stage A: Room metadata cache after a verified
+    // migration; legacy prefs are the backup + fallback.
+    LocalFirstStore.galleryMeta(context, name, scope)
+        ?: legacyLocalGalleryMeta(context, name, scope)
+
+internal fun legacyLocalGalleryMeta(
+    context: android.content.Context, name: String, scope: String
 ): V2Logic.GalleryMeta = try {
-    val raw = context.getSharedPreferences("seshbud_gallery_meta",
-        android.content.Context.MODE_PRIVATE).getString(name, null)
-    if (raw == null) V2Logic.GalleryMeta(false, emptyList())
-    else galleryMetaFromJson(JSONObject(raw))
+    if (scope.isBlank()) V2Logic.GalleryMeta(false, emptyList())
+    else {
+        val prefs = context.getSharedPreferences("seshbud_gallery_meta",
+            android.content.Context.MODE_PRIVATE)
+        val scopedKey = Hotfix241.scopedMetaKey(name, scope)
+        var raw = prefs.getString(scopedKey, null)
+        if (raw == null && AccountScopeStore.claimLegacy(context, scope)) {
+            raw = prefs.getString(name, null)
+            if (raw != null) prefs.edit().putString(scopedKey, raw).apply()
+        }
+        if (raw == null) V2Logic.GalleryMeta(false, emptyList())
+        else galleryMetaFromJson(JSONObject(raw))
+    }
 } catch (_: Exception) { V2Logic.GalleryMeta(false, emptyList()) }
 
 internal fun saveLocalGalleryMeta(
-    context: android.content.Context, name: String, meta: V2Logic.GalleryMeta
+    context: android.content.Context, name: String,
+    meta: V2Logic.GalleryMeta, scope: String
 ) {
+    if (scope.isBlank()) return
+    if (LocalFirstStore.saveGalleryMeta(context, name, meta, scope)) {
+        return
+    }
+    DiagnosticsLog.record(
+        context, scope, "gallery-meta",
+        "Gallery meta save used the legacy on-device store")
     try {
         context.getSharedPreferences("seshbud_gallery_meta",
             android.content.Context.MODE_PRIVATE).edit()
-            .putString(name, JSONObject().put("favorite", meta.favorite)
-                .put("tags", JSONArray(meta.tags)).toString())
+            .putString(Hotfix241.scopedMetaKey(name, scope),
+                JSONObject().put("favorite", meta.favorite)
+                    .put("tags", JSONArray(meta.tags)).toString())
             .apply()
     } catch (_: Exception) { /* best-effort */ }
 }

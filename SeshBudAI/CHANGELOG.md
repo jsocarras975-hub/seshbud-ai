@@ -1,5 +1,474 @@
 # Changelog
 
+## 3.0.0 — Stage D: Final Consolidation (Waves 1-3 + Stages A-C complete)
+- Full regression sweep: Android phone + Wear unit tests, backend
+  unit tests, web pure-logic tests, and every contracts/ fixture
+  (19) now parsed by backend (zod schemas), Android, and Web —
+  a new fixture without client coverage fails a test. Fixed a
+  stale integration-test health-version assertion (still 2.7.0).
+  Integration suite syntax-checked; running it needs real
+  PostgreSQL (CI provides it) — not run locally, stated plainly.
+- Consistency fixes: version strings 3.0.0/vc36 everywhere (phone,
+  wear, backend, web, service-worker cache, COA user-agent);
+  in-app About / What's New in Settings; web toolkit index now
+  lists all 15 tools (was "12", missing terpene/menu, COA,
+  soundscapes); web hydration reminder now honors the reminder
+  setting + local quiet hours 22:00-08:00 like Android; stale
+  "2.0 backend" copy replaced; web a11y pass (focus-visible,
+  44px header/tab targets, drawer dialog role + aria-expanded,
+  lounge canvas role, light color-scheme declared).
+- Env docs completed: GROQ_DEEP_MODEL, GROQ_MEMORY_MODEL,
+  PG_POOL_MAX, TRUST_PROXY, NODE_ENV documented in
+  backend/.env.example (every var the code reads is now listed).
+- PRIVACY/TERMS now cover sesh rooms, decoy PIN, passkeys, email
+  verification, Wear OS, diagnostics, COA fetch, Resend mail,
+  rate-limit records, web token storage, and export scope.
+  Counsel placeholders (effective date, governing law) remain.
+- CI: web job runs app.js/stagec.js checks + web tests (incl.
+  contract fixtures); Android job adds lintVitalRelease for phone
+  + wear and verifies the wear APK signer too.
+- Android consistency fixes from the Stage D audit: DST-safe
+  daily reminders (wall-clock, no spring/fall drift), soundscape
+  notification + tile error toast discreet/decoy-aware, generic
+  pre-render widget layout (no real labels flash), soundscapes
+  tool icon no longer duplicates playlists, custom instructions
+  capped at the backend's 1000 chars so sync can't wedge,
+  mic/attach/avatar/accent-swatch accessibility semantics +
+  48dp targets, accent row scrolls on small screens, dead
+  edible-notification code removed. Known remaining: widget/tile
+  picker static labels and Wear labels can't be runtime-swapped
+  (documented in DEPLOY-3.0.md limitations via README).
+- DEPLOY-3.0.md added: exact ordered deploy runbook (env vars,
+  additive db:init by wave, assetlinks/passkey steps, backend
+  then web, smoke tests, rollback). NOT executed — push/deploy
+  remains Juan's decision; live backend/web remain 2.1.0.
+- Dependencies: npm audit endpoint is policy-blocked in this
+  environment (403), so no audit result is claimed; npm outdated
+  shows only in-range patches (@aws-sdk/client-s3, @fastify/jwt,
+  tsx) and held majors — frozen for consolidation, upgrade after
+  deploy with tests green.
+
+## 2.9.0 — 3.0 Stage C: Intelligence + COA Complete + Email Verification + Web Parity
+- Terpene fingerprint + menu ranking (Android + Web, backend scoring
+  mirror + contract fixture): rating-weighted dominant terpenes and
+  effect tendencies from your own logged strains, sample-size honesty
+  ("not enough data yet" below 3 rated strains with terpenes), paste a
+  menu to rank by fingerprint fit + price value with explain-why per
+  item. Anecdotal only, no medical claims; THC shown, never scored.
+- Procedural soundscapes (Android + Web): rain/forest/fire/night/lofi
+  pad synthesized on-device, no audio assets. Play/pause, sleep timer
+  with fade, volume; Android runs as a foreground media service with
+  Pause/Stop notification and mixes with breathing/wind-down/Ground Me.
+- COA complete: QR scan by snap-or-pick photo decoded on-device
+  (ZXing, no camera permission, no live preview — stated in UI);
+  decoded URL shown and confirmed before any fetch (SSRF-guarded
+  backend fetch reused); plain-text QR parsed locally. PDF COAs:
+  on-device file picker + dependency-free FlateDecode text extraction,
+  and backend fetch now extracts PDF text too (`extractedText`,
+  `sourceKind`); scanned/image-only PDFs say so plainly and route to
+  manual entry — never a fake parse. Confirm-before-save throughout.
+- Email verification: hashed single-use 24h tokens, throttled resend
+  (60s cooldown, 5/day), no enumeration, unverified users never
+  locked out. Mail via existing Resend env (`RESEND_API_KEY` +
+  `MAIL_FROM`, optional `EMAIL_VERIFICATION_URL_BASE`); without a
+  mailer the API honestly returns 503. Android Settings + deep links
+  (`seshbud://verify-email`, `?verify=`), Web status/resend/`?verify=`.
+- Full Web parity: JS/CSS externalized (`app.js`/`app.css`/`stagec.js`)
+  and CSP drops `unsafe-inline` for script/style; showcase themes
+  (Midnight/Daylight/Lounge/Study + classic), rotary Vibe Dial, 2.5D
+  projected drag-orbit lounge with tappable labeled objects + list
+  fallback (honest 2.5D, not WebGL), all 12 toolkit tools (cure +
+  vape/dab added), COA UI, fingerprint/menu, soundscapes, email
+  verification. Decoy/app-lock PIN remains Android-only — Web says so
+  plainly in Settings; no web decoy surface.
+- Baseline Profile: hand-written cold-start `baseline-prof.txt` +
+  ProfileInstaller (no device/emulator here to generate one; file
+  header states the Macrobenchmark collection still to do).
+- Toolkit is 15 tools on Android (terpene-menu, soundscapes, coa-qr).
+- No push/deploy in this stage; live backend/web remain 2.1.0.
+  Deploy order when approved: `db:init` first (additive
+  `email_verified_at` + verification token table), set mailer env,
+  then backend, then web.
+
+## 2.8.0 — 3.0 Stage B: Social + Decoy + Widgets + Wear
+- Ephemeral group sesh rooms (backend + Android + Web): create/join by
+  short code, host controls (close/kick), block/report, member cap,
+  1–24h TTL with auto-delete, 5s polling labeled honestly (no push).
+  Privacy by design: only the display name you choose and messages you
+  explicitly post are shared — doses, health, journal and stash are
+  never auto-shared (payload allowlist unit-tested). Needs the updated
+  backend deployed (`db:init` first); clients say so plainly against
+  the live 2.1.0 backend.
+- Decoy PIN & notes (Android): a second PIN opens a functional plain
+  notes surface with a separate on-device store; real account data,
+  gallery, toolkit and notifications stay hidden, biometric never
+  opens the decoy, wrong-PIN behavior is indistinguishable, and
+  notifications/widgets/lock screen use generic labels while the decoy
+  is active. Honest limits in Settings: it hides content behind
+  notes, it does not encrypt the device or hide the app's existence.
+- Glance widgets: Quick Log (placed widgets keep their component),
+  Sesh status/timer, Ground Me shortcut, Stash & cure (real local
+  next-burp; server runway is not invented locally). Discreet/decoy
+  generic labels, account-scoped data, deep links.
+- Quick Settings tiles: Sesh (reflects real active state; tap ends an
+  active sesh, opens the sesh screen otherwise) and Ground Me.
+- Wear OS companion (`android/wear`, same applicationId/signer):
+  quick-log dose presets, Ground Me breathing pacer, sesh timer,
+  complication. Watch↔phone Data Layer only — no token/API on the
+  watch; dose messages carry UUID idempotency keys into the phone's
+  offline queue, watch queues locally when the phone is absent and
+  clears only on phone ack. Honest connected/queued state both ends.
+- Contracts: room-create, room-join, room-message fixtures.
+- No push/deploy in this stage; live backend/web remain 2.1.0.
+  Deploy order when approved: `db:init` first (additive room tables),
+  then backend, then web. Play listing needs the Wear form factor.
+
+## 2.7.0 — 3.0 Stage A: Architecture Foundations
+- Android architecture: Session/Settings/Toolkit state extracted into
+  ViewModels with StateFlow; behavior parity is the feature (chat/sesh/
+  stash state intentionally left in the composable this stage).
+- Room local-first store (account-scoped) for the offline dose queue,
+  cure logs, and gallery metadata cache. Migration backs up the legacy
+  payload first, inserts without duplicates, read-back verifies counts/
+  hash, and only then switches reads/writes; legacy data stays as a
+  backup/fallback. Downgrade caveat: an older app reads only the frozen
+  legacy payloads, so 2.7.0+ local changes will not appear after a
+  downgrade and an already-synced legacy queued dose could re-send once.
+- Dose idempotency: every dose attempt carries a UUID
+  (`Idempotency-Key` header + `idempotencyKey` field, header-only retry
+  against older servers). Backend dedupes on (user, key) transactionally
+  and returns `deduped:true`; clients skip stash deduction on dedupe.
+- Passkeys (WebAuthn): backend register/auth options+verify, credential
+  list/revoke, Android Credential Manager + Web UI. Honest gating:
+  until the backend is deployed with `WEBAUTHN_RP_ID`/`WEBAUTHN_ORIGINS`
+  (including the Android apk-key-hash origin) and domain/assetlinks
+  verification is published, clients plainly say passkeys activate
+  after the server update; password sign-in is unchanged.
+- Session manager: token-generation session list + revoke-others
+  (stateless JWT labeled honestly), passkey revocation in Settings.
+- Diagnostics: account-scoped redacted error ring buffer with a
+  user-initiated Share diagnostics action (no tokens/PII/secrets).
+- Sync status in Settings: pending doses/settings, last sync, named
+  failures, migration status, Retry sync now.
+- Contracts: idempotency-dose, passkey-options, session-list fixtures.
+- No push/deploy in this stage; live backend/web remain 2.1.0.
+  Deploy order when approved: `db:init` first (additive), set WebAuthn
+  env + publish assetlinks, then backend, then web.
+
+### 3.0 staged roadmap (Juan: "all of it", expanded "add all features too")
+- Stage A 2.7.0 (this): architecture foundations above.
+- Stage B 2.8.0: group sesh rooms + decoy PIN + Glance widgets +
+  Quick Settings tile + Wear OS companion (quick-log, Ground Me
+  breathing, sesh timer complications, honest pairing state).
+- Stage C 2.9.0: terpene fingerprint + menu ranking, procedural
+  soundscapes, QR-camera COA scan + COA PDF parsing, email
+  verification, full Web parity (showcase themes, Vibe Dial, 3D lounge,
+  all 12 tools, cure/COA UI) with externalized JS/CSS to drop
+  unsafe-inline CSP, Baseline Profile attempt.
+- Stage D 3.0.0: final consolidation (done — see top entry).
+
+## 2.6.0 — Wave 3: Ground Me, Onset Simulator, Cure Log, COA Fetch
+- Ground Me (web, client-side — works against the live 2.1.0 backend
+  today): breathing pacer, hydration/snack/rest prompts, plain
+  reassurance, emergency guidance (chest pain, trouble breathing,
+  fainting, suicidal thoughts → local emergency number / 988 in the
+  US), trusted-contact name from settings with share/SMS actions that
+  only fire on tap, and an exit that stops the pacer. Quick-chip and
+  Toolkit entry points.
+- Onset simulator (web, client-side): planned method/mg/offset sketched
+  as stacked fast-typical to slow-typical range bands with a
+  middle-typical path. Ranges are labeled estimates with wide
+  uncertainty; the chart never claims where you personally are in the
+  range. Edible plans carry an anti-double-dose warning tied to your
+  re-dose buffer, and plans over your daily soft cap say so.
+- Settings (backend schema + web UI): autoLockTimeoutMinutes,
+  pauseAutoMemory, excludeJournalFromContext, excludeStashFromContext,
+  unitsSystem, currencyCode, dailySoftCapMg, redoseBufferMinutes,
+  shaderBudget, groundMeContactName. groundMeContactPhone stays
+  local-only on the device — the strict backend schema rejects it.
+  Against live 2.1.0, web saves everything else and queues the new
+  keys for the updated server, saying so plainly.
+- Context switches enforced server-side: excludeJournal/Stash OR with
+  the contextSources toggles (either disabling wins, the source is
+  neither fetched nor injected); pauseAutoMemory stops new auto-memory
+  extraction while saved memories still inject unless the Memories
+  source is off. Needs the backend deploy to take effect.
+- Cure log (backend, needs deploy + `db:init`): additive `cure_logs`
+  table plus optional cure window/target columns on stash items.
+  `GET /v1/cure?stashItemId=`, `POST /v1/cure`, `DELETE /v1/cure/:id`,
+  own-only, validated, plain errors; included in data export.
+- COA fetch (backend, needs deploy): `POST /v1/coa/fetch` reads a lab
+  COA link and extracts strain/THC/CBD/terpenes/batch/lab/test date —
+  never guessed, nulls when unstated. SSRF-guarded (https only, no URL
+  credentials, DNS answers checked for private/reserved ranges,
+  redirects revalidated, 5s/512KB caps, HTML/text/JSON only; PDFs
+  degrade to manual entry). Every failure is `manualEntry:true` with a
+  plain message, never a 500 leak.
+- Contracts: `contracts/coa-extraction.json` and
+  `contracts/cure-entry.json` added; settings fixture extended with
+  the Wave 3 keys; backend tests parse all fixtures.
+- No push/deploy in this wave; live web/backend remain 2.1.0. Web
+  Ground Me/simulator work now; cure, COA, context enforcement and
+  Wave 3 settings sync need the backend deploy Juan approves
+  separately (`db:init` first — schema changes are additive).
+
+## 2.5.0 — Wave 2: Hardening, Privacy & Performance
+- Gallery thumbnails + quota: uploads carry a small JPEG thumbnail;
+  the vault grid loads signed, short-lived thumbnail URLs lazily and
+  fetches the full image only when opened (no more one full-image
+  request per tile). Per-account quota (image count + total bytes)
+  with a plain "vault is full" message and usage shown in the vault
+  and profile. Against the live 2.1.0 backend (no thumbnails/usage)
+  web falls back to loading full images as tiles scroll into view,
+  a couple at a time, and says so.
+- Password reset + sign-out-all: "Forgot password?" emails a reset
+  link that lands on web (`/?reset=…`, stripped from the URL on
+  load); Profile can sign out all other devices while keeping the
+  current session. Both degrade with plain feedback against older
+  servers (404 = needs the updated server; 503 = reset email not
+  configured) — nothing fails silently. Reset email needs
+  `RESEND_API_KEY` + `MAIL_FROM` set at deploy time.
+- Login throttling hardened server-side; prompt/memory hardening,
+  with auto-learned memories labeled by source and a "Recently
+  learned" review (last 7 days) with Undo/Keep on web.
+- Shader budget: background-smoke cost capped so weak hardware
+  keeps a smooth frame rate; Android CSV export parity with web.
+- Web parity: vault upload from the browser, recently-learned
+  memory review, reset/sign-out-all, usage display; settings saves
+  merge instead of clobbering keys web doesn't know (Android depth,
+  showcase themes, timezone round-trip untouched).
+- Headers/CSP tightened on web (form-action, frame-src, font/media
+  sources, upgrade-insecure-requests; API origin allowed for signed
+  gallery thumbnails). Inline script/style remain because the web
+  client is a single self-contained file.
+- No push/deploy in this wave; live web/backend remain 2.1.0 and
+  every new surface degrades gracefully against them. `db:init`
+  changes are additive. Baseline on-device profile skipped — no
+  device run in this wave.
+
+## 2.4.1 — Wave 1: Contract & Correctness Hotfix (Android versionCode 30)
+- Scanner contract fixed: Android reads the backend {extraction,
+  manualEntry} envelope and populates the form; empty/failed scans
+  say so plainly.
+- Terpenes save as arrays on every path; blank THC/CBD/price/
+  terpenes send explicit nulls so fields can be cleared. Backend
+  validation stays strict.
+- Timezone correctness: device IANA timezone in settings drives
+  check-in day, doses-today, Sweet Spot hour buckets and local-
+  midnight rollover (backend source + web + Android displays).
+  Works against live 2.1.0 with graceful degradation; full effect
+  needs the backend deploy Juan approves separately.
+- Settings contract: backend schema accepts depthIntensity,
+  depthUltraMigrated and timezone; web colorMode handles showcase
+  themes without sending "" or corrupting the other client;
+  settings sync failure is never silent ("saved on this phone,
+  sync failed — will retry") with retry on change/launch/online.
+- Orbit idle spring-back clock fixed; offline queue evicts
+  permanent 4xx (except 401/429) with plain feedback instead of
+  wedging; PIN lockout persists across force-stop; sesh-card back
+  honors hide toggles; local gallery/toolkit/favorites/playlists
+  are scoped per account with safe migration (no images wiped).
+- Spend/runway math honest: estimated value consumed, edibles
+  excluded consistently, labels say what the number is
+  (Android + web + backend agree).
+- Streaming emits done before async memory extraction;
+  regenerate no longer duplicates the user message.
+- Hydration reminders only during an active sesh and outside
+  quiet hours (22:00-08:00 local default); wind-down completes
+  at 0:00 with feedback; end-sesh clears local state only on
+  server success or queues a retry; Pomodoro survives leaving
+  its card.
+- Shared contract fixtures in contracts/ are parsed by both
+  Android unit tests and backend tests, so client/backend drift
+  fails a test. Backend source version aligned to 2.4.1.
+  No push/deploy in this wave; live backend/web remain 2.1.0.
+
+## 2.4.0 — More 3D: Ultra wave (Android versionCode 29)
+- Ultra 3D intensity (Off / Subtle / Full / Ultra, searchable in
+  Settings). Stored Full upgrades to Ultra once; stored Off/Subtle
+  are preserved exactly; fresh installs default Ultra. Reduced
+  motion still caps motion; smoke toggle still honored. Adaptive
+  quality guard watches frame times and temporarily trims particle
+  counts if frames run long — it never changes the saved setting,
+  recovers when frames improve, and Settings shows its live state.
+- Bud's 3D Lounge home scene: perspective floor/rug, back-wall glow,
+  Bud center stage on a pedestal, layered smoke, orbiting
+  trichomes/leaves. Drag orbits the camera (clamped, inertia,
+  spring-back after idle, double-tap resets), phone tilt adds
+  parallax. Tappable labeled objects: stash jar -> Stash, toolkit
+  box -> Toolkit pop-up, vinyl -> Vibe playlists, easel -> Daily
+  art, sesh clock -> Sesh. Theme environments: Midnight greenhouse,
+  Daylight sunroom, Lounge lamp + vinyl wall, Study desk lamp.
+  Home cards, Vibe Dial, input capsule and chat unchanged.
+- Orbitable orb + true projected 3D particle field (perspective
+  divide, depth sorting, size/alpha fog; front points occlude the
+  art, back points hide behind it). Dragging Bud rotates the field;
+  highlight/shadow/inner smoke respond. Tap-to-talk preserved.
+- 3D transitions: screens cube/rise in, tool pages rise + rotateX,
+  pop-ups tilt with finger/phone while open, chat messages settle
+  with depth, timeline nodes gain shadow/scale. Off = flat/instant.
+- A real-state 3D hero on every tool page: edible glass jar +
+  countdown ring, munchie roulette spinning wheel whose segments
+  are the real options/favorites and which lands on the real
+  result, breathing sphere following the real phase, wind-down
+  moon/lamp dimming with remaining time, spinning vinyl + tonearm
+  (faster with a saved playlist), sesh-card 3D flip preview
+  (front art / back details), daily-art easel reveal, strain-battle
+  arena podium with winner lift/glow.
+- Floating 3D nav dock: raised glass, extruded icons, active tab
+  lifted with glow/shadow. Destinations, Menu and Toolkit pop-up
+  behavior unchanged.
+- Voice Ultra: orbiting rings + particle sphere shell reacting to
+  listening/speaking/thinking state (no fake mic level; the
+  recognizer exposes no amplitude). Transcript/hands-free kept.
+- Persona cover-flow: deeper arc, floor shadows, drag-to-spin with
+  snap to nearest persona (selection applied explicitly).
+- One-time dismissible lounge hint; never over age gate/sign-in/
+  app lock; hidden at Off. No new dependencies (Compose Canvas +
+  graphicsLayer + existing AGSL), no purple/blue anywhere.
+- Unit tests added for projection/fog/depth-sort, orbit clamp/
+  inertia/reset, Ultra migration, adaptive thresholds, lounge
+  routing catalog, roulette angle->segment, tool-hero mappings and
+  persona snap/transitions.
+
+## 2.3.0 — Full 3D makeover (Android versionCode 28)
+- 3D Bud orb: Juan's artwork gains glass-sphere shading, a moving
+  specular highlight, inner smoke at two depths, marijuana leaves
+  orbiting in front of AND behind the orb, and a contact shadow.
+  Tilt the phone or drag Bud horizontally and the layers lean at
+  different rates, springing back on release. Tap-to-talk and
+  listening/thinking/speaking states unchanged.
+- Layered smoke depth: far/mid/near smoke layers (AGSL shader and
+  the pre-API-33 fallback) drift at different speeds and lean with
+  tilt at different rates. Still real wispy smoke; Full/Subtle/Off
+  smoke setting respected.
+- 3D Vibe Dial: beveled metal-and-glass body, raised detents with
+  grooves, recessed inner well, drop shadow that shifts as it
+  spins. Drag/haptics/wrap-snap/tap/steppers unchanged.
+- Depth cards everywhere: home cards, chat timeline cards, both
+  pop-up menus, Toolkit rows/cells and tool pages get layered
+  glass, soft shadows, top edge light, sheen, and press tilt.
+  Pop-ups rise toward you instead of flat-fading.
+- Persona carousel is a cover-flow arc (center front, sides
+  rotated/shrunk/dimmed); voice-mode rings tilt into an orbit
+  around Bud (front arc bright and in front, back arc behind);
+  Bud blob gets rim light, specular highlight, contact shadow and
+  squash-and-stretch.
+- All four themes (Midnight/Daylight/Lounge/Study, plus OLED/
+  System) get coherent depth lighting from theme tokens; Daylight
+  depth is warm-brown/white, never dark-only. Material color roles
+  are now all set explicitly so chips/switches/sliders/dialogs
+  can't smuggle baseline purple/blue defaults.
+- New Settings control: 3D depth Off / Subtle / Full (searchable,
+  default Full, applies immediately, persists, syncs via the full
+  settings payload with the deployed-backend-safe subset retry).
+  System reduced motion caps motion; sensor registers only while
+  resumed; no new dependencies, Compose Canvas/graphicsLayer only.
+- One-time dismissible hint on Home ("Bud's 3D now — tilt or drag
+  him"); never over age gate/sign-in/app lock.
+- Unit tests added for tilt clamp/low-pass, parallax layers,
+  cover-flow, ring orbit, press tilt, intensity/reduced-motion
+  and theme depth-token palette. No purple/blue anywhere.
+  Backend/web untouched; NOT pushed/deployed with this build.
+
+## 2.2.2 — Pop-up menus + a page for every tool (Android versionCode 27)
+- Toolkit pop-up menu: tapping 🧰 Toolkit (nav, main menu, or any
+  Toolkit entry point) now pops up a floating menu — Active now,
+  Pinned tools, Recent tools, then all 8 tools in a quick grid with
+  live badges — plus "Open full Toolkit" for the organized index
+  (search/categories/pins/recents from 2.2.1, kept as-is).
+- Main pop-up menu: ☰ Menu in the nav bar and chat header opens a
+  grouped pop-up of every destination (Chat, Sesh, Stash, Journal,
+  Studio, Gallery/Vault, Toolkit, History, Scan label, Memory,
+  Profile & Settings) with the current screen marked. The Toolkit
+  row opens the Toolkit pop-up.
+- Each tool has its own page: Edible wait timer, Box breathing,
+  Sleepy wind-down, Vibe playlists, Munchie roulette, Sesh card,
+  Daily themed art and Strain battle each open as a dedicated page
+  (back arrow, category, live status, pin toggle, full existing
+  controls, All tools / Pop-up menu shortcuts, floating nav).
+  Index rows, pop-up cells, Active-now and Recent taps all land on
+  the tool's page; Daily art / Sesh card chips and the Lounge vinyl
+  card deep-link to their tool pages.
+- Back is predictable: tool page → Toolkit index if you came from
+  there, otherwise back to the screen under the pop-up. Switching
+  tools via the pop-up keeps the original return target.
+- Tool state survives navigation: the Toolkit host stays composed
+  for the whole session, so a running edible timer, breathing,
+  wind-down (with a "Leave — keep running" option), roulette
+  result, typed playlist links, rendered card/art and battle picks
+  are all still there when you come back. Per-account state resets
+  on account change.
+- Unit tests added for pop-up ordering/dedupe, main-menu catalog
+  completeness, and tool-page routing/return stack. No purple/blue
+  anywhere; theme-aware across Midnight/Daylight/Lounge/Study.
+  Backend/web untouched; NOT pushed/deployed with this build.
+
+## 2.2.1 — Toolkit, organized (Android versionCode 26)
+- The Toolkit is no longer one long scroll of eight always-open cards.
+  Every tool now lives in a catalog (id, icon, one-line description,
+  category, search keywords) under five categories: Sesh tools,
+  Chill & sleep, Munchies, Create & share, and Play.
+- Search at the top filters by title/description/keywords (timer,
+  food, sleep, music, share…), auto-expands matches, has a clear
+  button and an honest "no tools match" state. Category chips
+  (All + the five) combine with search.
+- Collapsible accordion cards: collapsed headers show icon, title,
+  description, a live status badge (edible time left, breathing
+  cycles, wind-down left, roulette pick, card/art ready) and a
+  chevron. Opens collapsed except a running tool (a still-running
+  edible wait is restored from the persisted notification end time)
+  or the last tool you had open.
+- Pin any tool to a Pinned section at the top (pinned tools move
+  there, never duplicate; pins persist). Recently used tools show
+  as a Recent row; tapping one clears filters, expands it and
+  scrolls to it. An "Active now" banner appears while the edible
+  timer, box breathing or wind-down is running.
+- Filtering/collapsing never loses in-progress state (timer,
+  roulette result, favorites, typed playlist links, card options,
+  battle picks, art). All existing tool behavior preserved.
+  Toolkit surfaces use the 2.2.0 theme palette tokens, so Daylight
+  is light and readable. No purple/blue anywhere.
+- Unit tests added for catalog completeness, search/category
+  filtering, pin ordering/persistence, recents, and status badges.
+  Backend/web untouched; works against the deployed backend.
+  NOT pushed/deployed with this build.
+
+## 2.2.0 — Design showcase merge (Android versionCode 25, backend 2.2.0 source)
+- Merged Juan's design showcase into the real app (implemented from its
+  descriptions/tokens; the showcase's offline mock engine did NOT
+  replace live chat): four live-switchable themes in Profile &
+  Settings — Midnight and Daylight recolored emerald/gold/cream
+  (showcase lavender removed, no purple/blue anywhere), Lounge
+  (forest/mustard/cream, serif display, vinyl/cassette home cards),
+  Study (near-black/lime, working Pomodoro focus ring). Legacy
+  Dark/Light migrate to Midnight/Daylight; OLED/System remain.
+- Rotary Vibe Dial on Home (drag with haptic detents, shortest-path
+  wrap snap, tap-to-jump, Prev/Next steppers) driving the real
+  vibe/persona/accent behavior; animated Canvas Bud blob companion
+  (idle/listening/thinking/speaking/waving) in onboarding, persona
+  picker, voice mode, history empty state and profile — Juan's orb
+  artwork stays the hero and real-smoke background is unchanged.
+- Home: orb + Vibe Dial + recent seshes + floating input capsule.
+  Chat: dashed timeline thread, frosted AI cards, gold/emerald user
+  pills, quick-reaction chips that send. Voice mode: pulsing organic
+  rings, live highlighted transcript (recognizer partials), floating
+  Stop/mute/use-text controls; hands-free preserved.
+- Onboarding welcome (waving Bud, floating snippets, skip) once after
+  the 21+ gate and sign-in. Persona carousel (Chill/Hype/Sage Bud)
+  mapping to backend personas the deployed 2.1.0 API already accepts,
+  with voice speed/pitch and reply-length presets that apply to TTS
+  and chat. History: search, real 7-day mood dot strip, mood filter
+  chips, grouped timeline cards. Profile: real stats tiles, theme
+  swatches, grouped preferences (all existing settings kept).
+- Settings sync hardened: full payload first, deployed-backend-safe
+  subset retry (the live 2.1.0 strict schema rejected newer fields);
+  backend source schema updated for showcase themes/persona and the
+  previously-rejected fields. NOT deployed/pushed with this build —
+  the app works against the live 2.1.0 backend.
+- Unit tests added for theme palette audit (no purple/blue), dial
+  math, persona mapping, mood strip/filters, Pomodoro, onboarding.
+
 ## 2.1.0 — Audit waves 1, 2 & 3 hardening (Android versionCode 24, backend/web 2.1.0)
 - Wave 3: RFC 4180 formula-safe CSV export (GET /v1/me/export/csv, web
   export buttons), Sweet Spot wellnessAverages + stashRunway (backend,

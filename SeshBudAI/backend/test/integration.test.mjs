@@ -34,7 +34,7 @@ const NOT_IMAGE = Buffer.from('this is definitely not an image at all........').
 before(async () => {
   const health = await call('GET', '/health');
   assert.equal(health.status, 200, 'API must be running for integration tests');
-  assert.equal(health.json.version, '2.1.0', '/health reports the backend release');
+  assert.equal(health.json.version, '3.0.0', '/health reports the backend release');
 });
 
 test('register, then authenticated request works', async () => {
@@ -407,6 +407,235 @@ test('Wave 2/3: X-Request-Id, conversation rename, strict patches, CSV export, a
   assert.equal(insights.status, 200);
   assert.ok(insights.json.wellnessAverages && typeof insights.json.wellnessAverages.days === 'number');
   assert.ok(insights.json.stashRunway && typeof insights.json.stashRunway.totalGrams === 'number');
+});
+
+
+test('password reset without a mailer is an honest, non-enumerating 503 (2.5.0)', async () => {
+  // CI configures no RESEND_API_KEY/MAIL_FROM, so reset email is
+  // unavailable — identically for the real account and a stranger.
+  for (const addr of [email, `nobody-${randomUUID()}@test.dev`]) {
+    const r = await call('POST', '/v1/auth/password-reset/request', { email: addr });
+    assert.equal(r.status, 503);
+    assert.equal(r.json.code, 'reset_unavailable');
+    assert.match(r.json.error, /isn't set up on this server yet/);
+  }
+  // Confirm with a bogus token is a plain 400 with no enumeration detail.
+  const confirm = await call('POST', '/v1/auth/password-reset/confirm',
+    { token: 'not-a-real-token-value', newPassword: 'password-9999' });
+  assert.equal(confirm.status, 400);
+  assert.match(confirm.json.error, /invalid or has expired/);
+  // Short new password is called out plainly.
+  const short = await call('POST', '/v1/auth/password-reset/confirm',
+    { token: 'not-a-real-token-value', newPassword: 'short' });
+  assert.equal(short.status, 400);
+  assert.match(short.json.error, /at least 10 characters/);
+});
+
+test('gallery list carries usage; binaries require signed token or Bearer (2.5.0)', async () => {
+  const list = await call('GET', '/v1/gallery', null, freshToken);
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.json.images, []);
+  assert.equal(list.json.usage.count, 0);
+  assert.equal(list.json.usage.bytes, 0);
+  assert.ok(list.json.usage.maxCount > 0);
+  assert.ok(list.json.usage.maxBytes > 0);
+  // No auth at all, and a forged signed token, are both 401.
+  const id = '00000000-0000-4000-8000-000000000000';
+  assert.equal((await call('GET', `/v1/gallery/${id}/thumb`)).status, 401);
+  assert.equal((await call('GET', `/v1/gallery/${id}/content?t=forged.token`)).status, 401);
+  // Bearer auth reaches the handler (image simply does not exist here;
+  // with no S3 in CI the honest answer is 503, never a fake binary).
+  const bearer = await call('GET', `/v1/gallery/${id}/thumb`, null, freshToken);
+  assert.ok([404, 503].includes(bearer.status));
+});
+
+test('memories report source; manual saves are manual (2.5.0)', async () => {
+  const created = await call('POST', '/v1/memories',
+    { content: 'source check memory', category: 'other' }, freshToken);
+  assert.equal(created.status, 201);
+  assert.equal(created.json.memory.source, 'manual');
+  const list = await call('GET', '/v1/memories', null, freshToken);
+  const found = list.json.memories.find(m => m.id === created.json.memory.id);
+  assert.equal(found?.source, 'manual');
+  assert.equal((await call('DELETE', `/v1/memories/${created.json.memory.id}`, null, freshToken)).status, 204);
+});
+
+test('failed logins stay generic for wrong password and unknown email (2.5.0)', async () => {
+  const wrong = await call('POST', '/v1/auth/login', { email, password: 'wrong-password' });
+  assert.equal(wrong.status, 401);
+  assert.equal(wrong.json.error, 'Email or password is incorrect');
+  const unknown = await call('POST', '/v1/auth/login',
+    { email: `ghost-${randomUUID()}@test.dev`, password: 'wrong-password' });
+  assert.equal(unknown.status, 401);
+  assert.equal(unknown.json.error, wrong.json.error);
+});
+
+test('sign-out-all revokes the old token and keeps this device in (2.5.0)', async () => {
+  const oldToken = freshToken;
+  const r = await call('POST', '/v1/auth/sign-out-all', {}, oldToken);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.message, 'Signed out on all other devices. This device stays signed in.');
+  assert.equal(r.json.user.email, email);
+  assert.ok(r.json.token && r.json.token !== oldToken);
+  assert.equal((await call('GET', '/v1/me', null, oldToken)).status, 401);
+  freshToken = r.json.token;
+  assert.equal((await call('GET', '/v1/me', null, freshToken)).status, 200);
+  // Unauthenticated sign-out-all is rejected.
+  assert.equal((await call('POST', '/v1/auth/sign-out-all', {})).status, 401);
+});
+
+test('Wave 3 settings keys round-trip; contact phone is rejected (2.6.0)', async () => {
+  const r = await call('PATCH', '/v1/me', { settings: {
+    autoLockTimeoutMinutes: 5, pauseAutoMemory: true,
+    excludeJournalFromContext: true, excludeStashFromContext: false,
+    unitsSystem: 'metric', currencyCode: 'USD', dailySoftCapMg: 50,
+    redoseBufferMinutes: 90, shaderBudget: 'auto', groundMeContactName: 'RJ'
+  } }, freshToken);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.user.settings.pauseAutoMemory, true);
+  assert.equal(r.json.user.settings.groundMeContactName, 'RJ');
+  // Local-only: the strict schema must refuse to sync a phone number.
+  assert.equal((await call('PATCH', '/v1/me',
+    { settings: { groundMeContactPhone: '+1-555-0100' } }, freshToken)).status, 400);
+  assert.equal((await call('PATCH', '/v1/me',
+    { settings: { autoLockTimeoutMinutes: 121 } }, freshToken)).status, 400);
+});
+
+test('cure log CRUD is own-only and validates humidity (2.6.0)', async () => {
+  const created = await call('POST', '/v1/cure',
+    { stashItemId: 'ci-stash-1', humidityPercent: 62, note: 'burped', burped: true }, freshToken);
+  assert.equal(created.status, 201);
+  assert.equal(created.json.entry.humidityPercent, 62);
+  assert.equal(created.json.entry.burped, true);
+  const id = created.json.entry.id;
+  const list = await call('GET', '/v1/cure?stashItemId=ci-stash-1', null, freshToken);
+  assert.equal(list.status, 200);
+  assert.ok(list.json.entries.some(e => e.id === id));
+  const other = await call('GET', '/v1/cure?stashItemId=someone-elses-item', null, freshToken);
+  assert.deepEqual(other.json.entries, []);
+  assert.equal((await call('POST', '/v1/cure',
+    { stashItemId: 'ci-stash-1', humidityPercent: 140 }, freshToken)).status, 400);
+  assert.equal((await call('GET', '/v1/cure')).status, 401);
+  assert.equal((await call('DELETE', `/v1/cure/${id}`, null, freshToken)).status, 204);
+  assert.equal((await call('DELETE', `/v1/cure/${id}`, null, freshToken)).status, 404);
+});
+
+test('COA fetch degrades to manualEntry, never 500 (2.6.0)', async () => {
+  assert.equal((await call('POST', '/v1/coa/fetch', { url: 'https://example.com/coa' })).status, 401);
+  assert.equal((await call('POST', '/v1/coa/fetch', {}, freshToken)).status, 400);
+  for (const url of ['http://example.com/coa', 'https://127.0.0.1/coa', 'https://169.254.169.254/']) {
+    const r = await call('POST', '/v1/coa/fetch', { url }, freshToken);
+    assert.equal(r.status, 200, url);
+    assert.equal(r.json.manualEntry, true, url);
+    assert.equal(r.json.extraction.thcPercent, null, url);
+    assert.ok(r.json.message, url);
+  }
+});
+
+test('ephemeral sesh rooms: create/join/message/poll/kick/block/report (2.8.0 Stage B)', async () => {
+  // Second account joins by code; rooms carry only posted text + the
+  // display name each member chose — never email/dose/health fields.
+  const guestEmail = `ci-room-${randomUUID()}@test.dev`;
+  const guest = await call('POST', '/v1/auth/register',
+    { email: guestEmail, password: 'password-1234' });
+  assert.equal(guest.status, 201);
+  const guestToken = guest.json.token;
+
+  assert.equal((await call('GET', '/v1/rooms')).status, 401);
+  const created = await call('POST', '/v1/rooms',
+    { title: 'CI room', displayName: 'HostBud', ttlHours: 1, maxMembers: 2 }, freshToken);
+  assert.equal(created.status, 201);
+  const room = created.json.room;
+  assert.match(room.code, /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+  assert.equal(room.role, 'host');
+  assert.equal(created.json.pollAfterMs, 5000);
+  assert.equal(JSON.stringify(created.json).includes('@test.dev'), false);
+
+  // Join is case/hyphen forgiving; re-join is idempotent.
+  const joined = await call('POST', '/v1/rooms/join',
+    { code: room.code.toLowerCase(), displayName: 'GuestBud' }, guestToken);
+  assert.equal(joined.status, 200);
+  assert.equal(joined.json.room.memberCount, 2);
+  assert.equal((await call('POST', '/v1/rooms/join',
+    { code: room.code, displayName: 'GuestBud' }, guestToken)).status, 200);
+
+  // Cap: maxMembers=2 and both seats are taken.
+  const thirdEmail = `ci-room3-${randomUUID()}@test.dev`;
+  const third = await call('POST', '/v1/auth/register',
+    { email: thirdEmail, password: 'password-1234' });
+  assert.equal(third.status, 201);
+  const full = await call('POST', '/v1/rooms/join',
+    { code: room.code, displayName: 'ThirdBud' }, third.json.token);
+  assert.equal(full.status, 409);
+  assert.equal(full.json.code, 'room_full');
+
+  // Message + cursor poll: only newer messages come back.
+  const posted = await call('POST', `/v1/rooms/${room.id}/messages`,
+    { body: 'hello room' }, guestToken);
+  assert.equal(posted.status, 201);
+  assert.equal(posted.json.message.displayName, 'GuestBud');
+  const poll = await call('GET',
+    `/v1/rooms/${room.id}?since=${posted.json.nextCursor}`, null, freshToken);
+  assert.equal(poll.status, 200);
+  assert.deepEqual(poll.json.messages, []);
+  assert.equal(poll.json.nextCursor, posted.json.nextCursor);
+  const all = await call('GET', `/v1/rooms/${room.id}`, null, freshToken);
+  assert.equal(all.json.messages.length, 1);
+  assert.equal((await call('POST', `/v1/rooms/${room.id}/messages`,
+    { body: 'x'.repeat(501) }, guestToken)).status, 400);
+  assert.equal((await call('POST', `/v1/rooms/${room.id}/messages`,
+    { body: '   ' }, guestToken)).status, 400);
+  // Non-member cannot read or post.
+  assert.equal((await call('GET', `/v1/rooms/${room.id}`, null, third.json.token)).status, 403);
+
+  // My rooms lists it for both members.
+  const mine = await call('GET', '/v1/rooms', null, guestToken);
+  assert.ok(mine.json.rooms.some(r => r.id === room.id && r.role === 'member'));
+
+  // Report, then host kicks: kicked member cannot rejoin.
+  const guestId = joined.json.members.find(m => m.isSelf).userId;
+  const report = await call('POST', `/v1/rooms/${room.id}/report`,
+    { userId: guestId, reason: 'CI report' }, freshToken);
+  assert.equal(report.status, 201);
+  assert.equal((await call('POST', `/v1/rooms/${room.id}/kick`,
+    { userId: room.hostUserId }, guestToken)).status, 403); // member cannot kick
+  assert.equal((await call('POST', `/v1/rooms/${room.id}/kick`,
+    { userId: guestId }, freshToken)).status, 200);
+  const rejoin = await call('POST', '/v1/rooms/join',
+    { code: room.code, displayName: 'GuestBud' }, guestToken);
+  assert.equal(rejoin.status, 403);
+  assert.equal(rejoin.json.code, 'room_kicked');
+
+  // Block: host blocks the third user, who then cannot join a new
+  // room the host creates (vague room_unavailable, never "blocked").
+  const room2 = await call('POST', '/v1/rooms',
+    { displayName: 'HostBud', ttlHours: 1 }, freshToken);
+  assert.equal(room2.status, 201);
+  const thirdJoin = await call('POST', '/v1/rooms/join',
+    { code: room2.json.room.code, displayName: 'ThirdBud' }, third.json.token);
+  assert.equal(thirdJoin.status, 200);
+  const thirdId = thirdJoin.json.members.find(m => m.isSelf).userId;
+  assert.equal((await call('POST', `/v1/rooms/${room2.json.room.id}/block`,
+    { userId: thirdId }, freshToken)).status, 200);
+  assert.equal((await call('POST', `/v1/rooms/${room2.json.room.id}/leave`,
+    {}, third.json.token)).status, 200);
+  const blockedJoin = await call('POST', '/v1/rooms/join',
+    { code: room2.json.room.code, displayName: 'ThirdBud' }, third.json.token);
+  assert.equal(blockedJoin.status, 403);
+  assert.equal(blockedJoin.json.code, 'room_unavailable');
+
+  // Host close deletes the room for everyone: plain 404 after.
+  assert.equal((await call('DELETE', `/v1/rooms/${room2.json.room.id}`,
+    null, freshToken)).status, 200);
+  assert.equal((await call('GET', `/v1/rooms/${room2.json.room.id}`,
+    null, freshToken)).status, 404);
+  assert.equal((await call('DELETE', `/v1/rooms/${room.id}`,
+    null, freshToken)).status, 200);
+
+  assert.equal((await call('DELETE', '/v1/me',
+    { password: 'password-1234' }, guestToken)).status, 204);
+  assert.equal((await call('DELETE', '/v1/me',
+    { password: 'password-1234' }, third.json.token)).status, 204);
 });
 
 test('account deletion immediately revokes its token', async () => {

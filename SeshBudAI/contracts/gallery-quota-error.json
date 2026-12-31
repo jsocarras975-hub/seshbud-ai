@@ -1,0 +1,10 @@
+{
+  "error": "Gallery full — delete some images to save more.",
+  "code": "gallery_quota_exceeded",
+  "usage": {
+    "count": 1000,
+    "bytes": 2147483648,
+    "maxCount": 1000,
+    "maxBytes": 2147483648
+  }
+}

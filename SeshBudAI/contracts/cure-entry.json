@@ -1,0 +1,28 @@
+{
+  "entry": {
+    "id": "5b8f2c1e-7a4d-4e6f-9c1a-2b3d4e5f6a7b",
+    "stashItemId": "3f8a2c1e-7b4d-4e5a-9c6f-1a2b3c4d5e6f",
+    "humidityPercent": 62,
+    "note": "Burped 10 minutes, stems still bendy",
+    "burped": true,
+    "createdAt": "2026-12-31T15:00:00.000Z"
+  },
+  "entries": [
+    {
+      "id": "5b8f2c1e-7a4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "stashItemId": "3f8a2c1e-7b4d-4e5a-9c6f-1a2b3c4d5e6f",
+      "humidityPercent": 62,
+      "note": "Burped 10 minutes, stems still bendy",
+      "burped": true,
+      "createdAt": "2026-12-31T15:00:00.000Z"
+    },
+    {
+      "id": "6c9a3d2f-8b5e-4f7a-8d2b-3c4e5f6a7b8c",
+      "stashItemId": "3f8a2c1e-7b4d-4e5a-9c6f-1a2b3c4d5e6f",
+      "humidityPercent": null,
+      "note": "",
+      "burped": true,
+      "createdAt": "2026-12-30T15:00:00.000Z"
+    }
+  ]
+}

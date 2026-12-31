@@ -1,0 +1,133 @@
+{
+  "fingerprint": {
+    "weights": {
+      "caryophyllene": 0.667,
+      "limonene": 0.5,
+      "myrcene": 0.5,
+      "pinene": -0.167,
+      "terpinolene": -0.167
+    },
+    "sampleSize": 4,
+    "totalRated": 5,
+    "confidence": "moderate",
+    "label": "Anecdotal — based on 4 rated strains in your journal, not a general rule.",
+    "topTerpenes": [
+      {
+        "name": "caryophyllene",
+        "weight": 0.667
+      },
+      {
+        "name": "limonene",
+        "weight": 0.5
+      },
+      {
+        "name": "myrcene",
+        "weight": 0.5
+      }
+    ],
+    "avoidTerpenes": [
+      {
+        "name": "terpinolene",
+        "weight": -0.167
+      },
+      {
+        "name": "pinene",
+        "weight": -0.167
+      }
+    ]
+  },
+  "items": [
+    {
+      "id": "menu-sherbet",
+      "name": "Sunset Sherbet",
+      "score": 81,
+      "matchScore": 85,
+      "valueScore": 67,
+      "similarity": 0.707,
+      "pricePerGram": 9,
+      "matchedTerpenes": [
+        "limonene",
+        "myrcene"
+      ],
+      "cautionTerpenes": [],
+      "explain": [
+        "Shares limonene and myrcene with strains you rated highly.",
+        "Priced at this menu's median ($9.00/g)."
+      ],
+      "label": "Anecdotal — based on 4 rated strains in your journal, not a general rule."
+    },
+    {
+      "id": "menu-gelato",
+      "name": "Gelato",
+      "score": 79,
+      "matchScore": 91,
+      "valueScore": 33,
+      "similarity": 0.825,
+      "pricePerGram": 12,
+      "matchedTerpenes": [
+        "caryophyllene",
+        "limonene"
+      ],
+      "cautionTerpenes": [],
+      "explain": [
+        "Shares caryophyllene and limonene with strains you rated highly.",
+        "Priced above this menu's median ($12.00/g vs $9.00/g median)."
+      ],
+      "label": "Anecdotal — based on 4 rated strains in your journal, not a general rule."
+    },
+    {
+      "id": "menu-wedding",
+      "name": "Wedding Cake",
+      "score": 73,
+      "matchScore": 91,
+      "valueScore": 0,
+      "similarity": 0.825,
+      "pricePerGram": 15,
+      "matchedTerpenes": [
+        "caryophyllene",
+        "myrcene"
+      ],
+      "cautionTerpenes": [],
+      "explain": [
+        "Shares caryophyllene and myrcene with strains you rated highly.",
+        "Priced above this menu's median ($15.00/g vs $9.00/g median)."
+      ],
+      "label": "Anecdotal — based on 4 rated strains in your journal, not a general rule."
+    },
+    {
+      "id": "menu-pineapple",
+      "name": "Pineapple Express",
+      "score": 48,
+      "matchScore": 38,
+      "valueScore": 89,
+      "similarity": -0.236,
+      "pricePerGram": 7,
+      "matchedTerpenes": [],
+      "cautionTerpenes": [
+        "terpinolene",
+        "pinene"
+      ],
+      "explain": [
+        "Contains terpinolene and pinene, which shows up in strains you rated lower.",
+        "Priced below this menu's median ($7.00/g vs $9.00/g median)."
+      ],
+      "label": "Anecdotal — based on 4 rated strains in your journal, not a general rule."
+    },
+    {
+      "id": "menu-mystery",
+      "name": "Mystery Mix",
+      "score": null,
+      "matchScore": null,
+      "valueScore": 100,
+      "similarity": null,
+      "pricePerGram": 6,
+      "matchedTerpenes": [],
+      "cautionTerpenes": [],
+      "explain": [
+        "No terpene data listed, so match is unknown — that is missing data, not a bad match.",
+        "Priced below this menu's median ($6.00/g vs $9.00/g median)."
+      ],
+      "label": "Anecdotal — based on 4 rated strains in your journal, not a general rule."
+    }
+  ]
+}

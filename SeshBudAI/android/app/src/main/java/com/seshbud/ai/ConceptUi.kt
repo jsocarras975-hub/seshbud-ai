@@ -19,6 +19,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -57,6 +59,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,7 +81,12 @@ import kotlin.math.sin
 internal data class SeshPalette(
     val bg: Color, val panel: Color, val border: Color,
     val text: Color, val muted: Color, val leaf: Color,
-    val sheet: Color, val isLight: Boolean
+    val sheet: Color, val isLight: Boolean,
+    // 2.2.0 showcase themes: theme accent/secondary + Lounge serif.
+    val accent: Color = Color(0xFFD4FF3A),
+    val secondary: Color = Color(0xFFF5C542),
+    val serifDisplay: Boolean = false,
+    val themeId: String = "midnight"
 )
 internal val DarkPalette = SeshPalette(
     bg = Color(0xFF07130B), panel = Color(0x2416311E), border = Color(0x407FB069),
@@ -91,13 +100,39 @@ internal val LightPalette = SeshPalette(
     bg = Color(0xFFF2F7E9), panel = Color(0xB3FFFFFF), border = Color(0x592E9E57),
     text = Color(0xFF14261A), muted = Color(0xFF4A6B52), leaf = Color(0xFF1E7A3C),
     sheet = Color(0xFFF7FBF0), isLight = true)
-internal val paletteState = mutableStateOf(DarkPalette)
-internal fun paletteFor(colorMode: String, systemDark: Boolean): SeshPalette = when (colorMode) {
-    "oled" -> OledPalette
-    "light" -> LightPalette
-    "system" -> if (systemDark) DarkPalette else LightPalette
-    else -> DarkPalette
+// 2.2.0 showcase theme palettes (tokens in ShowcaseLogic, audited
+// purple/blue-free). Panel/border are translucent derivatives so the
+// real-smoke background still shows through frosted surfaces.
+private fun showcasePalette(id: String): SeshPalette {
+    val t = ShowcaseLogic.themeById(id) ?: ShowcaseLogic.themes.first()
+    val accent = Color(t.accent)
+    val secondary = Color(t.secondary)
+    return SeshPalette(
+        bg = Color(t.bg),
+        panel = if (t.isLight) Color(0xB3FFFFFF)
+            else Color(t.bgElevated).copy(alpha = 0.72f),
+        border = accent.copy(alpha = if (t.isLight) 0.45f else 0.38f),
+        text = Color(t.text), muted = Color(t.textMuted),
+        leaf = if (t.isLight) Color(0xFF1E7A3C) else Color(0xFF7CF29A),
+        sheet = Color(t.bgElevated), isLight = t.isLight,
+        accent = accent, secondary = secondary,
+        serifDisplay = t.serifDisplay, themeId = t.id)
 }
+internal val MidnightPalette = showcasePalette("midnight")
+internal val DaylightPalette = showcasePalette("daylight")
+internal val LoungePalette = showcasePalette("lounge")
+internal val StudyPalette = showcasePalette("study")
+internal val paletteState = mutableStateOf(MidnightPalette)
+internal fun paletteFor(colorMode: String, systemDark: Boolean): SeshPalette =
+    when (ShowcaseLogic.migrateColorMode(colorMode)) {
+        "midnight" -> MidnightPalette
+        "daylight" -> DaylightPalette
+        "lounge" -> LoungePalette
+        "study" -> StudyPalette
+        "oled" -> OledPalette
+        "system" -> if (systemDark) MidnightPalette else DaylightPalette
+        else -> MidnightPalette
+    }
 internal val ConceptBg: Color get() = paletteState.value.bg
 internal val GlassPanel: Color get() = paletteState.value.panel
 internal val GlassBorder: Color get() = paletteState.value.border
@@ -143,6 +178,7 @@ uniform float3 tintB;
 uniform float intensity;
 uniform float lightMode;
 uniform float quality;
+uniform float2 parallax;
 
 float hash(float2 p) {
     return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
@@ -194,10 +230,12 @@ half4 main(float2 fragCoord) {
     float aspect = iResolution.x / iResolution.y;
     float2 auv = float2(uv.x * aspect, uv.y);
     float d = 0.0;
-    d += plumeLayer(auv, 0.13, 0.055, 3.1, 0.030) * 0.85;   // near, thin, slow
-    d += plumeLayer(auv, 0.57, 0.085, 4.6, 0.022) * 0.60;   // mid
+    // 2.3.0 depth layers: far smoke barely leans with tilt, near
+    // smoke leans most — parallax sells the room's depth.
+    d += plumeLayer(auv + parallax * 1.00, 0.13, 0.055, 3.1, 0.030) * 0.85;  // near
+    d += plumeLayer(auv + parallax * 0.55, 0.57, 0.085, 4.6, 0.022) * 0.60;  // mid
     if (quality > 0.5) {
-        d += plumeLayer(auv, 0.91, 0.13, 6.8, 0.015) * 0.42; // far, fine, faster
+        d += plumeLayer(auv + parallax * 0.25, 0.91, 0.13, 6.8, 0.015) * 0.42; // far
     }
     // Whisper of ambient haze so the room itself feels smoky (very low).
     float haze = fbm(float2(auv.x * 2.2, (1.0 - uv.y) * 2.0 - iTime * 0.03));
@@ -205,7 +243,7 @@ half4 main(float2 fragCoord) {
     // Exhale puffs: periodic soft clouds drifting from orb/blunt height
     // (upper-centre) sideways and up, breaking into the trail field.
     float puffCycle = fract(iTime * 0.055);
-    float2 puffC = float2(0.60 + puffCycle * 0.22, 0.30 - puffCycle * 0.20);
+    float2 puffC = float2(0.60 + puffCycle * 0.22, 0.30 - puffCycle * 0.20) + parallax * 0.8;
     float2 pd = (uv - puffC) * float2(aspect, 1.35);
     float puffN = fbm(auv * 5.0 + float2(-iTime * 0.05, iTime * 0.08));
     float puff = exp(-dot(pd, pd) * (14.0 - puffCycle * 8.0))
@@ -214,7 +252,7 @@ half4 main(float2 fragCoord) {
     // Occasional smoke ring expanding from the same source, very faint.
     float ringCycle = fract(iTime * 0.028 + 0.4);
     float ringR = 0.035 + ringCycle * 0.16;
-    float ringD = abs(length((uv - float2(0.62, 0.28)) * float2(aspect, 1.25)) - ringR);
+    float ringD = abs(length((uv - float2(0.62, 0.28) - parallax * 0.8) * float2(aspect, 1.25)) - ringR);
     float ring = exp(-ringD * ringD * 2600.0) * (1.0 - ringCycle)
         * smoothstep(0.4, 0.9, puffN) * quality;
     d += ring * 0.35;
@@ -237,9 +275,16 @@ half4 main(float2 fragCoord) {
 }
 """
 
-/** Frame clock that only advances while RESUMED (pauses in background). */
+/**
+ * Frame clock that only advances while RESUMED (pauses in
+ * background). 2.5.0: idle-capped when the adaptive guard has
+ * stepped down and nobody is interacting/listening — real elapsed
+ * time still accumulates, only the update rate drops.
+ */
 @Composable
-private fun rememberSmokeTime(active: Boolean): Float {
+private fun rememberSmokeTime(
+    active: Boolean, activeOrListening: Boolean = false
+): Float {
     var timeSec by remember { mutableFloatStateOf(0f) }
     var resumed by remember { mutableStateOf(true) }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -254,15 +299,26 @@ private fun rememberSmokeTime(active: Boolean): Float {
         owner?.lifecycle?.addObserver(observer)
         onDispose { owner?.lifecycle?.removeObserver(observer) }
     }
-    LaunchedEffect(active, resumed) {
+    LaunchedEffect(active, resumed, activeOrListening) {
         if (!active || !resumed) return@LaunchedEffect
-        var lastMs = -1L
+        var lastAdvanceMs = -1L
         while (true) {
             withFrameMillis { frameMs ->
-                if (lastMs >= 0L) {
-                    timeSec += ((frameMs - lastMs).coerceIn(0L, 100L)) / 1000f
+                val interacting = UltraOrbit.dragging ||
+                    (UltraOrbit.lastInteractMs > 0L &&
+                        frameMs - UltraOrbit.lastInteractMs < 1_500L)
+                val capMs = Wave2Logic.idleFrameCapMs(
+                    effectiveAdaptiveLevel(), interacting,
+                    activeOrListening || budActiveState.value)
+                if (lastAdvanceMs >= 0L &&
+                    Wave2Logic.shouldAdvanceClock(
+                        lastAdvanceMs, frameMs, capMs)
+                ) {
+                    timeSec += ((frameMs - lastAdvanceMs)
+                        .coerceIn(0L, 250L)) / 1000f
+                    lastAdvanceMs = frameMs
                 }
-                lastMs = frameMs
+                if (lastAdvanceMs < 0L) lastAdvanceMs = frameMs
             }
         }
     }
@@ -343,19 +399,76 @@ internal fun SmokeBackground(accent: Color, mode: String = "Full") {
     val intensity = (if (subtle) 0.30f else 0.62f) * (if (light) 0.55f else 1f)
     if (android.os.Build.VERSION.SDK_INT >= 33) {
         val shader = remember { android.graphics.RuntimeShader(SMOKE_AGSL) }
-        Canvas(Modifier.fillMaxSize()) {
+        // 2.5.0: at the adaptive guard's lowest step the smoke
+        // renders into a half-size target (quarter of the pixels)
+        // and is scaled up. Smoke is soft; the look holds. If the
+        // offscreen draw ever fails on a device, we fall back to
+        // drawing the shader directly and stay there.
+        val smokeScale = Wave2Logic.smokeRenderScale(
+            effectiveAdaptiveLevel())
+        var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
+        var lowResFailed by remember { mutableStateOf(false) }
+        val lowResBitmap = remember(surfaceSize, smokeScale) {
+            if (smokeScale < 1f && surfaceSize.width > 0 &&
+                surfaceSize.height > 0
+            ) {
+                val (tw, th) = Wave2Logic.smokeTargetSize(
+                    surfaceSize.width, surfaceSize.height,
+                    effectiveAdaptiveLevel())
+                try {
+                    android.graphics.Bitmap.createBitmap(
+                        tw, th, android.graphics.Bitmap.Config.ARGB_8888)
+                } catch (_: Exception) { null }
+            } else null
+        }
+        val lowResPaint = remember { android.graphics.Paint() }
+        Canvas(Modifier.fillMaxSize().onSizeChanged { surfaceSize = it }) {
+            val useLowRes = lowResBitmap != null && !lowResFailed
             shader.setFloatUniform("iTime", timeSec * if (subtle) 0.6f else 1f)
-            shader.setFloatUniform("iResolution", size.width, size.height)
+            if (useLowRes) {
+                shader.setFloatUniform("iResolution",
+                    lowResBitmap.width.toFloat(),
+                    lowResBitmap.height.toFloat())
+            } else {
+                shader.setFloatUniform("iResolution", size.width, size.height)
+            }
             shader.setFloatUniform("tintA", animatedAccent.red, animatedAccent.green,
                 animatedAccent.blue)
             shader.setFloatUniform("tintB", partner.red, partner.green, partner.blue)
             shader.setFloatUniform("intensity", intensity)
             shader.setFloatUniform("lightMode", if (light) 1f else 0f)
             shader.setFloatUniform("quality", if (subtle) 0f else 1f)
-            drawRect(brush = androidx.compose.ui.graphics.ShaderBrush(shader))
+            val motion = depthMotionScale() * if (subtle) 0.6f else 1f
+            shader.setFloatUniform("parallax",
+                DepthTilt.totalX() * 0.024f * motion,
+                DepthTilt.totalY() * 0.015f * motion)
+            if (useLowRes) {
+                try {
+                    lowResBitmap.eraseColor(0)
+                    lowResPaint.shader = shader
+                    android.graphics.Canvas(lowResBitmap).drawRect(
+                        0f, 0f, lowResBitmap.width.toFloat(),
+                        lowResBitmap.height.toFloat(), lowResPaint)
+                    drawImage(
+                        image = lowResBitmap.asImageBitmap(),
+                        dstSize = IntSize(
+                            size.width.toInt(), size.height.toInt()),
+                        filterQuality =
+                            androidx.compose.ui.graphics.FilterQuality.Medium)
+                } catch (_: Exception) {
+                    lowResFailed = true
+                    shader.setFloatUniform(
+                        "iResolution", size.width, size.height)
+                    drawRect(brush =
+                        androidx.compose.ui.graphics.ShaderBrush(shader))
+                }
+            } else {
+                drawRect(brush = androidx.compose.ui.graphics.ShaderBrush(shader))
+            }
         }
     } else {
         // Fallback: parallax noise tiles rising, tinted, low alpha.
+        // 2.3.0: near tile leans more with tilt than the far tile.
         val tileA = remember { makeSmokeTile(13) }
         val tileB = remember { makeSmokeTile(57) }
         val imgA = remember(tileA) { tileA.asImageBitmap() }
@@ -368,7 +481,11 @@ internal fun SmokeBackground(accent: Color, mode: String = "Full") {
             layers.forEachIndexed { index, (img, speed, alpha) ->
                 val tileH = size.height * 1.15f
                 val offsetY = ((timeSec * speed) % 1f) * tileH
-                val swayX = sin(timeSec * 0.11f + index * 2.1f) * size.width * 0.02f
+                val layerDepth = if (index == 0) 1f else 0.45f
+                val swayX = sin(timeSec * 0.11f + index * 2.1f) * size.width * 0.02f +
+                    DepthLogic.parallaxPx(layerDepth, DepthTilt.totalX(),
+                        depthMotionScale() * if (subtle) 0.6f else 1f,
+                        size.width * 0.035f)
                 var y = -tileH + offsetY
                 while (y < size.height) {
                     drawImage(
@@ -404,7 +521,8 @@ private fun OrbSmokeOverlay(
     partner: Color,
     intensity: Float,
     timeSec: Float,
-    highQuality: Boolean
+    highQuality: Boolean,
+    parallaxDepth: Float = 1f
 ) {
     val light = paletteState.value.isLight
     if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -417,6 +535,10 @@ private fun OrbSmokeOverlay(
             shader.setFloatUniform("intensity", intensity)
             shader.setFloatUniform("lightMode", if (light) 1f else 0f)
             shader.setFloatUniform("quality", if (highQuality) 1f else 0f)
+            val motion = depthMotionScale()
+            shader.setFloatUniform("parallax",
+                DepthTilt.totalX() * 0.030f * motion * parallaxDepth,
+                DepthTilt.totalY() * 0.018f * motion * parallaxDepth)
             drawRect(brush = androidx.compose.ui.graphics.ShaderBrush(shader))
         }
     } else {
@@ -521,7 +643,10 @@ internal fun BudOrb(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
     expression: String = "Chill",
-    speaking: Boolean = false
+    speaking: Boolean = false,
+    // 2.5.0: false inside the lounge, whose consolidated particle
+    // passes already carry the orb's density (no duplicate passes).
+    showParticles: Boolean = true
 ) {
     val hero = size >= 110.dp
     val sleepy = expression == "Sleepy" && !active && !listening && !speaking
@@ -561,9 +686,36 @@ internal fun BudOrb(
         animationSpec = infiniteRepeatable(tween(190), RepeatMode.Reverse),
         label = "orbTalk"
     )
-    val orbTimeSec = rememberSmokeTime(active = true)
+    val orbTimeSec = rememberSmokeTime(
+        active = true,
+        activeOrListening = active || listening || speaking)
     val leafPath = remember { cannabisLeafPath() }
     val smokeMode = smokeModeState.value
+    // 2.3.0 drag parallax: horizontal drag leans Bud's layers; springs
+    // back on release. Tap-to-talk and vertical scrolling untouched.
+    val depthMotion = depthMotionScale()
+    var orbDragging by remember { mutableStateOf(false) }
+    var orbDragX by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(orbDragging) {
+        if (!orbDragging && orbDragX != 0f) {
+            var lastMs = -1L
+            while (kotlin.math.abs(orbDragX) > 0.002f) {
+                withFrameMillis { frameMs ->
+                    if (lastMs >= 0L) {
+                        val dt = (frameMs - lastMs).coerceIn(0L, 64L) / 1000f
+                        orbDragX *= kotlin.math.exp(-dt * 5.5f)
+                        DepthTilt.dragX.floatValue = orbDragX
+                    }
+                    lastMs = frameMs
+                }
+            }
+            orbDragX = 0f
+            DepthTilt.dragX.floatValue = 0f
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { DepthTilt.dragX.floatValue = 0f }
+    }
     val smokeIntensity = (when {
         speaking -> 0.52f
         thinking -> 0.40f
@@ -579,7 +731,27 @@ internal fun BudOrb(
     }
     Box(
         modifier.size(size)
-            .semantics { contentDescription = "Bud orb — tap to talk" }
+            .semantics { contentDescription = "Bud orb — tap to talk, drag to tilt" }
+            .then(
+                if (depthMotion > 0f) Modifier.pointerInput(size) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { orbDragging = true },
+                        onDragEnd = { orbDragging = false },
+                        onDragCancel = { orbDragging = false }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        orbDragX = DepthLogic.clampTilt(
+                            orbDragX + dragAmount / (size.value * 1.6f))
+                        DepthTilt.dragX.floatValue = orbDragX
+                        // Orbit the 3D particle field with the drag.
+                        UltraOrbit.yaw.floatValue = UltraLogic.clampYaw(
+                            UltraOrbit.yaw.floatValue +
+                                UltraLogic.dragToYaw(dragAmount,
+                                    size.value * 3f, depthMotion))
+                        UltraOrbit.touch()
+                    }
+                } else Modifier
+            )
             .clickable { onTap() },
         contentAlignment = Alignment.Center
     ) {
@@ -587,6 +759,22 @@ internal fun BudOrb(
         Canvas(Modifier.fillMaxSize()) {
             val center = Offset(this.size.width / 2f, this.size.height / 2f)
             val w = this.size.width
+            // 2.3.0 contact shadow: grounds the orb, slides against
+            // the tilt like a real light source would move it.
+            val shadowShift = DepthLogic.parallaxPx(
+                -0.8f, DepthTilt.totalX(), depthMotion, w * 0.045f)
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(DepthLogic.depthTokens(
+                            paletteState.value.themeId).shadow)
+                            .copy(alpha = if (paletteState.value.isLight)
+                                0.28f else 0.55f),
+                        Color.Transparent),
+                    center = Offset(center.x + shadowShift, w * 0.90f),
+                    radius = w * 0.42f),
+                topLeft = Offset(center.x - w * 0.42f + shadowShift, w * 0.82f),
+                size = androidx.compose.ui.geometry.Size(w * 0.84f, w * 0.16f))
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -645,14 +833,19 @@ internal fun BudOrb(
                     LeafSpec(0.12f, 0.88f, 0.044f, 5.4f, -24f, BudGreen)
                 )
                 val shown = if (subtleLeaves) specs.take(3) else specs
-                shown.forEach { spec ->
+                shown.forEachIndexed { leafIndex, spec ->
                     val twinkle = 0.5f + 0.5f * sin(orbTimeSec * 2.6f + spec.phase)
                     val flash = twinkle * twinkle
                     val alpha = (0.18f + 0.82f * flash) *
                         (if (subtleLeaves) 0.45f else 0.95f)
                     val scale = spec.r * w * (0.78f + 0.38f * flash)
-                    val driftX = sin(orbTimeSec * 0.55f + spec.phase) * w * 0.008f
-                    val driftY = kotlin.math.cos(orbTimeSec * 0.42f + spec.phase * 1.3f) * w * 0.010f
+                    val leafDepth = if (leafIndex % 2 == 0) -0.55f else 0.35f
+                    val driftX = sin(orbTimeSec * 0.55f + spec.phase) * w * 0.008f +
+                        DepthLogic.parallaxPx(leafDepth, DepthTilt.totalX(),
+                            depthMotion, w * 0.030f)
+                    val driftY = kotlin.math.cos(orbTimeSec * 0.42f + spec.phase * 1.3f) * w * 0.010f +
+                        DepthLogic.parallaxPx(leafDepth, DepthTilt.totalY(),
+                            depthMotion, w * 0.020f)
                     val sway = sin(orbTimeSec * 0.8f + spec.phase) * 14f
                     // Soft glow behind the leaf at flash peak.
                     drawCircle(
@@ -670,6 +863,14 @@ internal fun BudOrb(
                 }
             }
         }
+        // 2.4.0 projected 3D particle field, back half (hidden
+        // behind the art). Smoke Off hides particles too.
+        if (showParticles && hero && depthMotion > 0f &&
+            smokeMode != "Off"
+        ) {
+            ParticleFieldCanvas(animatedAccent, front = false,
+                modifier = Modifier.fillMaxSize())
+        }
         // The artwork, framed.
         Box(
             Modifier
@@ -681,7 +882,19 @@ internal fun BudOrb(
                     val s = breathe + if (speaking) talkT * 0.010f else 0f
                     scaleX = s
                     scaleY = s
-                    translationY = if (speaking) -talkT * 5f else 0f
+                    // 2.3.0 glass-sphere lean: tilt/drag rotates the
+                    // artwork in 3D and shifts it against the leaves.
+                    rotationY = DepthTilt.totalX() * 8f * depthMotion
+                    rotationX = -DepthTilt.totalY() * 7f * depthMotion
+                    translationX = DepthLogic.parallaxPx(
+                        0.35f, DepthTilt.totalX(), depthMotion, 14f)
+                    translationY = (if (speaking) -talkT * 5f else 0f) +
+                        DepthLogic.parallaxPx(
+                            0.35f, DepthTilt.totalY(), depthMotion, 10f)
+                    cameraDistance = 14f * density
+                    shadowElevation = 18f *
+                        DepthLogic.shadingScale(depthIntensityState.value)
+                    shape = frameShape
                 }
                 .clip(frameShape)
                 .border(
@@ -714,13 +927,57 @@ internal fun BudOrb(
                 Box(Modifier.fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.30f)))
             }
+            // Inner smoke at two depths (hero + Full): the back layer
+            // leans against the tilt, the front layer with it.
+            if (hero && depthMotion >= 0.99f && smokeMode != "Off") {
+                OrbSmokeOverlay(
+                    accent = partner,
+                    partner = animatedAccent,
+                    intensity = smokeIntensity * 0.55f,
+                    timeSec = orbTimeSec + 37f,
+                    highQuality = false,
+                    parallaxDepth = -0.7f
+                )
+            }
             OrbSmokeOverlay(
                 accent = animatedAccent,
                 partner = partner,
                 intensity = smokeIntensity,
                 timeSec = orbTimeSec,
-                highQuality = hero
+                highQuality = hero,
+                parallaxDepth = 1f
             )
+            // Glass sphere shading: moving specular highlight + rim
+            // light + bottom inner shade. Static at Off, alive at Full.
+            Canvas(Modifier.fillMaxSize()) {
+                val w = this.size.width
+                val h = this.size.height
+                val hx = w * (0.30f + DepthTilt.totalX() * 0.10f * depthMotion +
+                    UltraOrbit.yaw.floatValue * 0.08f)
+                val hy = h * (0.20f + DepthTilt.totalY() * 0.07f * depthMotion)
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.34f *
+                                DepthLogic.shadingScale(
+                                    depthIntensityState.value)),
+                            Color.Transparent),
+                        center = Offset(hx, hy), radius = w * 0.34f),
+                    topLeft = Offset(hx - w * 0.34f, hy - h * 0.30f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.68f, h * 0.60f))
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color(DepthLogic.depthTokens(
+                                paletteState.value.themeId).shadow)
+                                .copy(alpha = 0.22f *
+                                    DepthLogic.shadingScale(
+                                        depthIntensityState.value))),
+                        startY = h * 0.62f, endY = h),
+                    topLeft = Offset(0f, h * 0.62f),
+                    size = androidx.compose.ui.geometry.Size(w, h * 0.38f))
+            }
             if (thinking) {
                 Row(
                     Modifier.align(Alignment.BottomCenter)
@@ -740,6 +997,54 @@ internal fun BudOrb(
                     }
                 }
             }
+        }
+        // 2.3.0 front leaves: orbit IN FRONT of the artwork with the
+        // strongest parallax — occlusion is what sells the 3D.
+        if (depthMotion > 0f && smokeMode != "Off") {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = this.size.width
+                data class FrontLeaf(val x: Float, val y: Float, val r: Float,
+                    val phase: Float, val rot: Float, val color: Color)
+                val frontSpecs = listOf(
+                    FrontLeaf(0.16f, 0.78f, 0.062f, 1.2f, -24f, LeafGreen),
+                    FrontLeaf(0.86f, 0.30f, 0.050f, 3.9f, 28f, ConceptGold),
+                    FrontLeaf(0.70f, 0.92f, 0.040f, 5.6f, 10f, BudGreen)
+                )
+                val shownFront = if (smokeMode == "Subtle" ||
+                    depthMotion < 0.99f) frontSpecs.take(2) else frontSpecs
+                shownFront.forEach { spec ->
+                    val twinkle = 0.5f + 0.5f * sin(orbTimeSec * 2.2f + spec.phase)
+                    val alpha = (0.30f + 0.65f * twinkle * twinkle) *
+                        if (smokeMode == "Subtle") 0.5f else 0.92f
+                    val scale = spec.r * w * (0.85f + 0.30f * twinkle)
+                    val driftX = sin(orbTimeSec * 0.5f + spec.phase) * w * 0.010f +
+                        DepthLogic.parallaxPx(1.5f, DepthTilt.totalX(),
+                            depthMotion, w * 0.034f)
+                    val driftY = kotlin.math.cos(
+                        orbTimeSec * 0.4f + spec.phase) * w * 0.012f +
+                        DepthLogic.parallaxPx(1.5f, DepthTilt.totalY(),
+                            depthMotion, w * 0.024f)
+                    val sway = sin(orbTimeSec * 0.7f + spec.phase) * 16f
+                    drawCircle(
+                        color = spec.color.copy(alpha = alpha * 0.20f),
+                        radius = scale * 1.2f,
+                        center = Offset(w * spec.x + driftX, w * spec.y + driftY))
+                    withTransform({
+                        translate(w * spec.x + driftX, w * spec.y + driftY)
+                        rotate(spec.rot + sway)
+                        scale(scale, scale)
+                    }) {
+                        drawPath(leafPath, color = spec.color.copy(alpha = alpha))
+                    }
+                }
+            }
+        }
+        // 2.4.0 particle field, front half occluding the art.
+        if (showParticles && hero && depthMotion > 0f &&
+            smokeMode != "Off"
+        ) {
+            ParticleFieldCanvas(animatedAccent, front = true,
+                modifier = Modifier.fillMaxSize())
         }
         if (sleepy) {
             Text("Z z", color = ConceptGold, fontWeight = FontWeight.Black,

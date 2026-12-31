@@ -206,32 +206,30 @@ internal object V2Logic {
         }
 
     /**
-     * Spend in the last 7 days from priced items added in that window.
-     * Items are (grams, pricePerGram, addedAtMs); unknown dates are excluded
-     * (they still count toward stash value).
+     * 2.4.1: this was never "spend" — it is the value of priced stash
+     * added in the last 7 days and still on hand (see
+     * Hotfix241.weeklyAddedValue). Kept as a delegating alias so old
+     * call sites stay honest about what the number is.
      */
     fun weeklySpend(
         items: List<Triple<Double, Double?, Long>>,
         nowMs: Long
-    ): Double {
-        val cutoff = nowMs - 7 * 86_400_000L
-        return items.filter { it.third >= cutoff }
-            .sumOf { (grams, pricePerGram, _) ->
-                if (pricePerGram == null || pricePerGram <= 0.0 || grams <= 0.0) 0.0
-                else grams * pricePerGram
-            }
-    }
+    ): Double = Hotfix241.weeklyAddedValue(items, nowMs)
 
     fun formatMoney(amount: Double): String =
         "$" + "%.2f".format(java.util.Locale.US, amount.coerceAtLeast(0.0))
 
-    fun budgetLabel(weeklySpend: Double, weeklyBudget: Double): String = when {
+    /**
+     * Budget vs value ADDED this week (still on hand) — not money
+     * spent and not value consumed, and the label says so.
+     */
+    fun budgetLabel(weeklyAddedValue: Double, weeklyBudget: Double): String = when {
         weeklyBudget <= 0.0 -> "No weekly budget set."
-        weeklySpend > weeklyBudget ->
-            "⚠️ ${formatMoney(weeklySpend)} this week — over your ${formatMoney(weeklyBudget)} budget."
-        weeklySpend >= weeklyBudget * 0.8 ->
-            "${formatMoney(weeklySpend)} of ${formatMoney(weeklyBudget)} this week — getting close."
-        else -> "${formatMoney(weeklySpend)} of ${formatMoney(weeklyBudget)} this week. On track 🌿"
+        weeklyAddedValue > weeklyBudget ->
+            "⚠️ ${formatMoney(weeklyAddedValue)} of stash added this week — over your ${formatMoney(weeklyBudget)} budget."
+        weeklyAddedValue >= weeklyBudget * 0.8 ->
+            "${formatMoney(weeklyAddedValue)} of ${formatMoney(weeklyBudget)} added this week — getting close."
+        else -> "${formatMoney(weeklyAddedValue)} of ${formatMoney(weeklyBudget)} added this week. On track 🌿"
     }
 
     fun runwayLabel(totalGrams: Double, estimatedDaysLeft: Int?): String = when {
@@ -243,7 +241,15 @@ internal object V2Logic {
 
     // --- offline queue --------------------------------------------------------
 
-    data class QueuedDose(val localId: String, val bodyJson: String, val queuedAtMs: Long)
+    // 2.7.0: idempotencyKey is the dose's UUID, sent as the
+    // Idempotency-Key header (+ field) on sync so a retry can never
+    // double-log. Blank on pre-2.7.0 rows until migration derives one.
+    data class QueuedDose(
+        val localId: String,
+        val bodyJson: String,
+        val queuedAtMs: Long,
+        val idempotencyKey: String = ""
+    )
 
     /** Merge queued doses, dedupe by localId, oldest first, capped. */
     fun mergeQueue(

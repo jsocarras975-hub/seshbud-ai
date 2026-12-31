@@ -1,4 +1,4 @@
-# SeshBud AI 2.1.0 — Android, Web & Backend
+# SeshBud AI 3.0.0 — Android, Web & Backend
 
 A native Android-first AI companion with a matching web client (`web/`) and Fastify/PostgreSQL backend (`backend/`). No application code, UI components, backend code, or brand assets are inherited from Stoner Bud-E.
 
@@ -12,16 +12,29 @@ A native Android-first AI companion with a matching web client (`web/`) and Fast
 - Attach a photo from the device gallery and ask questions about it using Groq vision.
 - Generate original images in the built-in Image Studio using the OpenAI Images API.
 - Groq chat inference through the server only. The Groq key is never shipped in the APK.
-- User-controlled memory: list, add, and delete saved memories.
+- User-controlled memory: list, add, and delete saved memories;
+  auto-learned memories are labeled by source with a 7-day
+  "Recently learned" review (Undo/Keep) on web.
 - Persistent conversation history: search by title or message content, reopen, and delete conversations.
 - Editable profile preferences: display name, default persona, and spoken-reply preference.
-- Change-password flow requiring the current password.
+- Change-password flow requiring the current password, email password
+  reset (needs `RESEND_API_KEY` + `MAIL_FROM`), and sign-out-all-other-
+  devices that keeps the current session.
 - Permanent account deletion requiring password confirmation. User-owned conversations and memories are removed through database foreign-key cascades.
 - Durable S3 deletion outbox: account deletion commits safely even if object storage is offline; failed object deletions remain queued for retry.
 - Public `/ready` capability check reports database, Groq, image-generation, and cloud-gallery readiness without exposing secrets.
 - Debounced live history search.
 - Chat turns are stored transactionally after a successful Groq response.
 - Fastify request validation, rate limiting, and bcrypt password hashing.
+- 3.0 feature set (Waves 1-3 + Stages A-C): 15-tool Toolkit
+  (Ground Me, onset simulator, cure log, COA link/QR/PDF,
+  terpene fingerprint + menu ranking, soundscapes, vape/dab),
+  Room local-first store + dose idempotency, passkeys + session
+  manager, ephemeral sesh rooms, decoy PIN, Glance widgets,
+  Quick Settings tiles, Wear OS companion (`android/wear`),
+  email verification, full Web parity. Server-backed pieces
+  activate after the deploy in `DEPLOY-3.0.md`; clients degrade
+  plainly against the live 2.1.0 backend until then.
 
 ## Backend setup
 
@@ -74,13 +87,73 @@ Then sync Gradle and run the Android app configuration.
 - `GET /v1/stash`, `POST /v1/stash`, `PATCH /v1/stash/:id`, `DELETE /v1/stash/:id` — stash inventory.
 - `GET /v1/strains`, `POST /v1/strains`, `PATCH /v1/strains/:id`, `DELETE /v1/strains/:id` — strain journal.
 - `PATCH /v1/doses/:id/onset` and `GET /v1/insights/sweet-spot` — personalized onset tracking and sweet-spot insights (including 30-day `wellnessAverages` and `stashRunway`).
-- `GET /v1/gallery`, `POST /v1/gallery`, `GET /v1/gallery/:id`, `PATCH /v1/gallery/:id/meta`, `DELETE /v1/gallery/:id` — private cloud vault gallery.
-- `GET /v1/me/export` — JSON export of user data.
+- `GET /v1/gallery`, `POST /v1/gallery`, `GET /v1/gallery/:id`, `PATCH /v1/gallery/:id/meta`, `DELETE /v1/gallery/:id` — private cloud vault gallery. List items carry signed short-lived `thumbUrl`/`fullUrl` paths (relative to the API origin) plus `usage` quota totals; uploads accept an optional `thumbBase64` JPEG (≤256 KB); over-quota uploads return 413 `gallery_quota_exceeded`.
+- `POST /v1/auth/password-reset/request` `{ email }` and `POST /v1/auth/password-reset/confirm` `{ token, newPassword }` — reset links land on web as `/?reset=<token>`; 503 `reset_unavailable` when no mailer is configured.
+- `POST /v1/auth/sign-out-all` — revokes every other session, returns a fresh `token` for the current one.
+- `GET /v1/cure?stashItemId=`, `POST /v1/cure` `{ stashItemId, humidityPercent?, note?, burped? }`, `DELETE /v1/cure/:id` — cure/burp log per stash item (2.6.0; own-only; `stashItemId` is plain text, no FK, so locally-only items can be logged).
+- `POST /v1/coa/fetch` `{ url }` — fetch a lab COA page and extract strain/THC/CBD/terpenes/batch/lab/test date (2.6.0). SSRF-guarded (https only, DNS answers checked for private/reserved ranges, manual redirects revalidated, 5s/512KB caps, HTML/text/JSON only). Failures return 200 `{ extraction, sourceUrl, manualEntry: true, message }`; unstated fields are null, never guessed.
+- `POST /v1/doses` accepts an optional UUID `idempotencyKey` body field and/or `Idempotency-Key` header (2.7.0); retries return the original dose with `deduped:true` and must not re-apply client-side stash deduction.
+- Passkeys (2.7.0, needs deploy + `WEBAUTHN_RP_ID`/`WEBAUTHN_ORIGINS` env + domain/assetlinks verification): `POST /v1/auth/passkey/register/options|verify` (auth), `POST /v1/auth/passkey/auth/options|verify`, `GET /v1/me/passkeys`, `DELETE /v1/me/passkeys/:id`. Unconfigured production returns plain 503 `passkeys_unavailable`.
+- `GET /v1/me/sessions` and `POST /v1/me/sessions/revoke-others` (2.7.0) — stateless-JWT token-generation session view, labeled honestly.
+- Rooms (2.8.0, needs deploy + `db:init`): `POST /v1/rooms`, `POST /v1/rooms/join`, `GET /v1/rooms`, `GET /v1/rooms/:id?since=`, `POST /v1/rooms/:id/messages|leave|kick|block|report`, `DELETE /v1/rooms/:id` (host). Ephemeral TTL rooms; payloads carry only chosen display name + posted messages, never dose/health/journal/stash data. Clients poll every `pollAfterMs` (5s).
+- Settings (`PATCH /v1/me` `settings`) accept the Wave 3 keys `autoLockTimeoutMinutes`, `pauseAutoMemory`, `excludeJournalFromContext`, `excludeStashFromContext`, `unitsSystem`, `currencyCode`, `dailySoftCapMg`, `redoseBufferMinutes`, `shaderBudget`, `groundMeContactName`. `groundMeContactPhone` is local-only and rejected by the strict schema. Context switches are enforced in chat assembly: exclude* OR with `contextSources` (either disabling wins); `pauseAutoMemory` stops new auto-memory extraction.
+- `GET /v1/me/export` — JSON export of user data (includes `cureLogs`).
 - `GET /v1/me/export/csv?type=doses|checkins|strains|stash` — RFC 4180 CSV export with formula-injection neutralization.
 
 ## SeshBud Web
 
-An installable single-file PWA companion web client lives in `web/` (`index.html`, `manifest.webmanifest`, `sw.js`, `icon.svg`) with security headers and CSP configured in `web/vercel.json`. It targets the deployed HTTPS API (`https://seshbud-api.vercel.app`) and supports streaming chat with Stop/Copy controls, quick-start prompt chips, history search & rename, keyboard shortcuts (`Escape`, `Ctrl/Cmd+K`), stash, journal, Sweet Spot metric cards (dose, timing, stash runway, 30-day wellness averages), JSON/CSV data exports, gallery, image studio, label scan, offline dose queueing, and account management.
+An installable PWA companion web client lives in `web/` (`index.html`, `app.js`, `app.css`, `stagec.js`, `manifest.webmanifest`, `sw.js`, `icon.svg`; CSP without unsafe-inline for script/style) with security headers and CSP configured in `web/vercel.json`. It targets the deployed HTTPS API (`https://seshbud-api.vercel.app`) and supports streaming chat with Stop/Copy controls, quick-start prompt chips, history search & rename, keyboard shortcuts (`Escape`, `Ctrl/Cmd+K`), stash, journal, Sweet Spot metric cards (dose, timing, stash runway, 30-day wellness averages), JSON/CSV data exports, gallery (lazy signed thumbnails, browser upload with thumbnail, quota
+usage, full image on open; graceful scroll-loaded fallback against the
+2.1.0 backend), image studio, label scan, offline dose queueing, password
+reset, sign-out-all-other-devices, recently-learned memory review,
+Ground Me (breathing pacer, hydration/snack/rest prompts, emergency
+guidance, trusted-contact share/SMS on tap), an onset simulator
+(typical-range bands for a planned dose, labeled estimates), Wave 3
+privacy/pacing settings, and account management. Ground Me and the
+simulator are client-side and work against the live 2.1.0 backend;
+cure log, COA fetch, context-switch enforcement and Wave 3 settings
+sync need the updated backend deployed (`npm run db:init` first).
+
+## 3.0 staged roadmap
+
+Juan chose "3.0 all of it staged" and expanded it with "add all
+features too". Stages land signed + source before the next starts;
+push/deploy remains a separate approval.
+
+- **Stage A 2.7.0:** ViewModel/StateFlow extraction
+  (Session/Settings/Toolkit), Room local-first store with verified
+  migration, dose idempotency, passkeys + session manager,
+  diagnostics share, sync status.
+- **Stage B 2.8.0:** ephemeral group sesh rooms
+  (backend/Android/Web, TTL auto-delete, only explicitly posted
+  content shared), decoy PIN + notes with separate store, Glance
+  widgets (Quick Log/Sesh/Ground Me/Stash & cure), Quick Settings
+  tiles (Sesh, Ground Me), Wear OS companion in `android/wear`
+  (quick-log presets, Ground Me pacer, sesh timer, complication;
+  Data Layer sync into the phone offline queue with UUID
+  idempotency, no token on the watch). Rooms need the updated
+  backend deployed; decoy/widgets/tiles/wear work on-device now.
+- **Stage C 2.9.0:** terpene fingerprint + menu ranking
+  (Android/Web, anecdotal, sample-size honest), procedural
+  soundscapes (synthesized, foreground service on Android, WebAudio
+  on Web), QR COA scan (snap-or-pick photo, on-device decode, confirm
+  before fetch) + PDF COA text extraction (on-device and backend,
+  scanned PDFs degrade plainly), email verification (hashed
+  single-use tokens, Resend mailer env, no lockout), full Web parity
+  (showcase themes, Vibe Dial, 2.5D drag-orbit lounge, all 12 tools,
+  cure/COA UI) with externalized JS/CSS and CSP without
+  unsafe-inline, hand-written Baseline Profile rules. Toolkit is 15
+  tools on Android. Email verification + backend PDF extraction need
+  the updated backend deployed (`db:init` first, mailer env set);
+  fingerprint/menu, soundscapes, QR decode and on-device PDF parsing
+  work against the live 2.1.0 backend today.
+- **Stage D 3.0.0 (this build):** final consolidation — full
+  regression sweep, all 19 contract fixtures parsed by backend/
+  Android/Web, version/consistency/a11y fixes, PRIVACY/TERMS
+  completed for rooms/decoy/passkeys/email-verify/wear, CI
+  coverage for web tests + wear lint/signer, and `DEPLOY-3.0.md`
+  runbook. Nothing pushed/deployed; live backend/web remain
+  2.1.0 and the deploy decision is Juan's.
 
 ## Privacy and release checklist
 
@@ -90,7 +163,7 @@ An installable single-file PWA companion web client lives in `web/` (`index.html
 - Password changes verify the current password before updating the bcrypt hash.
 - Use managed PostgreSQL, HTTPS, a strong random JWT secret, and deployment secret management.
 - Configure `DATABASE_SSL=true` when the database provider requires TLS.
-- Before public release, add email verification, password recovery, per-account abuse limits, audit logging, privacy policy, automated tests, image upload abuse controls, and device testing.
+- Before public release, add audit logging, counsel-reviewed privacy policy/terms, and device testing. (Password recovery, per-account abuse limits, automated tests, and image upload quota controls landed in 1.3.0–3.0.0.)
 - Never commit `.env`, API keys, JWT secrets, or production database credentials.
 
 ## Build status
@@ -210,9 +283,14 @@ wraps the same Fastify app as the long-running `src/server.ts`):
 3. Set `JWT_SECRET` (32+ random characters) and `CRON_SECRET` (random) in
    project env vars. Set `GROQ_API_KEY` for chat/vision and optionally
    `OPENAI_API_KEY` for image generation/editing, plus the `S3_*` vars for
-   the cloud gallery.
+   the cloud gallery. For password-reset email set `RESEND_API_KEY` and
+   `MAIL_FROM` (and `APP_ORIGIN` to the web origin reset links land on);
+   without them reset requests return 503 `reset_unavailable` and the
+   clients say so plainly. Gallery quota defaults to 1000 images / 2 GiB
+   per account; override with `GALLERY_MAX_IMAGES` / `GALLERY_MAX_BYTES`.
 4. Run `npm run db:init` against the production `DATABASE_URL` once (and
-   after schema changes) before deploying new backend code.
+   after schema changes) before deploying new backend code. Schema
+   changes are additive/idempotent — safe to re-run, no data migration.
 5. Deploy. `vercel.json` rewrites all routes to the function and registers
    a daily cron that drains the cloud-object deletion queue via
    `/internal/cleanup`.

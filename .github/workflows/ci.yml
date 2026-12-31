@@ -84,6 +84,11 @@ jobs:
           jq empty SeshBudAI/web/vercel.json
           jq empty SeshBudAI/web/manifest.webmanifest
           node --check SeshBudAI/web/sw.js
+          node --check SeshBudAI/web/app.js
+          node --check SeshBudAI/web/stagec.js
+          # Web pure-logic tests + every contracts/ fixture parsed
+          # by the web client (3.0.0 Stage D).
+          node SeshBudAI/web/test-stagec.mjs
           node -e '
             const fs = require("node:fs");
             const vm = require("node:vm");
@@ -137,11 +142,11 @@ jobs:
           SESHBUD_API_BASE_URL: ${{ vars.SESHBUD_API_BASE_URL }}
         run: |
           if [ -n "$SESHBUD_API_BASE_URL" ]; then
-            ./gradlew :android:app:testDebugUnitTest :android:app:lintDebug :android:app:assembleRelease --no-daemon \
+            ./gradlew :android:app:testDebugUnitTest :android:wear:testDebugUnitTest :android:app:lintDebug :android:wear:lintDebug :android:app:lintVitalRelease :android:wear:lintVitalRelease :android:app:assembleRelease :android:wear:assembleRelease --no-daemon \
               -PSESHBUD_API_BASE_URL="$SESHBUD_API_BASE_URL"
           else
             echo "::warning::SESHBUD_API_BASE_URL repository variable is not set; building with the placeholder API URL from gradle.properties. The APK will install but cannot sign in or chat."
-            ./gradlew :android:app:testDebugUnitTest :android:app:lintDebug :android:app:assembleRelease --no-daemon
+            ./gradlew :android:app:testDebugUnitTest :android:wear:testDebugUnitTest :android:app:lintDebug :android:wear:lintDebug :android:app:lintVitalRelease :android:wear:lintVitalRelease :android:app:assembleRelease :android:wear:assembleRelease --no-daemon
           fi
       - name: Verify release APK signing (push only)
         if: github.event_name == 'push'
@@ -149,7 +154,7 @@ jobs:
           EXPECTED_CERT_SHA256: 4713dfb283a392ebcf1ded88364652a8b34891f2c4569c97a0002bda811fd8f0
         run: |
           shopt -s nullglob
-          apks=(SeshBudAI/android/app/build/outputs/apk/release/*.apk)
+          apks=(SeshBudAI/android/app/build/outputs/apk/release/*.apk SeshBudAI/android/wear/build/outputs/apk/release/*.apk)
           if [ "${#apks[@]}" -eq 0 ]; then
             echo "::error::No release APK produced on push."
             exit 1
@@ -195,6 +200,8 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: seshbud-ai-release-apk
-          path: SeshBudAI/android/app/build/outputs/apk/release/*.apk
+          path: |
+            SeshBudAI/android/app/build/outputs/apk/release/*.apk
+            SeshBudAI/android/wear/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14

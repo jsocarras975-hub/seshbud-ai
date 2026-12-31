@@ -1,0 +1,74 @@
+{
+  "request": {
+    "code": "k7m-2px",
+    "displayName": "BudFan"
+  },
+  "response": {
+    "room": {
+      "id": "5b8f2c1e-7a4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "code": "K7M2PX",
+      "title": "Friday wind-down",
+      "hostUserId": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+      "role": "member",
+      "maxMembers": 12,
+      "memberCount": 2,
+      "createdAt": "2026-12-31T15:00:00.000Z",
+      "expiresAt": "2026-12-31T21:00:00.000Z",
+      "pollAfterMs": 5000
+    },
+    "members": [
+      {
+        "userId": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+        "displayName": "Kar7oon",
+        "role": "host",
+        "joinedAt": "2026-12-31T15:00:00.000Z",
+        "lastSeenAt": "2026-12-31T15:04:00.000Z",
+        "isSelf": false
+      },
+      {
+        "userId": "4a9b3d2f-8c5e-4f7a-8d2b-3c4e5f6a7b8c",
+        "displayName": "BudFan",
+        "role": "member",
+        "joinedAt": "2026-12-31T15:05:00.000Z",
+        "lastSeenAt": "2026-12-31T15:05:00.000Z",
+        "isSelf": true
+      }
+    ],
+    "messages": [
+      {
+        "id": "6c9a3d2f-8b5e-4f7a-8d2b-3c4e5f6a7b8c",
+        "userId": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+        "displayName": "Kar7oon",
+        "body": "Welcome in — what is everyone seshing tonight?",
+        "createdAt": "2026-12-31T15:02:00.000Z",
+        "isSelf": false
+      }
+    ],
+    "nextCursor": "6c9a3d2f-8b5e-4f7a-8d2b-3c4e5f6a7b8c",
+    "pollAfterMs": 5000
+  },
+  "myRooms": {
+    "rooms": [
+      {
+        "id": "5b8f2c1e-7a4d-4e6f-9c1a-2b3d4e5f6a7b",
+        "code": "K7M2PX",
+        "title": "Friday wind-down",
+        "hostUserId": "3f8a2c1e-7b4d-4e6f-9c1a-2b3d4e5f6a7b",
+        "role": "member",
+        "maxMembers": 12,
+        "memberCount": 2,
+        "createdAt": "2026-12-31T15:00:00.000Z",
+        "expiresAt": "2026-12-31T21:00:00.000Z",
+        "pollAfterMs": 5000
+      }
+    ],
+    "pollAfterMs": 5000
+  },
+  "errors": {
+    "notFound": { "error": "Room not found — it may have expired", "code": "room_not_found" },
+    "full": { "error": "This room is full", "code": "room_full" },
+    "kicked": { "error": "You were removed from this room and cannot rejoin it", "code": "room_kicked" },
+    "unavailable": { "error": "You cannot join this room", "code": "room_unavailable" }
+  },
+  "notes": "POST /v1/rooms/join (auth) -> 200 room detail. Codes are case-insensitive and ignore spaces/hyphens; the alphabet excludes lookalikes 0/O/1/I/L. Re-joining a room you are already in is idempotent and updates your display name. GET /v1/rooms (auth) -> myRooms shape (active rooms only). Errors: 404 room_not_found (unknown/expired/closed — indistinguishable), 409 room_full, 403 room_kicked, 403 room_unavailable (host has blocked you; deliberately vague), 429 rate limit."
+}
