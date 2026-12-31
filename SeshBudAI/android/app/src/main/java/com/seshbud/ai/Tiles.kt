@@ -17,6 +17,7 @@ package com.seshbud.ai
  * mode reads "Daily Notes" and reveals nothing real.
  */
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.drawable.Icon
@@ -25,6 +26,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
 
+@SuppressLint("StartActivityAndCollapseDeprecated") // Intent overload only below API 34; PendingIntent overload on 34+
 private fun TileService.openApp(action: String, requestCode: Int) {
     val intent = quickActionIntent(this, action)
     try {
