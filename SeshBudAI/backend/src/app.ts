@@ -281,7 +281,7 @@ const mapCure = (r: any) => ({
 
 // Single source of truth for the backend release; /health, /ready and /
 // all report it so the deployed version is never a stale literal.
-const VERSION = '3.0.0';
+const VERSION = '3.0.1';
 
 // Background work that must outlive the HTTP response (auto-memory
 // extraction after a streamed reply). The serverless handler drains

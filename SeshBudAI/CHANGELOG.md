@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.1 — Haptics fix (client-only)
+- Android manifest now declares `android.permission.VIBRATE`
+  (caught by CI lint during the 3.0.0 push; the delivered 3.0.0
+  APK predated the fix, so haptics could silently no-op).
+  Quick Settings tile deprecation suppression from the same CI
+  pass included. Phone + Wear bumped to 3.0.1/vc37; backend/web
+  source version aligned to 3.0.1 — no backend/web redeploy
+  needed for this client fix (live server stays 3.0.0).
+
 ## 3.0.0 — Stage D: Final Consolidation (Waves 1-3 + Stages A-C complete)
 - Full regression sweep: Android phone + Wear unit tests, backend
   unit tests, web pure-logic tests, and every contracts/ fixture

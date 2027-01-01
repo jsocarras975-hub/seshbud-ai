@@ -16,8 +16,8 @@ android {
         minSdk = 30
         targetSdk = 35
         // Kept in step with the phone app; coordinator bumps both.
-        versionCode = 36
-        versionName = "3.0.0"
+        versionCode = 37
+        versionName = "3.0.1"
     }
     buildFeatures { compose = true }
     // Same signing contract as the phone app: CI injects the

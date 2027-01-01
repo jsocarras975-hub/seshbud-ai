@@ -1,4 +1,4 @@
-# SeshBudAI 3.0.0 — HAND-WRITTEN baseline profile rules.
+# SeshBudAI 3.0.1 — HAND-WRITTEN baseline profile rules.
 #
 # This is NOT a generated profile. No device/emulator was
 # available in the build environment, so these are conservative

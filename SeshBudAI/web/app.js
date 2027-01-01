@@ -2624,10 +2624,10 @@ $("setSave").onclick = async () => {
   store.set("voicePrefs", (settings && settings.voice) || voiceObj);
   applySettings(); paintSettingsForm();
   if (res.ok) {
-    $("setState").textContent = "Saved — synced with the app. 🌿 · Web 3.0.0";
+    $("setState").textContent = "Saved — synced with the app. 🌿 · Web 3.0.1";
     toast("Settings saved 🌿");
   } else if (res.legacy) {
-    $("setState").textContent = "Saved — a few newer settings will sync when the server updates. · Web 3.0.0";
+    $("setState").textContent = "Saved — a few newer settings will sync when the server updates. · Web 3.0.1";
     toast("Settings saved 🌿 (newer ones queue for the updated server)");
   } else {
     showSettingsSyncFailure(false);

@@ -1400,7 +1400,10 @@ internal fun SettingsScreen(
                 Text("About SeshBudAI " + BuildConfig.VERSION_NAME,
                     color = accent, fontSize = (14f * scale).sp,
                     fontWeight = FontWeight.Bold)
-                Text("What's new in 3.0.0: final consolidation of " +
+                Text("What's new in 3.0.1: haptics fix — the app " +
+                    "now declares the vibration permission so " +
+                    "dial detents and tap feedback actually buzz. " +
+                    "3.0.0 was the final consolidation of " +
                     "Waves 1-3 and Stages A-C — contract and " +
                     "correctness fixes, hardening and privacy, " +
                     "Ground Me / onset simulator / cure log / COA, " +
