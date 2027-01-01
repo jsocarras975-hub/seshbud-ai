@@ -283,7 +283,7 @@ internal fun RoomsScreen(
                 Text(status, color = accent, fontSize = 13.sp)
             }
             if (error.isNotBlank()) {
-                Text(error, color = Color(0xFFFF9C9C), fontSize = 13.sp)
+                Text(error, color = Color(0xFFD89A8A), fontSize = 13.sp)
             }
 
             val open = detail
@@ -386,7 +386,7 @@ internal fun RoomsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accent,
-                            contentColor = Color(0xFF07130B))
+                            contentColor = Color(0xFF141A15))
                     ) { Text(if (busy) "Working…" else "Create room") }
                 }
 
@@ -519,7 +519,7 @@ internal fun RoomsScreen(
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = accent,
                                             contentColor =
-                                                Color(0xFF07130B))
+                                                Color(0xFF141A15))
                                     ) { Text("Open room") }
                                 }
                             }
@@ -671,7 +671,7 @@ internal fun RoomsScreen(
                     }
                 }) {
                     Text(if (open.room.isHost) "Close room" else "Leave",
-                        color = Color(0xFFFF9C9C))
+                        color = Color(0xFFD89A8A))
                 }
             },
             dismissButton = {
@@ -709,7 +709,7 @@ internal fun RoomsScreen(
                         }
                         busy = false
                     }
-                }) { Text("Close room", color = Color(0xFFFF9C9C)) }
+                }) { Text("Close room", color = Color(0xFFD89A8A)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmClose = false }) {
@@ -770,7 +770,7 @@ internal fun RoomsScreen(
                     }
                 }) {
                     Text(if (isKick) "Remove" else "Block",
-                        color = Color(0xFFFF9C9C))
+                        color = Color(0xFFD89A8A))
                 }
             },
             dismissButton = {
@@ -959,14 +959,14 @@ private fun RoomDetailContent(
                                 onMemberAction("kick", member)
                             }) {
                                 Text("Remove",
-                                    color = Color(0xFFFF9C9C),
+                                    color = Color(0xFFD89A8A),
                                     fontSize = 12.sp)
                             }
                         }
                         TextButton(enabled = !busy, onClick = {
                             onMemberAction("block", member)
                         }) {
-                            Text("Block", color = Color(0xFFFFC46B),
+                            Text("Block", color = Color(0xFFB08D3E),
                                 fontSize = 12.sp)
                         }
                         TextButton(enabled = !busy, onClick = {
@@ -1022,7 +1022,7 @@ private fun RoomDetailContent(
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(
                 containerColor = accent,
-                contentColor = Color(0xFF07130B))
+                contentColor = Color(0xFF141A15))
         ) { Text(if (busy) "Working…" else "Send message") }
     }
 
@@ -1034,13 +1034,13 @@ private fun RoomDetailContent(
         OutlinedButton(enabled = !busy, onClick = onLeave,
             modifier = Modifier.fillMaxWidth()) {
             Text(if (room.isHost) "Leave (closes the room)"
-                else "Leave room", color = Color(0xFFFF9C9C))
+                else "Leave room", color = Color(0xFFD89A8A))
         }
         if (room.isHost) {
             OutlinedButton(enabled = !busy, onClick = onClose,
                 modifier = Modifier.fillMaxWidth()) {
                 Text("Close room for everyone",
-                    color = Color(0xFFFF9C9C))
+                    color = Color(0xFFD89A8A))
             }
         }
     }

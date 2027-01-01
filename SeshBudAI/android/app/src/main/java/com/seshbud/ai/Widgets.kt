@@ -65,13 +65,13 @@ import kotlinx.coroutines.launch
 
 // Explicit widget palette (matches ConceptUi: deep emerald bg,
 // cream text, gold + leaf accents). Never blue/purple.
-internal val WidgetBg = Color(0xFF07130B)
-internal val WidgetPanel = Color(0xFF0E2A18)
-internal val WidgetCream = Color(0xFFF0F7E8)
-internal val WidgetMuted = Color(0xFFA8C3A0)
-internal val WidgetGold = Color(0xFFF5C542)
-internal val WidgetLeaf = Color(0xFF7CF29A)
-internal val WidgetDeepText = Color(0xFF07130B)
+internal val WidgetBg = Color(0xFF141A15)
+internal val WidgetPanel = Color(0xFF1E241B)
+internal val WidgetCream = Color(0xFFF3EAD3)
+internal val WidgetMuted = Color(0xFFC9C2A8)
+internal val WidgetGold = Color(0xFFC9A227)
+internal val WidgetLeaf = Color(0xFF1B6B4A)
+internal val WidgetDeepText = Color(0xFF141A15)
 
 /** Snapshot of everything a widget/tile/watch surface may show. */
 internal data class SurfaceState(

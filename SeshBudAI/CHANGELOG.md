@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.0.2 — N3xUs brand retheme (Wave E)
+- Matte emerald #14532D-#1B6B4A, antique gold #C9A227/#B08D3E,
+  cream #F3EAD3, charcoal-green #141A15-#1E241B across Android
+  (phone + Wear + widgets/tiles), web, and the backend email HTML.
+  Neon lime #D4FF3A and bright leaf/gold tokens remapped to antique
+  gold / matte emerald; no blue, purple, cyan, or neon in own source.
+  Real-smoke shader and Bud orb artwork identity kept (tints matted,
+  white smoke core unchanged); raster logo/launcher/orb matte-graded.
+- Accent ids preserved for stored settings ("lime" is now Cream,
+  "leaf"/"bud" the matte emeralds); default accent is Gold so accent
+  text stays readable on charcoal-green. Phone + Wear 3.0.2/vc38,
+  backend/web source aligned to 3.0.2. NOT pushed/deployed by this
+  wave — live backend/web stay 3.0.0 until Juan approves (see
+  BRAND-3.0.2-DEPLOY-NOTES.md).
+
 ## 3.0.1 — Haptics fix (client-only)
 - Android manifest now declares `android.permission.VIBRATE`
   (caught by CI lint during the 3.0.0 push; the delivered 3.0.0

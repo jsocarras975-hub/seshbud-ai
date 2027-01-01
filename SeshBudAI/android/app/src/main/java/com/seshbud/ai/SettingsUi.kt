@@ -60,7 +60,7 @@ internal data class SeshSettings(
     val contextSources: ContextSources = ContextSources(),
     val colorMode: String = "midnight",               // midnight|daylight|lounge|study|oled|system (dark/light migrate)
     val accentMode: String = "followVibe",            // followVibe|fixed
-    val fixedAccent: String = "leaf",
+    val fixedAccent: String = "gold",
     val smokeMode: String = "full",                   // full|subtle|off
     val textScale: Float = 1f,
     val voiceName: String = "",
@@ -116,15 +116,17 @@ internal data class SeshSettings(
 
 internal val settingsState = mutableStateOf(SeshSettings())
 
-/** Fixed-accent choices (id, label, raw color). Cannabisy, no blue/purple. */
+/** Fixed-accent choices (id, label, raw color). 3.0.2 brand palette;
+ *  ids are preserved so stored settings keep working ("lime" is now
+ *  the cream accent, "leaf"/"bud" the matte emeralds). */
 internal val FixedAccents = listOf(
-    Triple("leaf", "Leaf", Color(0xFF7CF29A)),
-    Triple("bud", "Bud", Color(0xFF2E9E57)),
-    Triple("amberHaze", "Amber Haze", Color(0xFFFFC46B)),
-    Triple("pistil", "Pistil", Color(0xFFFF9E4F)),
-    Triple("gold", "Gold", Color(0xFFF5C542)),
-    Triple("coral", "Coral", Color(0xFFFF7A66)),
-    Triple("lime", "Lime", Color(0xFFD4FF3A))
+    Triple("leaf", "Emerald", Color(0xFF1B6B4A)),
+    Triple("bud", "Deep Emerald", Color(0xFF14532D)),
+    Triple("amberHaze", "Antique Gold", Color(0xFFB08D3E)),
+    Triple("pistil", "Deep Antique", Color(0xFF8F6B2F)),
+    Triple("gold", "Gold", Color(0xFFC9A227)),
+    Triple("coral", "Muted Rust", Color(0xFFA85B3F)),
+    Triple("lime", "Cream", Color(0xFFF3EAD3))
 )
 internal fun fixedAccentColor(id: String): Color =
     // Legacy ids from before the 2.0.3 no-purple retheme migrate gracefully.
@@ -782,11 +784,11 @@ internal fun SettingsScreen(
                 label = { Text("🔎 Search settings") }, singleLine = true,
                 shape = RoundedCornerShape(999.dp))
             if (syncStatus.isNotBlank()) Text(syncStatus,
-                color = Color(0xFFFFC46B), fontSize = (12f * scale).sp,
+                color = Color(0xFFB08D3E), fontSize = (12f * scale).sp,
                 fontWeight = FontWeight.Bold)
             if (status.isNotBlank()) Text(status, color = accent,
                 fontSize = (12f * scale).sp)
-            if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C),
+            if (error.isNotBlank()) Text(error, color = Color(0xFFD89A8A),
                 fontSize = (12f * scale).sp)
 
             SettingsSection("AI & Brain", "🧠",
@@ -1268,7 +1270,7 @@ internal fun SettingsScreen(
                 }, enabled = !busy && currentPassword.isNotBlank() &&
                     newPassword.length >= 10,
                     colors = ButtonDefaults.buttonColors(containerColor = accent,
-                        contentColor = Color(0xFF07130B))) {
+                        contentColor = Color(0xFF141A15))) {
                     Text("Update password (signs out other sessions)")
                 }
                 HorizontalDivider(color = GlassBorder)
@@ -1325,7 +1327,7 @@ internal fun SettingsScreen(
                             pinStatus = "PIN saved (stored hashed, on this device only)."
                         } else pinStatus = "PIN must be 4–8 digits."
                     }, colors = ButtonDefaults.buttonColors(
-                        containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        containerColor = accent, contentColor = Color(0xFF141A15))) {
                         Text("Save PIN")
                     }
                 }
@@ -1341,7 +1343,7 @@ internal fun SettingsScreen(
                             onSettings(settings.copy(appLockEnabled = false))
                         }
                         pinStatus = "PIN removed."
-                    }) { Text("Remove PIN", color = Color(0xFFFF9C9C)) }
+                    }) { Text("Remove PIN", color = Color(0xFFD89A8A)) }
                 }
                 if (pinStatus.isNotBlank()) Text(pinStatus, color = accent,
                     fontSize = (11f * scale).sp)
@@ -1400,9 +1402,11 @@ internal fun SettingsScreen(
                 Text("About SeshBudAI " + BuildConfig.VERSION_NAME,
                     color = accent, fontSize = (14f * scale).sp,
                     fontWeight = FontWeight.Bold)
-                Text("What's new in 3.0.1: haptics fix — the app " +
-                    "now declares the vibration permission so " +
-                    "dial detents and tap feedback actually buzz. " +
+                Text("What's new in 3.0.2: the N3xUs brand retheme — " +
+                    "matte emerald, antique gold, cream, and " +
+                    "charcoal-green everywhere; the neon lime is " +
+                    "gone, the smoke and Bud orb keep their look. " +
+                    "3.0.1 was the haptics fix. " +
                     "3.0.0 was the final consolidation of " +
                     "Waves 1-3 and Stages A-C — contract and " +
                     "correctness fixes, hardening and privacy, " +
@@ -1430,18 +1434,18 @@ internal fun SettingsScreen(
                     color = ConceptMuted, fontSize = (11f * scale).sp)
                 OutlinedButton(onClick = onSignOut, enabled = !busy,
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFFFF9C9C))) {
+                        contentColor = Color(0xFFD89A8A))) {
                     Text("🚪 Sign out")
                 }
                 HorizontalDivider(color = Color(0xFF704747))
-                Text("Delete account", color = Color(0xFFFF9C9C),
+                Text("Delete account", color = Color(0xFFD89A8A),
                     fontSize = (14f * scale).sp, fontWeight = FontWeight.Bold)
                 Text("Permanently deletes your account, conversations, memories, " +
                     "journal, sesh logs and stash. This cannot be undone.",
                     color = ConceptMuted, fontSize = (12f * scale).sp)
                 OutlinedButton(onClick = { confirmDelete = true }, enabled = !busy,
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFFFF9C9C))) {
+                        contentColor = Color(0xFFD89A8A))) {
                     Text("Delete my account")
                 }
             }
@@ -1528,7 +1532,7 @@ internal fun SettingsScreen(
                     onDeleteAccount(deletePassword)
                     deletePassword = ""
                 }, enabled = !busy && deletePassword.isNotBlank()) {
-                    Text("Delete permanently", color = Color(0xFFFF7777))
+                    Text("Delete permanently", color = Color(0xFFC97A6B))
                 }
             },
             dismissButton = {

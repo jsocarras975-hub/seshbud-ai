@@ -307,7 +307,7 @@ internal fun ParticleFieldCanvas(
                         topLeft = Offset(x - r * 0.55f, y - r * 1.5f),
                         size = Size(r * 1.1f, r * 3f))
                     drawLine(
-                        color = Color(0xFF07130B).copy(alpha = 0.35f * p.alpha),
+                        color = Color(0xFF141A15).copy(alpha = 0.35f * p.alpha),
                         start = Offset(x, y - r * 1.4f),
                         end = Offset(x, y + r * 1.4f), strokeWidth = 1f)
                 }
@@ -432,14 +432,14 @@ internal fun BudLoungeScene(
             when (palette.themeId) {
                 "daylight" -> { // sunroom sun + rays
                     val sun = Offset(w * 0.82f - yaw * w * 0.05f, h * 0.20f)
-                    drawCircle(Color(0xFFF5C542).copy(alpha = 0.85f),
+                    drawCircle(Color(0xFFC9A227).copy(alpha = 0.85f),
                         radius = w * 0.055f, center = sun)
-                    drawCircle(Color(0xFFF5C542).copy(alpha = 0.25f),
+                    drawCircle(Color(0xFFC9A227).copy(alpha = 0.25f),
                         radius = w * 0.10f, center = sun)
                     for (i in 0 until 8) {
                         val a = i * (Math.PI / 4).toFloat()
                         drawLine(
-                            Color(0xFFF5C542).copy(alpha = 0.55f),
+                            Color(0xFFC9A227).copy(alpha = 0.55f),
                             Offset(sun.x + cos(a) * w * 0.07f,
                                 sun.y + sin(a) * w * 0.07f),
                             Offset(sun.x + cos(a) * w * 0.105f,
@@ -452,14 +452,14 @@ internal fun BudLoungeScene(
                         val c = Offset(
                             w * (0.16f + i * 0.13f) - yaw * w * 0.04f,
                             h * 0.18f)
-                        drawCircle(Color(0xFF14261C), radius = w * 0.045f,
+                        drawCircle(Color(0xFF1E241B), radius = w * 0.045f,
                             center = c)
                         drawCircle(ConceptGold.copy(alpha = 0.8f),
                             radius = w * 0.016f, center = c)
                     }
                     drawCircle(
                         brush = Brush.radialGradient(
-                            listOf(Color(0xFFE8B04A).copy(alpha = 0.5f),
+                            listOf(Color(0xFFB08D3E).copy(alpha = 0.5f),
                                 Color.Transparent),
                             center = Offset(w * 0.88f, h * 0.34f),
                             radius = w * 0.20f),
@@ -474,8 +474,8 @@ internal fun BudLoungeScene(
                         lineTo(lamp.x + w * 0.10f, horizon)
                         close()
                     }
-                    drawPath(cone, Color(0xFFD4FF3A).copy(alpha = 0.13f))
-                    drawCircle(Color(0xFFD4FF3A).copy(alpha = 0.9f),
+                    drawPath(cone, Color(0xFFC9A227).copy(alpha = 0.13f))
+                    drawCircle(Color(0xFFC9A227).copy(alpha = 0.9f),
                         radius = w * 0.02f, center = lamp)
                 }
                 else -> { // midnight greenhouse arches
@@ -740,7 +740,7 @@ internal fun LoungeObjectIcon(id: String, accent: Color, modifier: Modifier = Mo
                     cornerRadius = CornerRadius(w * 0.03f, w * 0.03f))
             }
             "vinyl" -> {
-                drawCircle(Color(0xFF14261C), radius = w * 0.36f,
+                drawCircle(Color(0xFF1E241B), radius = w * 0.36f,
                     center = Offset(cx, h * 0.52f))
                 for (r in listOf(0.30f, 0.24f, 0.18f)) {
                     drawCircle(Color.White.copy(alpha = 0.16f),
@@ -749,7 +749,7 @@ internal fun LoungeObjectIcon(id: String, accent: Color, modifier: Modifier = Mo
                 }
                 drawCircle(ConceptGold, radius = w * 0.11f,
                     center = Offset(cx, h * 0.52f))
-                drawCircle(Color(0xFF14261C), radius = w * 0.03f,
+                drawCircle(Color(0xFF1E241B), radius = w * 0.03f,
                     center = Offset(cx, h * 0.52f))
                 drawArc(Color.White.copy(alpha = 0.35f),
                     startAngle = -140f, sweepAngle = 70f, useCenter = false,
@@ -793,14 +793,14 @@ internal fun LoungeObjectIcon(id: String, accent: Color, modifier: Modifier = Mo
                     style = Stroke(width = w * 0.07f))
                 for (i in 0 until 12) {
                     val a = i * (Math.PI / 6).toFloat()
-                    drawLine(Color(0xFF14261C).copy(alpha = 0.6f),
+                    drawLine(Color(0xFF1E241B).copy(alpha = 0.6f),
                         Offset(cx + sin(a) * w * 0.27f,
                             h * 0.52f - cos(a) * w * 0.27f),
                         Offset(cx + sin(a) * w * 0.31f,
                             h * 0.52f - cos(a) * w * 0.31f),
                         strokeWidth = 2f)
                 }
-                drawLine(Color(0xFF14261C), Offset(cx, h * 0.52f),
+                drawLine(Color(0xFF1E241B), Offset(cx, h * 0.52f),
                     Offset(cx + w * 0.10f, h * 0.38f), strokeWidth = w * 0.06f)
                 drawLine(BudGreen, Offset(cx, h * 0.52f),
                     Offset(cx - w * 0.16f, h * 0.58f), strokeWidth = w * 0.05f)
@@ -891,8 +891,8 @@ internal fun RouletteWheel(
 ) {
     val segmentColors = listOf(
         BudGreen, ConceptGold, PistilOrange, LeafGreen,
-        AmberHaze, Color(0xFFFF7A66), Color(0xFF1E7A3C),
-        Color(0xFFE8A33D))
+        AmberHaze, Color(0xFFA85B3F), Color(0xFF14532D),
+        Color(0xFF8F6B2F))
     Box(modifier.size(196.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val cx = size.width / 2f; val cy = size.height / 2f
@@ -913,7 +913,7 @@ internal fun RouletteWheel(
             // Segment labels along each wedge.
             val paint = android.graphics.Paint().apply {
                 isAntiAlias = true
-                color = android.graphics.Color.rgb(7, 19, 11)
+                color = android.graphics.Color.rgb(20, 26, 21)
                 textSize = (r * 0.115f).coerceIn(17f, 30f)
                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                 textAlign = android.graphics.Paint.Align.CENTER
@@ -933,7 +933,7 @@ internal fun RouletteWheel(
                 drawContext.canvas.nativeCanvas.drawText(label, lx, ly, paint)
                 drawContext.canvas.nativeCanvas.restore()
             }
-            drawCircle(Color(0xFF14261C), radius = r * 0.20f,
+            drawCircle(Color(0xFF1E241B), radius = r * 0.20f,
                 center = Offset(cx, cy))
             drawCircle(ConceptGold, radius = r * 0.20f,
                 center = Offset(cx, cy), style = Stroke(width = 4f))
@@ -946,7 +946,7 @@ internal fun RouletteWheel(
                 lineTo(cx, cy - r * 0.80f)
                 close()
             }
-            drawPath(pointer, Color(0xFFFF7A66))
+            drawPath(pointer, Color(0xFFA85B3F))
         }
     }
 }
@@ -1072,7 +1072,7 @@ internal fun VinylHero(
             drawOval(Color.Black.copy(alpha = 0.32f),
                 topLeft = Offset(cx - r, cy + r * 0.88f),
                 size = Size(r * 2, r * 0.24f))
-            drawCircle(Color(0xFF14261C), radius = r, center = Offset(cx, cy))
+            drawCircle(Color(0xFF1E241B), radius = r, center = Offset(cx, cy))
             for (ring in listOf(0.86f, 0.72f, 0.58f, 0.44f)) {
                 drawCircle(Color.White.copy(alpha = 0.14f),
                     radius = r * ring, center = Offset(cx, cy),
@@ -1081,7 +1081,7 @@ internal fun VinylHero(
             // Rotating label mark + grooves highlight.
             val a = Math.toRadians(rotation.toDouble())
             drawCircle(accent, radius = r * 0.30f, center = Offset(cx, cy))
-            drawCircle(Color(0xFF14261C), radius = r * 0.07f,
+            drawCircle(Color(0xFF1E241B), radius = r * 0.07f,
                 center = Offset(cx, cy))
             drawCircle(Color.White.copy(alpha = 0.9f), radius = r * 0.055f,
                 center = Offset(cx + cos(a).toFloat() * r * 0.20f,
@@ -1093,10 +1093,10 @@ internal fun VinylHero(
             // Tonearm.
             val pivot = Offset(size.width * 0.86f, size.height * 0.20f)
             drawCircle(ConceptGold, radius = r * 0.11f, center = pivot)
-            drawLine(Color(0xFFE8B04A), pivot,
+            drawLine(Color(0xFFB08D3E), pivot,
                 Offset(cx + r * 0.52f, cy - r * 0.30f),
                 strokeWidth = r * 0.07f)
-            drawCircle(Color(0xFF14261C), radius = r * 0.07f,
+            drawCircle(Color(0xFF1E241B), radius = r * 0.07f,
                 center = Offset(cx + r * 0.52f, cy - r * 0.30f))
         }
         Text(
@@ -1157,8 +1157,8 @@ internal fun SeshCardFlipHero(
                     Column(
                         Modifier.fillMaxSize()
                             .background(Brush.linearGradient(
-                                listOf(Color(0xFF14261C),
-                                    Color(0xFF1E3527))))
+                                listOf(Color(0xFF1E241B),
+                                    Color(0xFF14532D))))
                             .graphicsLayer { rotationY = 180f }
                             .padding(14.dp),
                         verticalArrangement = Arrangement.Center,
@@ -1168,7 +1168,7 @@ internal fun SeshCardFlipHero(
                             fontSize = 13.sp, fontWeight = FontWeight.Black)
                         Spacer(Modifier.height(6.dp))
                         backLines.forEach { line ->
-                            Text(line, color = Color(0xFFF8EEDB),
+                            Text(line, color = Color(0xFFF3EAD3),
                                 fontSize = 12.sp, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis)
                         }
@@ -1234,7 +1234,7 @@ internal fun EaselHero(bitmap: Bitmap?, busy: Boolean, accent: Color) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (busy) "🎨" else "🌿", fontSize = 30.sp)
                         Text(if (busy) "Painting…" else "Blank canvas",
-                            color = Color(0xFF4A6B52), fontSize = 12.sp,
+                            color = Color(0xFF3E5244), fontSize = 12.sp,
                             fontWeight = FontWeight.Bold)
                     }
                 }
@@ -1289,11 +1289,11 @@ internal fun BattleHero(
                     center = Offset(cx + r * 0.45f, baseY - r * 1.35f))
                 drawCircle(LeafGreen, radius = r * 0.30f,
                     center = Offset(cx, baseY - r * 2.05f))
-                drawCircle(Color(0xFF14261C), radius = r * 0.11f,
+                drawCircle(Color(0xFF1E241B), radius = r * 0.11f,
                     center = Offset(cx - r * 0.34f, baseY - r * 1.05f))
-                drawCircle(Color(0xFF14261C), radius = r * 0.11f,
+                drawCircle(Color(0xFF1E241B), radius = r * 0.11f,
                     center = Offset(cx + r * 0.34f, baseY - r * 1.05f))
-                drawArc(Color(0xFF14261C), startAngle = 15f,
+                drawArc(Color(0xFF1E241B), startAngle = 15f,
                     sweepAngle = 150f, useCenter = false,
                     topLeft = Offset(cx - r * 0.36f, baseY - r * 1.18f),
                     size = Size(r * 0.72f, r * 0.55f),
@@ -1314,7 +1314,7 @@ internal fun BattleHero(
                 }
             }
             fighter(w * 0.30f, liftA, winner == 0, BudGreen)
-            fighter(w * 0.70f, liftB, winner == 1, Color(0xFF1E7A3C))
+            fighter(w * 0.70f, liftB, winner == 1, Color(0xFF14532D))
             // VS badge.
             drawCircle(ConceptGold, radius = h * 0.11f,
                 center = Offset(w / 2f, h * 0.46f))

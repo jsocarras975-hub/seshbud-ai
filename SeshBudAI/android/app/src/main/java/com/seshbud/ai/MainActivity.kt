@@ -124,30 +124,28 @@ import java.util.concurrent.TimeUnit
 // 1.9.0: surface tokens are palette-backed getters (Dark/OLED/Light/System).
 private val Night: Color get() = ConceptBg
 private val Panel: Color get() = GlassPanel
-private val MintBase = LeafGreenRaw
+private val MintBase = ConceptGold // 3.0.2 brand accent (was neon leaf)
 private val accentState = mutableStateOf(MintBase)
 // Smoke intensity: "Full" / "Subtle" / "Off" (mirrors settings.smokeMode).
 internal val smokeModeState = mutableStateOf("Full")
 /** Dark text on accent-filled buttons, readable in every color mode. */
-private val OnAccent = Color(0xFF07130B)
+private val OnAccent = Color(0xFF141A15)
 /** Accent, darkened in light mode so accent text stays readable. */
 private val Mint: Color get() {
     val raw = accentState.value
     if (!paletteState.value.isLight) return raw
     return when (raw) {
-        LeafGreenRaw -> Color(0xFF1E7A3C)
-        Color(0xFF2E9E57) -> Color(0xFF1E7A3C)
-        Color(0xFFFFC46B) -> Color(0xFF9C5A00)
-        Color(0xFFE8A33D) -> Color(0xFF8A4B08)
-        PistilOrange -> Color(0xFFB85A0E)
-        Color(0xFFFF7A66) -> Color(0xFFC23B2E)
-        ConceptGold -> Color(0xFF8A6500)
+        LeafGreenRaw, Color(0xFF14532D) -> Color(0xFF14532D)
+        Color(0xFFB08D3E), ConceptGold -> Color(0xFF7A5C1E)
+        Color(0xFF8F6B2F) -> Color(0xFF6E4F1A)
+        Color(0xFFA85B3F) -> Color(0xFF8A4630)
+        Color(0xFFF3EAD3) -> Color(0xFF7A5C1E) // cream accent -> dark antique on cream
         else -> raw
     }
 }
 private val Themes = linkedMapOf(
     "Mint" to LeafGreenRaw,
-    "Amber Haze" to Color(0xFFFFC46B),
+    "Amber Haze" to Color(0xFFB08D3E),
     "Sunset" to PistilOrange
 )
 private val Muted: Color get() = ConceptMuted
@@ -334,10 +332,10 @@ private fun SeshBudTheme(activity: FragmentActivity, content: @Composable () -> 
     // colors into chips, switches, sliders and dialog buttons.
     val scheme = if (palette.isLight) {
         lightColorScheme(
-            primary = Color(0xFF1E7A3C), onPrimary = Color(0xFFF7FBF0),
-            primaryContainer = Color(0xFFD8EDC8),
-            onPrimaryContainer = Color(0xFF14261A),
-            secondary = Color(0xFF9C5A00), onSecondary = Color(0xFFFFF8E8),
+            primary = Color(0xFF14532D), onPrimary = Color(0xFFF3EAD3),
+            primaryContainer = Color(0xFFE8DCC0),
+            onPrimaryContainer = Color(0xFF1E241B),
+            secondary = Color(0xFF7A5C1E), onSecondary = Color(0xFFFFF8E8),
             secondaryContainer = Color(0xFFF3E2B8),
             onSecondaryContainer = Color(0xFF3A2A08),
             tertiary = Color(0xFFC23B2E), onTertiary = Color(0xFFFFF2EC),
@@ -352,41 +350,41 @@ private fun SeshBudTheme(activity: FragmentActivity, content: @Composable () -> 
             onSurfaceVariant = palette.muted,
             surfaceContainerLowest = Color(0xFFFFFFFF),
             surfaceContainerLow = Color(0xFFFDFBF4),
-            surfaceContainer = Color(0xFFF7F4EC),
+            surfaceContainer = Color(0xFFF3EAD3),
             surfaceContainerHigh = Color(0xFFF0EBDA),
             surfaceContainerHighest = Color(0xFFE9E4D2),
             outline = Color(0xFF7A7A5E), outlineVariant = Color(0xFFCFC9AE),
-            inverseSurface = Color(0xFF14261A),
-            inverseOnSurface = Color(0xFFF0F7E8),
-            inversePrimary = Color(0xFF7CF29A),
-            scrim = Color(0xFF14261A))
+            inverseSurface = Color(0xFF1E241B),
+            inverseOnSurface = Color(0xFFF3EAD3),
+            inversePrimary = Color(0xFF1B6B4A),
+            scrim = Color(0xFF1E241B))
     } else {
         darkColorScheme(
-            primary = Mint, onPrimary = Color(0xFF07130B),
-            primaryContainer = Color(0xFF1E4628),
-            onPrimaryContainer = Color(0xFFD8EDC8),
+            primary = Mint, onPrimary = Color(0xFF141A15),
+            primaryContainer = Color(0xFF14532D),
+            onPrimaryContainer = Color(0xFFE8DCC0),
             secondary = palette.secondary, onSecondary = Color(0xFF241A02),
             secondaryContainer = Color(0xFF4A3808),
-            onSecondaryContainer = Color(0xFFF3E6C8),
-            tertiary = Color(0xFFFF9E4F), onTertiary = Color(0xFF2A1402),
+            onSecondaryContainer = Color(0xFFF3EAD3),
+            tertiary = Color(0xFFC9A227), onTertiary = Color(0xFF2A1402),
             tertiaryContainer = Color(0xFF4A2A08),
             onTertiaryContainer = Color(0xFFFFE2C4),
-            error = Color(0xFFFF9C9C), onError = Color(0xFF2A0808),
+            error = Color(0xFFD89A8A), onError = Color(0xFF2A0808),
             errorContainer = Color(0xFF4A1410),
             onErrorContainer = Color(0xFFF6D2C4),
             background = palette.bg, onBackground = palette.text,
             surface = palette.sheet, onSurface = palette.text,
-            surfaceVariant = Color(0xFF22301F),
+            surfaceVariant = Color(0xFF1E241B),
             onSurfaceVariant = palette.muted,
-            surfaceContainerLowest = Color(0xFF050D07),
-            surfaceContainerLow = Color(0xFF0D1F13),
+            surfaceContainerLowest = Color(0xFF141A15),
+            surfaceContainerLow = Color(0xFF1E241B),
             surfaceContainer = palette.sheet,
-            surfaceContainerHigh = Color(0xFF1A3524),
-            surfaceContainerHighest = Color(0xFF24402C),
-            outline = Color(0xFF7FB069), outlineVariant = Color(0xFF33513A),
-            inverseSurface = Color(0xFFF0F7E8),
-            inverseOnSurface = Color(0xFF14261A),
-            inversePrimary = Color(0xFF1E7A3C),
+            surfaceContainerHigh = Color(0xFF14532D),
+            surfaceContainerHighest = Color(0xFF14532D),
+            outline = Color(0xFFB08D3E), outlineVariant = Color(0xFF14532D),
+            inverseSurface = Color(0xFFF3EAD3),
+            inverseOnSurface = Color(0xFF1E241B),
+            inversePrimary = Color(0xFF14532D),
             scrim = Color(0xFF000000))
     }
     // 2.2.0: Lounge theme gets serif display type app-wide.
@@ -2827,7 +2825,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     color = Muted, fontSize = 13.sp)
                 if (ageDeclined) {
                     Spacer(Modifier.height(14.dp))
-                    Text("Sorry — SeshBud AI is only for adults 21 and older.", color = Color(0xFFFF9C9C))
+                    Text("Sorry — SeshBud AI is only for adults 21 and older.", color = Color(0xFFD89A8A))
                 }
                 Spacer(Modifier.height(22.dp))
                 Button(onClick = {
@@ -2866,7 +2864,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password (10+ characters)") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C), modifier = Modifier.padding(top = 8.dp))
+                if (error.isNotBlank()) Text(error, color = Color(0xFFD89A8A), modifier = Modifier.padding(top = 8.dp))
                 Spacer(Modifier.height(16.dp))
                 Button(enabled = !busy, onClick = {
                     busy = true; error = ""
@@ -3148,7 +3146,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     unlocked = true
                     token = null
                     clearToken()
-                }) { Text("Sign out", color = Color(0xFFFF9C9C)) }
+                }) { Text("Sign out", color = Color(0xFFD89A8A)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmSignOut = false }) { Text("Stay") }
@@ -3389,7 +3387,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 if (galleryLegacy && !galleryLegacyDismissed) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(Wave2Logic.LEGACY_GALLERY_NOTE,
-                            color = Color(0xFFFFC46B), fontSize = 12.sp,
+                            color = Color(0xFFB08D3E), fontSize = 12.sp,
                             modifier = Modifier.weight(1f))
                         TextButton(onClick = {
                             galleryLegacyDismissed = true
@@ -3610,7 +3608,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                                 galleryStatus = "Deleted ${item.name.removePrefix("☁ ")}."
                                             } catch (e: Exception) { error = e.message ?: "Image delete failed" }
                                         }
-                                    }) { Text("Delete", color = Color(0xFFFF9C9C)) }
+                                    }) { Text("Delete", color = Color(0xFFD89A8A)) }
                                 }
                                 if (itemBitmap != null) {
                                     val bmp = itemBitmap!!
@@ -3803,7 +3801,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         Text(if (busy) "Editing…" else "Edit image")
                     }
                 }
-                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
+                if (error.isNotBlank()) Text(error, color = Color(0xFFD89A8A))
                 Text("Creations auto-save to your cloud vault when it is connected, and always save on this device.",
                     color = Muted, fontSize = 11.sp)
             }
@@ -4126,7 +4124,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                             }
                             busy = false
                         }
-                    }) { Text("Delete all", color = Color(0xFFFF9C9C)) }
+                    }) { Text("Delete all", color = Color(0xFFD89A8A)) }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDeleteAllMemories = false }) { Text("Cancel") }
@@ -4174,12 +4172,12 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }
                 TextButton(enabled = memories.isNotEmpty() && !busy,
                     onClick = { confirmDeleteAllMemories = true }) {
-                    Text("Delete all memories", color = Color(0xFFFF9C9C))
+                    Text("Delete all memories", color = Color(0xFFD89A8A))
                 }
                 if (memoryStatus.isNotBlank()) {
                     Text(memoryStatus, color = Mint, fontSize = 12.sp)
                 }
-                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
+                if (error.isNotBlank()) Text(error, color = Color(0xFFD89A8A))
                 val nowMs = System.currentTimeMillis()
                 val recent = Wave2Logic.recentlyLearned(memories, nowMs)
                 val rest = Wave2Logic.memoryRemainder(memories, nowMs)
@@ -4212,7 +4210,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                             }
                                             busy = false
                                         }
-                                    }) { Text("Undo", color = Color(0xFFFFC46B)) }
+                                    }) { Text("Undo", color = Color(0xFFB08D3E)) }
                                 }
                             }
                         }
@@ -4237,7 +4235,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                         memoryStatus = "Memory deleted."
                                     } catch (e: Exception) { error = e.message ?: "Delete failed" }
                                 }
-                            }) { Text("Delete", color = Color(0xFFFF9C9C)) }
+                            }) { Text("Delete", color = Color(0xFFD89A8A)) }
                         }
                     } }
                 }
@@ -4365,7 +4363,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         strainPrice = ""
                     }) { Text("Cancel edit", color = Muted) }
                 }
-                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C))
+                if (error.isNotBlank()) Text(error, color = Color(0xFFD89A8A))
                 if (strains.isEmpty()) Text("Nothing logged yet. Your first entry teaches SeshBud your taste.", color = Muted)
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(strains, key = { it.id }) { log ->
@@ -4397,7 +4395,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                             strains = strains.filterNot { it.id == log.id }
                                         } catch (e: Exception) { error = e.message ?: "Delete failed" }
                                     }
-                                }) { Text("Delete", color = Color(0xFFFF9C9C)) }
+                                }) { Text("Delete", color = Color(0xFFD89A8A)) }
                             }
                         }
                     }
@@ -4672,7 +4670,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                             refreshSesh()
                                         } catch (e: Exception) { error = e.message ?: "Delete failed" }
                                     }
-                                }) { Text("Delete", color = Color(0xFFFF9C9C), fontSize = 11.sp) }
+                                }) { Text("Delete", color = Color(0xFFD89A8A), fontSize = 11.sp) }
                             }
                             Row(Modifier.padding(start = 12.dp, bottom = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -4729,7 +4727,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                     Text("Save check-in")
                 }
                 if (voiceStatus.isNotBlank()) Text(voiceStatus, color = Mint, fontSize = 12.sp)
-                if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C), fontSize = 12.sp)
+                if (error.isNotBlank()) Text(error, color = Color(0xFFD89A8A), fontSize = 12.sp)
                 Spacer(Modifier.height(24.dp))
             }
         }
@@ -4790,11 +4788,11 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                 }, color = Mint, fontSize = 12.sp)
                 Spacer(Modifier.width(10.dp))
                 Surface(color = GlassPanel, shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, Color(0xFFFF9C9C).copy(alpha = 0.7f)),
+                    border = BorderStroke(1.dp, Color(0xFFD89A8A).copy(alpha = 0.7f)),
                     modifier = Modifier.clickable {
                         stopVoiceSession("Voice stopped.")
                     }) {
-                    Text("⏹ Stop voice", color = Color(0xFFFF9C9C),
+                    Text("⏹ Stop voice", color = Color(0xFFD89A8A),
                         fontSize = 12.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
                 }
@@ -4805,9 +4803,9 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.Center) {
                 Surface(color = GlassPanel, shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, Color(0xFFFF9C9C).copy(alpha = 0.7f)),
+                    border = BorderStroke(1.dp, Color(0xFFD89A8A).copy(alpha = 0.7f)),
                     modifier = Modifier.clickable { stopGenerating() }) {
-                    Text("⏹ Stop generating", color = Color(0xFFFF9C9C),
+                    Text("⏹ Stop generating", color = Color(0xFFD89A8A),
                         fontSize = 13.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 }
@@ -4866,7 +4864,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         else "Start voice input"
                 }) {
                 Text(if (continuousVoice || listening) "■" else "🎙",
-                    color = if (continuousVoice || listening) Color(0xFFFF9C9C) else Mint)
+                    color = if (continuousVoice || listening) Color(0xFFD89A8A) else Mint)
             }
             Spacer(Modifier.width(2.dp))
             IconButton(onClick = { imagePicker.launch("image/*") }, enabled = !busy,
@@ -4878,7 +4876,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             if (busy) {
                 Button(onClick = { stopGenerating() },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFF9C9C), contentColor = OnAccent),
+                        containerColor = Color(0xFFD89A8A), contentColor = OnAccent),
                     shape = RoundedCornerShape(999.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
                     Text("⏹ Stop", maxLines = 1, fontWeight = FontWeight.Bold)
@@ -5026,7 +5024,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
             }
             if (attachedImageBase64 != null) Text("📷 Image attached. Add a question or tap Send.", color = Mint, fontSize = 10.sp)
             if (voiceStatus.isNotBlank()) Text(voiceStatus, color = Mint, fontSize = 10.sp)
-            if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C), fontSize = 11.sp)
+            if (error.isNotBlank()) Text(error, color = Color(0xFFD89A8A), fontSize = 11.sp)
             val clipboard = LocalClipboardManager.current
             var dotCount by remember { mutableIntStateOf(1) }
             LaunchedEffect(busy) {
@@ -5551,7 +5549,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                         showHistory = false
                     }, colors = ButtonDefaults.buttonColors(containerColor = Mint,
                         contentColor = OnAccent)) { Text("＋ New conversation") }
-                    if (error.isNotBlank()) Text(error, color = Color(0xFFFF9C9C),
+                    if (error.isNotBlank()) Text(error, color = Color(0xFFD89A8A),
                         fontSize = 12.sp)
                     val todayEpoch = ShowcaseLogic.epochDayOfIso(
                         SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -5667,7 +5665,7 @@ private fun SeshBudApp(initialToken: String?, saveToken: (String) -> Unit, clear
                                             }
                                         }
                                     }) {
-                                        Text("Delete", color = Color(0xFFFF9C9C),
+                                        Text("Delete", color = Color(0xFFD89A8A),
                                             fontSize = 11.sp)
                                     }
                                 }

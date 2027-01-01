@@ -3,8 +3,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="48dp" android:height="48dp"
     android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#07130B"
+    <path android:fillColor="#141A15"
         android:pathData="M24,2 a22,22 0 1,0 0.001,0 Z" />
-    <path android:fillColor="#F5C542"
+    <path android:fillColor="#C9A227"
         android:pathData="M24,9 C24,9 15,17 15,25 a9,9 0 1,0 18,0 C33,17 24,9 24,9 Z M22.8,39 L25.2,39 L24.7,28 L23.3,28 Z" />
 </vector>

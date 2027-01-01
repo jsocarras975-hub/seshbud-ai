@@ -531,8 +531,8 @@
     if (!cv) return;
     var cx = cv.getContext("2d");
     var W = cv.width, H = cv.height;
-    var accent = cssVar("--a", "#16c768"), gold = cssVar("--gold", "#f5c542");
-    var text = cssVar("--text", "#eef5ef"), mute = cssVar("--mute", "#9fb0a3");
+    var accent = cssVar("--a", "#1b6b4a"), gold = cssVar("--gold", "#c9a227");
+    var text = cssVar("--text", "#f3ead3"), mute = cssVar("--mute", "#c9c2a8");
     var sway = lounge.intensity === "full" && !reducedMotion
       ? Math.sin(lounge.swayT / 2400) * 0.05 : 0;
     var yaw = lounge.intensity === "off" ? 0 : lounge.yaw + sway;
@@ -548,10 +548,10 @@
     }
     // Room: back wall + floor in forest/cream/brown (no blue/purple).
     var grad = cx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, "#1e3527"); grad.addColorStop(0.62, "#14261c");
+    grad.addColorStop(0, "#14532d"); grad.addColorStop(0.62, "#1e241b");
     grad.addColorStop(0.63, "#3a2a16"); grad.addColorStop(1, "#241a0d");
     cx.fillStyle = grad; cx.fillRect(0, 0, W, H);
-    cx.strokeStyle = "rgba(245,197,66,.35)"; cx.lineWidth = 2;
+    cx.strokeStyle = "rgba(201,162,39,.35)"; cx.lineWidth = 2;
     var corners = [[-3.4, -2.2, 6.4], [3.4, -2.2, 6.4],
       [3.4, 1.8, 6.4], [-3.4, 1.8, 6.4]];
     cx.beginPath();
@@ -562,7 +562,7 @@
     cx.closePath(); cx.stroke();
     // Rug
     var rug = [[-2, 1.7, 3.2], [2, 1.7, 3.2], [2.6, 1.7, 6.2], [-2.6, 1.7, 6.2]];
-    cx.fillStyle = "rgba(232,176,74,.18)";
+    cx.fillStyle = "rgba(176,141,62,.18)";
     cx.beginPath();
     rug.forEach(function (c, i) {
       var p = project(c[0], c[1], c[2]);
@@ -580,7 +580,7 @@
       cx.save();
       cx.translate(p.x, p.y);
       if (o.kind === "jar") {
-        cx.fillStyle = "rgba(22,199,104,.28)";
+        cx.fillStyle = "rgba(27,107,74,.28)";
         cx.strokeStyle = accent; cx.lineWidth = 3;
         cx.beginPath(); cx.roundRect(-w / 2, -h / 2, w, h, 14);
         cx.fill(); cx.stroke();
@@ -606,16 +606,16 @@
         cx.beginPath();
         cx.moveTo(0, -h / 1.6); cx.lineTo(-w / 2, h / 2);
         cx.moveTo(0, -h / 1.6); cx.lineTo(w / 2, h / 2); cx.stroke();
-        cx.fillStyle = "#f7f4ec"; cx.strokeStyle = gold; cx.lineWidth = 3;
+        cx.fillStyle = "#f3ead3"; cx.strokeStyle = gold; cx.lineWidth = 3;
         cx.fillRect(-w / 2.4, -h / 2.2, w / 1.2, h / 1.5);
         cx.strokeRect(-w / 2.4, -h / 2.2, w / 1.2, h / 1.5);
         cx.fillStyle = accent;
         cx.beginPath(); cx.ellipse(0, -h / 12, w / 6, h / 5, 0, 0, 6.29);
         cx.fill();
       } else { // clock
-        cx.fillStyle = "#f7f4ec"; cx.strokeStyle = gold; cx.lineWidth = 4;
+        cx.fillStyle = "#f3ead3"; cx.strokeStyle = gold; cx.lineWidth = 4;
         cx.beginPath(); cx.arc(0, 0, w / 1.8, 0, 6.29); cx.fill(); cx.stroke();
-        cx.strokeStyle = "#14261c"; cx.lineWidth = 4; cx.lineCap = "round";
+        cx.strokeStyle = "#1e241b"; cx.lineWidth = 4; cx.lineCap = "round";
         cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(0, -w / 3);
         cx.moveTo(0, 0); cx.lineTo(w / 4.4, w / 7); cx.stroke();
       }
@@ -625,7 +625,7 @@
       var tw = cx.measureText(o.label).width + 22;
       var lx = Math.max(4, Math.min(W - tw - 4, p.x - tw / 2));
       var ly = Math.min(H - 34, p.y + h / 2 + 8);
-      cx.fillStyle = "rgba(10,20,12,.82)";
+      cx.fillStyle = "rgba(20,26,21,.82)";
       cx.beginPath(); cx.roundRect(lx, ly, tw, 30, 15); cx.fill();
       cx.strokeStyle = accent; cx.lineWidth = 1.5; cx.stroke();
       cx.fillStyle = text; cx.textAlign = "center";

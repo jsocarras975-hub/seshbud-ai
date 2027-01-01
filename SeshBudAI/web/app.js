@@ -649,8 +649,8 @@ function paintFace() {
   $("browR").setAttribute("d", f.browR);
   face.querySelectorAll(".lid").forEach(l => l.setAttribute("transform", "translate(0 " + f.lid + ")"));
   face.querySelectorAll(".iris,.pupil").forEach(c => c.setAttribute("transform", "translate(" + f.px + " " + f.py + ")"));
-  $("cheekL").setAttribute("fill", "rgba(245,197,66," + f.cheek * .45 + ")");
-  $("cheekR").setAttribute("fill", "rgba(245,197,66," + f.cheek * .45 + ")");
+  $("cheekL").setAttribute("fill", "rgba(201,162,39," + f.cheek * .45 + ")");
+  $("cheekR").setAttribute("fill", "rgba(201,162,39," + f.cheek * .45 + ")");
 }
 (function blink() {
   setTimeout(() => {
@@ -700,7 +700,7 @@ function paintFace() {
       const r = pt.r * (1 + k * 3.4);
       const a = Math.sin(Math.min(1, k) * Math.PI) * .30 * alphaMul;
       const g = cx.createRadialGradient(x, pt.y, 0, x, pt.y, r);
-      const col = pt.amber ? "hsla(38,90%,72%," : "hsla(" + hue + ",70%,86%,";
+      const col = pt.amber ? "hsla(38,55%,58%," : "hsla(" + hue + ",35%,72%,";
       g.addColorStop(0, col + a + ")");
       g.addColorStop(.55, col + a * .45 + ")");
       g.addColorStop(1, col + "0)");
@@ -849,13 +849,13 @@ $("themeBtn").onclick = async () => {
     "  float ringD = abs(length((uv - vec2(0.62, 0.74)) * vec2(aspect, 1.25)) - ringR);",
     "  float ring = exp(-ringD * ringD * 2600.0) * (1.0 - ringCycle) * smoothstep(0.4, 0.9, puffN);",
     "  float alpha = ((wisp + wisp2) * plume * env + puff * 0.55 + ring * 0.35) * side * u_alpha;",
-    "  vec3 green = hsl2rgb(vec3(u_hue / 360.0, 0.62, 0.74));",
-    "  vec3 amber = hsl2rgb(vec3(0.115, 0.85, 0.66));",
+    "  vec3 green = hsl2rgb(vec3(u_hue / 360.0, 0.45, 0.42));",
+    "  vec3 amber = hsl2rgb(vec3(0.115, 0.55, 0.48));",
     "  vec3 colr = mix(green, amber, smoothstep(0.52, 0.88, q.x));",
     "  float core = smoothstep(0.35, 0.95, wisp + puff);",
     "  colr = mix(colr, vec3(0.97, 0.99, 0.97), core * (1.0 - u_light * 0.75) * 0.82);", // white lit core, tint at edges
     "  colr += mix(green, amber, q.x) * pow(clamp(wisp + puff, 0.0, 1.0), 3.0) * 0.35;", // scattering glow
-    "  vec3 darkSmoke = hsl2rgb(vec3(u_hue / 360.0, 0.45, 0.34));",
+    "  vec3 darkSmoke = hsl2rgb(vec3(u_hue / 360.0, 0.40, 0.24));",
     "  colr = mix(colr, darkSmoke, u_light);",
     "  gl_FragColor = vec4(colr, alpha);",
     "}"
@@ -944,7 +944,7 @@ $("themeBtn").onclick = async () => {
       const r = pt.r * (1 + k * 3.2);
       const a = Math.sin(Math.min(1, k) * Math.PI) * .085 * mul;
       const g = cx2.createRadialGradient(x, pt.y, 0, x, pt.y, r);
-      const col = pt.amber ? "hsla(38,85%,70%," : "hsla(" + hue + ",65%,84%,";
+      const col = pt.amber ? "hsla(38,55%,58%," : "hsla(" + hue + ",35%,70%,";
       g.addColorStop(0, col + a + ")"); g.addColorStop(.55, col + a * .4 + ")"); g.addColorStop(1, col + "0)");
       cx2.fillStyle = g;
       cx2.beginPath(); cx2.ellipse(x, pt.y, r * .55, r, Math.sin(pt.age * .7 + pt.phase) * .45, 0, 6.28); cx2.fill();
@@ -1685,13 +1685,13 @@ function drawOnset(doses) {
     const y = H - 24 - (levelAt(t) / max) * (H - 60);
     x === 0 ? cx.moveTo(x, y) : cx.lineTo(x, y);
   }
-  cx.strokeStyle = "hsl(" + hue + " 80% 60%)"; cx.lineWidth = 4; cx.stroke();
+  cx.strokeStyle = "hsl(" + hue + " 45% 42%)"; cx.lineWidth = 4; cx.stroke();
   cx.lineTo(W, H - 24); cx.lineTo(0, H - 24); cx.closePath();
-  cx.fillStyle = "hsla(" + hue + ",80%,55%,.18)"; cx.fill();
+  cx.fillStyle = "hsla(" + hue + ",45%,38%,.18)"; cx.fill();
   const nowX = (now - start) / (end - start) * W;
-  cx.strokeStyle = "#f5c542"; cx.lineWidth = 3;
+  cx.strokeStyle = "#c9a227"; cx.lineWidth = 3;
   cx.beginPath(); cx.moveTo(nowX, 10); cx.lineTo(nowX, H - 24); cx.stroke();
-  cx.fillStyle = "#f5c542"; cx.font = "bold 22px system-ui";
+  cx.fillStyle = "#c9a227"; cx.font = "bold 22px system-ui";
   cx.fillText("now", Math.min(W - 52, nowX + 8), 32);
   if (!doses.length) { $("onsetPhase").textContent = "Log a dose and I'll sketch where you're at. Rough estimate only — your body, your call."; return; }
   const cur = levelAt(now), soon = levelAt(now + 15 * 60000);
@@ -2039,21 +2039,21 @@ function drawSimulator() {
   pts[0].forEach(([px, py], i) => i === 0 ? cx.moveTo(px, py) : cx.lineTo(px, py));
   [...pts[2]].reverse().forEach(([px, py]) => cx.lineTo(px, py));
   cx.closePath();
-  cx.fillStyle = "hsla(140,70%,45%,.28)"; cx.fill();
+  cx.fillStyle = "hsla(140,50%,30%,.28)"; cx.fill();
   cx.beginPath();
   pts[1].forEach(([px, py], i) => i === 0 ? cx.moveTo(px, py) : cx.lineTo(px, py));
-  cx.strokeStyle = "#f5c542"; cx.lineWidth = 4; cx.stroke();
-  cx.strokeStyle = "hsla(45,60%,80%,.5)"; cx.lineWidth = 2;
+  cx.strokeStyle = "#c9a227"; cx.lineWidth = 4; cx.stroke();
+  cx.strokeStyle = "hsla(45,45%,62%,.5)"; cx.lineWidth = 2;
   cx.beginPath(); cx.moveTo(0, base); cx.lineTo(W, base); cx.stroke();
   // "Now" marker: offset minutes from now means now sits at -offset.
   const nowX = x(-offset);
   if (nowX >= 0 && nowX <= W) {
-    cx.strokeStyle = "#f5c542"; cx.lineWidth = 3;
+    cx.strokeStyle = "#c9a227"; cx.lineWidth = 3;
     cx.beginPath(); cx.moveTo(nowX, 8); cx.lineTo(nowX, base); cx.stroke();
-    cx.fillStyle = "#f5c542"; cx.font = "bold 20px system-ui";
+    cx.fillStyle = "#c9a227"; cx.font = "bold 20px system-ui";
     cx.fillText("now", Math.min(W - 52, nowX + 6), 28);
   }
-  cx.fillStyle = "hsla(45,60%,85%,.9)"; cx.font = "18px system-ui";
+  cx.fillStyle = "hsla(45,50%,68%,.9)"; cx.font = "18px system-ui";
   cx.fillText("dose", Math.max(2, x(0) + 4), H - 10);
   cx.fillText(fmtRange(r.duration), Math.max(2, W - 130), H - 10);
 }
@@ -2134,7 +2134,7 @@ $("dailyArt").onclick = async () => {
   const strain = activeSesh?.strain_name || stashItems[0]?.strain_name || "cosmic bud";
   const day = new Date().toLocaleDateString([], { weekday: "long" });
   const prompt = "Maximalist poster art: a cannabis bud mascot with gold headphones, " + vibe().n.toLowerCase() +
-    " mood, inspired by " + strain + ", neon green amber and gold, smoke swirls, " + day + " energy, rich detail, no text";
+    " mood, inspired by " + strain + ", matte emerald and antique gold, smoke swirls, " + day + " energy, rich detail, no text";
   $("artPrompt").value = prompt;
   $("dailyArt").disabled = true;
   try { await generateArt(prompt); } catch (err) { $("artState").textContent = err.message; }
@@ -2392,7 +2392,7 @@ $("cardMake").onclick = () => {
     duration: $("cardShowDuration").checked, date: $("cardShowDate").checked });
   const palettes = {
     classic: ["hsl(" + hue + " 65% 14%)", "hsl(38 60% 16%)", "hsl(42 70% 14%)"],
-    neon: ["hsl(38 75% 12%)", "hsl(8 70% 18%)", "hsl(140 70% 12%)"],
+    neon: ["hsl(38 45% 12%)", "hsl(8 40% 16%)", "hsl(140 45% 12%)"],
     gold: ["hsl(42 70% 12%)", "hsl(32 75% 16%)", "hsl(140 55% 12%)"],
     minimal: ["hsl(150 30% 7%)", "hsl(150 25% 10%)", "hsl(150 30% 7%)"]
   };
@@ -2403,17 +2403,17 @@ $("cardMake").onclick = () => {
   for (let i = 0; i < (tpl === "minimal" ? 14 : tpl === "gold" ? 110 : 60); i++) {
     cx.beginPath();
     cx.arc(Math.random() * 1080, Math.random() * 1350, 2 + Math.random() * 5, 0, 6.28);
-    cx.fillStyle = "hsla(" + [140, 42, 18, 8][Math.floor(Math.random() * 4)] + ",85%,70%,.5)"; cx.fill();
+    cx.fillStyle = "hsla(" + [140, 42, 18, 8][Math.floor(Math.random() * 4)] + ",50%,55%,.5)"; cx.fill();
   }
   const orbGrad = cx.createRadialGradient(460, 430, 40, 540, 520, 330);
-  orbGrad.addColorStop(0, "hsla(" + hue + ",90%,75%,.95)");
-  orbGrad.addColorStop(.6, "hsla(42,85%,55%,.8)");
-  orbGrad.addColorStop(1, "hsla(38,80%,45%,0)");
+  orbGrad.addColorStop(0, "hsla(" + hue + ",50%,52%,.95)");
+  orbGrad.addColorStop(.6, "hsla(42,55%,42%,.8)");
+  orbGrad.addColorStop(1, "hsla(38,50%,35%,0)");
   cx.fillStyle = orbGrad;
   cx.beginPath(); cx.arc(540, 520, 330, 0, 6.28); cx.fill();
-  cx.textAlign = "center"; cx.fillStyle = "#f5c542";
+  cx.textAlign = "center"; cx.fillStyle = "#c9a227";
   cx.font = "900 92px system-ui"; cx.fillText("SeshBud", 540, 210);
-  cx.font = "600 40px system-ui"; cx.fillStyle = "#eef5ef";
+  cx.font = "600 40px system-ui"; cx.fillStyle = "#f3ead3";
   if ($("cardShowVibe").checked) cx.fillText(vibe().e + " " + vibe().n + " vibe", 540, 280);
   const strain = activeSesh?.strain_name || stashItems[0]?.strain_name || "Mystery strain";
   cx.font = "800 84px system-ui";
@@ -2423,7 +2423,7 @@ $("cardMake").onclick = () => {
   if ($("cardShowDuration").checked) cx.fillText(dur, 540, 1020);
   if ($("cardShowDate").checked)
     cx.fillText(new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }), 540, 1090);
-  cx.font = "700 38px system-ui"; cx.fillStyle = "#f5c542";
+  cx.font = "700 38px system-ui"; cx.fillStyle = "#c9a227";
   cx.fillText("🌿 seshbud-web.vercel.app", 540, 1240);
   cv.toBlob(blob => {
     if (cardUrl) URL.revokeObjectURL(cardUrl);
@@ -2624,10 +2624,10 @@ $("setSave").onclick = async () => {
   store.set("voicePrefs", (settings && settings.voice) || voiceObj);
   applySettings(); paintSettingsForm();
   if (res.ok) {
-    $("setState").textContent = "Saved — synced with the app. 🌿 · Web 3.0.1";
+    $("setState").textContent = "Saved — synced with the app. 🌿 · Web 3.0.2";
     toast("Settings saved 🌿");
   } else if (res.legacy) {
-    $("setState").textContent = "Saved — a few newer settings will sync when the server updates. · Web 3.0.1";
+    $("setState").textContent = "Saved — a few newer settings will sync when the server updates. · Web 3.0.2";
     toast("Settings saved 🌿 (newer ones queue for the updated server)");
   } else {
     showSettingsSyncFailure(false);

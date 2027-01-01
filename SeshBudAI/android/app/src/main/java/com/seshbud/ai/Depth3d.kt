@@ -197,24 +197,24 @@ internal object DepthLogic {
     /**
      * Coherent depth lighting per theme. Daylight gets warm-brown
      * shadows + white highlight (never dark-only depth on light mode);
-     * Lounge warms toward mustard; Study stays near-black/lime.
+     * Lounge warms toward antique gold; Study stays charcoal/gold.
      */
     fun depthTokens(themeId: String): DepthTokens = when (themeId) {
         "daylight" -> DepthTokens(
             shadow = 0xFF6B5636L, highlight = 0xFFFFFFFFL,
-            glassTint = 0xFFFFF8E8L, rim = 0xFFE8B04AL)
+            glassTint = 0xFFFFF8E8L, rim = 0xFFB08D3EL)
         "lounge" -> DepthTokens(
-            shadow = 0xFF0A140EL, highlight = 0xFFF8EEDBL,
-            glassTint = 0xFFF3E6C8L, rim = 0xFFE8B04AL)
+            shadow = 0xFF0A140EL, highlight = 0xFFF3EAD3L,
+            glassTint = 0xFFF3EAD3L, rim = 0xFFB08D3EL)
         "study" -> DepthTokens(
-            shadow = 0xFF000000L, highlight = 0xFFF7F7F2L,
-            glassTint = 0xFFE8E8E0L, rim = 0xFFD4FF3AL)
+            shadow = 0xFF000000L, highlight = 0xFFF3EAD3L,
+            glassTint = 0xFFF3EAD3L, rim = 0xFFC9A227L)
         "oled" -> DepthTokens(
-            shadow = 0xFF000000L, highlight = 0xFFF0F7E8L,
-            glassTint = 0xFF7CF29AL, rim = 0xFFF5C542L)
+            shadow = 0xFF000000L, highlight = 0xFFF3EAD3L,
+            glassTint = 0xFF1B6B4AL, rim = 0xFFC9A227L)
         else -> DepthTokens( // midnight + classic dark
-            shadow = 0xFF020A05L, highlight = 0xFFF5F3E8L,
-            glassTint = 0xFF7CF29AL, rim = 0xFFD4FF3AL)
+            shadow = 0xFF020A05L, highlight = 0xFFF3EAD3L,
+            glassTint = 0xFF1B6B4AL, rim = 0xFFC9A227L)
     }
 }
 

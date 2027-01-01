@@ -409,7 +409,7 @@ export async function fetchCoa(rawUrl: unknown): Promise<CoaFetchOutcome> {
         redirect: 'manual',
         signal: AbortSignal.timeout(remaining),
         headers: {
-          'User-Agent': 'SeshBudAI-COA/3.0.1',
+          'User-Agent': 'SeshBudAI-COA/3.0.2',
           Accept: 'text/html, text/plain, application/json, application/pdf'
         }
       });

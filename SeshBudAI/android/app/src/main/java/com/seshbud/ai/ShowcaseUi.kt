@@ -178,17 +178,17 @@ internal fun BudBlob(
             val hand = Offset(
                 shoulder.x + cos(-1.15f + swing) * w * 0.20f,
                 shoulder.y + sin(-1.15f + swing) * h * 0.20f)
-            drawLine(Color(0xFF2E9E57), shoulder, hand,
+            drawLine(Color(0xFF1B6B4A), shoulder, hand,
                 strokeWidth = w * 0.055f, cap = StrokeCap.Round)
-            drawCircle(Color(0xFF7CF29A), w * 0.045f, hand)
+            drawCircle(Color(0xFF1B6B4A), w * 0.045f, hand)
         } else {
             drawLine(
-                Color(0xFF2E9E57), shoulder,
+                Color(0xFF1B6B4A), shoulder,
                 Offset(shoulder.x + w * 0.10f, shoulder.y + h * 0.10f),
                 strokeWidth = w * 0.05f, cap = StrokeCap.Round)
         }
         drawLine(
-            Color(0xFF2E9E57),
+            Color(0xFF1B6B4A),
             Offset(cx - rx * 0.82f, cy - ry * 0.05f),
             Offset(cx - rx * 1.05f, cy + ry * 0.35f),
             strokeWidth = w * 0.05f, cap = StrokeCap.Round)
@@ -207,7 +207,7 @@ internal fun BudBlob(
         }
         body.close()
         drawPath(body, brush = Brush.verticalGradient(
-            listOf(Color(0xFF7CF29A), Color(0xFF2E9E57), Color(0xFF14532D)),
+            listOf(Color(0xFF1B6B4A), Color(0xFF1B6B4A), Color(0xFF14532D)),
             startY = cy - ry, endY = cy + ry))
         drawPath(body, color = accent.copy(alpha = 0.55f),
             style = Stroke(width = w * 0.012f))
@@ -249,12 +249,12 @@ internal fun BudBlob(
                     cx + w * 0.02f, sproutBase.y - h * 0.07f)
                 close()
             }
-            drawPath(leaf, Color(0xFF2E9E57))
+            drawPath(leaf, Color(0xFF1B6B4A))
         }
         // Cheeks.
-        drawCircle(Color(0xFFFFC46B).copy(alpha = 0.55f), w * 0.055f,
+        drawCircle(Color(0xFFB08D3E).copy(alpha = 0.55f), w * 0.055f,
             Offset(cx - rx * 0.58f, cy + ry * 0.28f))
-        drawCircle(Color(0xFFFFC46B).copy(alpha = 0.55f), w * 0.055f,
+        drawCircle(Color(0xFFB08D3E).copy(alpha = 0.55f), w * 0.055f,
             Offset(cx + rx * 0.58f, cy + ry * 0.28f))
         // Eyes: heavy-lidded, blink, look up while thinking.
         val eyeY = cy - ry * 0.18f +
@@ -263,18 +263,18 @@ internal fun BudBlob(
         val eyeR = w * 0.045f
         listOf(cx - eyeDx, cx + eyeDx).forEach { eyeX ->
             if (blinking) {
-                drawLine(Color(0xFF0B2413),
+                drawLine(Color(0xFF1E241B),
                     Offset(eyeX - eyeR, eyeY), Offset(eyeX + eyeR, eyeY),
                     strokeWidth = w * 0.016f, cap = StrokeCap.Round)
             } else {
                 drawCircle(Color.White, eyeR * 1.25f, Offset(eyeX, eyeY))
-                drawCircle(Color(0xFF0B2413), eyeR,
+                drawCircle(Color(0xFF1E241B), eyeR,
                     Offset(eyeX, eyeY + eyeR * 0.15f))
                 drawCircle(Color.White, eyeR * 0.35f,
                     Offset(eyeX + eyeR * 0.35f, eyeY - eyeR * 0.3f))
                 // Heavy lid.
                 drawArc(
-                    color = Color(0xFF2E9E57),
+                    color = Color(0xFF1B6B4A),
                     startAngle = 180f, sweepAngle = 180f, useCenter = true,
                     topLeft = Offset(eyeX - eyeR * 1.3f, eyeY - eyeR * 1.55f),
                     size = Size(eyeR * 2.6f, eyeR * 1.7f))
@@ -285,19 +285,19 @@ internal fun BudBlob(
         when (state) {
             BudState.Speaking -> {
                 val open = 0.35f + 0.65f * kotlin.math.abs(sin(wobble * 2.2f))
-                drawOval(Color(0xFF0B2413),
+                drawOval(Color(0xFF1E241B),
                     topLeft = Offset(cx - w * 0.045f, mouthY - h * 0.02f * open),
                     size = Size(w * 0.09f, h * 0.055f * open + 2f))
             }
             BudState.Listening -> drawCircle(
-                Color(0xFF0B2413), w * 0.028f, Offset(cx, mouthY))
+                Color(0xFF1E241B), w * 0.028f, Offset(cx, mouthY))
             BudState.Thinking -> drawLine(
-                Color(0xFF0B2413),
+                Color(0xFF1E241B),
                 Offset(cx - w * 0.05f, mouthY + h * 0.012f),
                 Offset(cx + w * 0.05f, mouthY - h * 0.012f),
                 strokeWidth = w * 0.016f, cap = StrokeCap.Round)
             else -> drawArc(
-                color = Color(0xFF0B2413),
+                color = Color(0xFF1E241B),
                 startAngle = 15f, sweepAngle = 150f, useCenter = false,
                 topLeft = Offset(cx - w * 0.085f, mouthY - h * 0.075f),
                 size = Size(w * 0.17f, h * 0.13f),
@@ -840,7 +840,7 @@ internal fun OnboardingOverlay(
                 onClick = onDone,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accent,
-                    contentColor = Color(0xFF07130B)),
+                    contentColor = Color(0xFF141A15)),
                 shape = RoundedCornerShape(999.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1006,8 +1006,8 @@ internal fun VoiceOverlay(
                 Button(
                     onClick = onStop,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFFF9C9C),
-                        contentColor = Color(0xFF07130B)),
+                        containerColor = Color(0xFFD89A8A),
+                        contentColor = Color(0xFF141A15)),
                     shape = RoundedCornerShape(999.dp)
                 ) { Text("⏹ Stop voice", fontWeight = FontWeight.Bold) }
                 if (canUseText) {
@@ -1015,7 +1015,7 @@ internal fun VoiceOverlay(
                         onClick = onUseText,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accent,
-                            contentColor = Color(0xFF07130B)),
+                            contentColor = Color(0xFF141A15)),
                         shape = RoundedCornerShape(999.dp)
                     ) { Text("Use this text", fontWeight = FontWeight.Bold) }
                 }
@@ -1184,7 +1184,7 @@ internal fun PomodoroCard(
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accent,
-                            contentColor = Color(0xFF07130B)),
+                            contentColor = Color(0xFF141A15)),
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
@@ -1252,14 +1252,14 @@ internal fun LoungeHomeCards(
                 ) {
                     val center = Offset(size.width / 2f, size.height / 2f)
                     val r = size.minDimension / 2f
-                    drawCircle(Color(0xFF101410), r, center)
+                    drawCircle(Color(0xFF141A15), r, center)
                     listOf(0.82f, 0.68f, 0.54f).forEach { f ->
                         drawCircle(
-                            Color(0xFF2A332A), r * f, center,
+                            Color(0xFF1E241B), r * f, center,
                             style = Stroke(width = 1.6f))
                     }
                     drawCircle(accent, r * 0.34f, center)
-                    drawCircle(Color(0xFF14261C), r * 0.07f, center)
+                    drawCircle(Color(0xFF1E241B), r * 0.07f, center)
                     drawCircle(
                         ConceptGold, r * 0.05f,
                         Offset(center.x + r * 0.62f, center.y))
@@ -1295,18 +1295,18 @@ internal fun LoungeHomeCards(
                 Canvas(Modifier.fillMaxWidth().height(54.dp)) {
                     val reelY = size.height / 2f
                     drawRoundRect(
-                        color = Color(0xFF101410),
+                        color = Color(0xFF141A15),
                         cornerRadius = androidx.compose.ui.geometry
                             .CornerRadius(14f, 14f))
                     listOf(0.30f, 0.70f).forEach { fx ->
                         val c = Offset(size.width * fx, reelY)
-                        drawCircle(Color(0xFFF3E6C8), 17f, c)
-                        drawCircle(Color(0xFF14261C), 6f, c)
+                        drawCircle(Color(0xFFF3EAD3), 17f, c)
+                        drawCircle(Color(0xFF1E241B), 6f, c)
                         for (spoke in 0 until 6) {
                             val a = Math.toRadians(
                                 (spoke * 60f + spin).toDouble())
                             drawLine(
-                                Color(0xFF14261C), c,
+                                Color(0xFF1E241B), c,
                                 Offset(
                                     c.x + cos(a).toFloat() * 15f,
                                     c.y + sin(a).toFloat() * 15f),
@@ -1376,11 +1376,11 @@ internal fun MoodDotStrip(
                             .background(
                                 when (day.mood) {
                                     null -> Color.Transparent
-                                    1 -> Color(0xFFFF7A66)
-                                    2 -> Color(0xFFFF9E4F)
+                                    1 -> Color(0xFFA85B3F)
+                                    2 -> Color(0xFFC9A227)
                                     3 -> ConceptGold
-                                    4 -> Color(0xFF7CF29A)
-                                    else -> Color(0xFFD4FF3A)
+                                    4 -> Color(0xFF1B6B4A)
+                                    else -> Color(0xFFC9A227)
                                 })
                             .border(
                                 1.dp,
@@ -1397,7 +1397,7 @@ internal fun MoodDotStrip(
                         Text(
                             day.mood?.toString() ?: "–",
                             color = if (day.mood == null) ConceptMuted
-                                else Color(0xFF07130B),
+                                else Color(0xFF141A15),
                             fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(weekday, color = ConceptMuted, fontSize = 10.sp)

@@ -56,13 +56,13 @@ import androidx.wear.compose.material3.ColorScheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val WearBg = Color(0xFF07130B)
-private val WearPanel = Color(0xFF0E2A18)
-private val WearCream = Color(0xFFF0F7E8)
-private val WearMuted = Color(0xFFA8C3A0)
-private val WearGold = Color(0xFFF5C542)
-private val WearLeaf = Color(0xFF7CF29A)
-private val WearDeepText = Color(0xFF07130B)
+private val WearBg = Color(0xFF141A15)
+private val WearPanel = Color(0xFF1E241B)
+private val WearCream = Color(0xFFF3EAD3)
+private val WearMuted = Color(0xFFC9C2A8)
+private val WearGold = Color(0xFFC9A227)
+private val WearLeaf = Color(0xFF1B6B4A)
+private val WearDeepText = Color(0xFF141A15)
 
 private enum class WearScreen { HOME, LOG, BREATHE, SESH }
 

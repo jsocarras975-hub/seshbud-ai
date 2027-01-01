@@ -11,7 +11,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Daily Notes"
-        android:textColor="#EEF5EF"
+        android:textColor="#F3EAD3"
         android:textSize="17sp"
         android:textStyle="bold" />
     <LinearLayout
@@ -30,7 +30,7 @@
             android:gravity="center"
             android:padding="10dp"
             android:text="＋ Quick log"
-            android:textColor="#07130B"
+            android:textColor="#141A15"
             android:textSize="14sp"
             android:textStyle="bold" />
         <TextView
@@ -43,7 +43,7 @@
             android:gravity="center"
             android:padding="10dp"
             android:text="Open"
-            android:textColor="#EEF5EF"
+            android:textColor="#F3EAD3"
             android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>

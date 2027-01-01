@@ -1,4 +1,4 @@
-const CACHE_NAME = 'seshbud-static-v3.0.1';
+const CACHE_NAME = 'seshbud-static-v3.0.2';
 const STATIC_ASSETS = ['./', './index.html', './app.css', './app.js', './stagec.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', event => {

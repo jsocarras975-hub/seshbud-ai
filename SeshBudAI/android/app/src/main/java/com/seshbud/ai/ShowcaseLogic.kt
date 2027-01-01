@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
  *
  * Juan's hard rule applies to every token below: NO purple, NO blue.
  * The showcase's Midnight/Daylight lavender tokens were recolored into
- * the emerald/gold/cream/amber/lime family; Lounge and Study were
+ * the emerald/gold/cream family; Lounge and Study were
  * already compliant and keep their showcase values.
  */
 internal object ShowcaseLogic {
@@ -40,45 +40,45 @@ internal object ShowcaseLogic {
     val themes: List<ThemeTokens> = listOf(
         ThemeTokens(
             id = "midnight", label = "Midnight",
-            tagline = "Emerald-black, electric lime, gold",
-            // Showcase Midnight recolored: purple bg/lavender ->
-            // emerald-black bg + gold secondary. Lime accent kept.
-            bg = 0xFF07130BL, bgElevated = 0xFF12291AL,
-            accent = 0xFFD4FF3AL, accentInk = 0xFFD4FF3AL,
-            secondary = 0xFFF5C542L,
-            text = 0xFFF5F3E8L, textMuted = 0xFFA8C3A0L,
-            serifDisplay = false, isLight = false, fixedAccentId = "lime"
+            tagline = "Charcoal-green, antique gold, emerald",
+            // 3.0.2 brand: charcoal-green bg, antique-gold accent,
+            // matte-emerald secondary, cream text.
+            bg = 0xFF141A15L, bgElevated = 0xFF1E241BL,
+            accent = 0xFFC9A227L, accentInk = 0xFFC9A227L,
+            secondary = 0xFF1B6B4AL,
+            text = 0xFFF3EAD3L, textMuted = 0xFFC9C2A8L,
+            serifDisplay = false, isLight = false, fixedAccentId = "gold"
         ),
         ThemeTokens(
             id = "daylight", label = "Daylight",
-            tagline = "Warm cream paper, lime + mustard",
+            tagline = "Warm cream paper, emerald + antique gold",
             // Showcase Daylight recolored: lavender glows -> mustard.
-            bg = 0xFFF7F4ECL, bgElevated = 0xFFFFFFFFL,
-            accent = 0xFFA6E22EL, accentInk = 0xFF4E7A00L,
-            secondary = 0xFFE8B04AL,
-            text = 0xFF171A12L, textMuted = 0xFF6B6A55L,
+            bg = 0xFFF3EAD3L, bgElevated = 0xFFFFFFFFL,
+            accent = 0xFF1B6B4AL, accentInk = 0xFF14532DL,
+            secondary = 0xFFB08D3EL,
+            text = 0xFF1E241BL, textMuted = 0xFF55604FL,
             serifDisplay = false, isLight = true, fixedAccentId = "bud"
         ),
         ThemeTokens(
             id = "lounge", label = "Lounge",
-            tagline = "Forest green, mustard gold, serif",
+            tagline = "Charcoal-green, antique gold, serif",
             // Showcase Lounge, unchanged (already compliant).
-            bg = 0xFF14261CL, bgElevated = 0xFF1E3527L,
-            accent = 0xFFE8B04AL, accentInk = 0xFFF0BD55L,
-            secondary = 0xFFF3E6C8L,
-            text = 0xFFF8EEDBL, textMuted = 0xFFBDB396L,
+            bg = 0xFF1E241BL, bgElevated = 0xFF14532DL,
+            accent = 0xFFB08D3EL, accentInk = 0xFFC9A227L,
+            secondary = 0xFFF3EAD3L,
+            text = 0xFFF3EAD3L, textMuted = 0xFFC9C2A8L,
             serifDisplay = true, isLight = false, fixedAccentId = "gold"
         ),
         ThemeTokens(
             id = "study", label = "Study",
-            tagline = "Near-black focus, electric lime",
+            tagline = "Charcoal focus, antique gold",
             // Showcase Study, unchanged except neutrals warmed a touch
             // so no token leans blue.
-            bg = 0xFF0A0A0AL, bgElevated = 0xFF151513L,
-            accent = 0xFFD4FF3AL, accentInk = 0xFFD4FF3AL,
-            secondary = 0xFFE8E8E0L,
-            text = 0xFFF7F7F2L, textMuted = 0xFF8E8E84L,
-            serifDisplay = false, isLight = false, fixedAccentId = "lime"
+            bg = 0xFF141A15L, bgElevated = 0xFF1E241BL,
+            accent = 0xFFC9A227L, accentInk = 0xFFC9A227L,
+            secondary = 0xFFF3EAD3L,
+            text = 0xFFF3EAD3L, textMuted = 0xFFB8B39EL,
+            serifDisplay = false, isLight = false, fixedAccentId = "gold"
         )
     )
 

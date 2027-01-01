@@ -1,4 +1,4 @@
-# SeshBud AI 3.0.1 — Android, Web & Backend
+# SeshBud AI 3.0.2 — Android, Web & Backend
 
 A native Android-first AI companion with a matching web client (`web/`) and Fastify/PostgreSQL backend (`backend/`). No application code, UI components, backend code, or brand assets are inherited from Stoner Bud-E.
 

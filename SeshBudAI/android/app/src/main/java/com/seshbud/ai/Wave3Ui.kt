@@ -127,7 +127,7 @@ private fun Wave3PrimaryButton(
         onClick = onClick, enabled = enabled,
         modifier = modifier.heightIn(min = 52.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = accent, contentColor = Color(0xFF07130B))
+            containerColor = accent, contentColor = Color(0xFF141A15))
     ) { Text(text, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
 }
 
@@ -140,7 +140,7 @@ private fun Wave3Chip(
         label = { Text(label, fontSize = 13.sp) },
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = accent,
-            selectedLabelColor = Color(0xFF07130B),
+            selectedLabelColor = Color(0xFF141A15),
             containerColor = GlassPanel, labelColor = ConceptText),
         border = FilterChipDefaults.filterChipBorder(
             enabled = true, selected = selected,
@@ -267,7 +267,7 @@ internal fun GroundMePage(
                 contentAlignment = Alignment.Center
             ) {
                 Text(if (breathing) breathPhaseLabel else "Breathe",
-                    color = Color(0xFF07130B), fontSize = 15.sp,
+                    color = Color(0xFF141A15), fontSize = 15.sp,
                     fontWeight = FontWeight.Bold)
             }
             Text(
@@ -428,7 +428,7 @@ internal fun GroundMePage(
         Surface(
             color = Color(0xFF3A1F1F), shape = RoundedCornerShape(18.dp),
             border = androidx.compose.foundation.BorderStroke(
-                1.dp, Color(0xFFFF9C9C)),
+                1.dp, Color(0xFFD89A8A)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -1135,17 +1135,17 @@ internal fun VapeDabPage(
             if (!flat && glow > 0f) {
                 for (layer in 3 downTo 1) {
                     drawCircle(
-                        color = Color(0xFFFF9E4F)
+                        color = Color(0xFFC9A227)
                             .copy(alpha = 0.10f * glow * layer),
                         radius = radius * (1f + 0.22f * layer),
                         center = Offset(cx, cy))
                 }
             }
             drawCircle(
-                color = Color(0xFF14301D),
+                color = Color(0xFF14532D),
                 radius = radius, center = Offset(cx, cy))
             drawCircle(
-                color = Color(0xFFFF9E4F).copy(alpha = 0.25f + 0.75f * glow),
+                color = Color(0xFFC9A227).copy(alpha = 0.25f + 0.75f * glow),
                 radius = radius * (0.45f + 0.30f * glow),
                 center = Offset(cx, cy))
             // Temp-step arc: fraction of steps completed + step progress.

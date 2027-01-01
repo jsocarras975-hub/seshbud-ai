@@ -112,14 +112,14 @@ internal fun ActionChips(
                         else -> {
                             if (state.startsWith("error:")) {
                                 Text(state.removePrefix("error:"),
-                                    color = Color(0xFFFF9C9C), fontSize = 11.sp)
+                                    color = Color(0xFFD89A8A), fontSize = 11.sp)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Button(
                                     onClick = { onConfirm(action) },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = accent,
-                                        contentColor = Color(0xFF07130B)),
+                                        contentColor = Color(0xFF141A15)),
                                     contentPadding = PaddingValues(
                                         horizontal = 14.dp, vertical = 6.dp)
                                 ) { Text("Confirm", fontSize = 12.sp) }
@@ -367,7 +367,7 @@ internal fun LabelScannerSheet(
                         status = e.message ?: "Camera unavailable — pick a photo instead."
                     }
                 }, colors = ButtonDefaults.buttonColors(
-                    containerColor = accent, contentColor = Color(0xFF07130B))) {
+                    containerColor = accent, contentColor = Color(0xFF141A15))) {
                     Text("📸 Take photo")
                 }
                 OutlinedButton(enabled = !busy, onClick = { picker.launch("image/*") }) {
@@ -448,7 +448,7 @@ internal fun LabelScannerSheet(
                             busy = false
                         }
                     }, colors = ButtonDefaults.buttonColors(
-                        containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        containerColor = accent, contentColor = Color(0xFF141A15))) {
                         Text("Save to stash")
                     }
                     OutlinedButton(enabled = !busy && strain.isNotBlank(), onClick = {
@@ -606,7 +606,7 @@ internal fun AppLockScreen(
                     promptBiometric(context, onBiometricUnlocked) { error = it }
                 }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        containerColor = accent, contentColor = Color(0xFF141A15))) {
                     Text("Unlock with biometrics")
                 }
                 Spacer(Modifier.height(12.dp))
@@ -622,7 +622,7 @@ internal fun AppLockScreen(
                     lockoutUntilMs, lockNowMs)
                 if (lockRemainingMs > 0L) {
                     Text(Hotfix241.pinLockoutMessage(lockRemainingMs),
-                        color = Color(0xFFFFC46B), fontSize = 13.sp,
+                        color = Color(0xFFB08D3E), fontSize = 13.sp,
                         fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(10.dp))
                 }
@@ -680,13 +680,13 @@ internal fun AppLockScreen(
                 Spacer(Modifier.height(10.dp))
                 Button(onClick = onBiometricUnlocked, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        containerColor = accent, contentColor = Color(0xFF141A15))) {
                     Text("Continue — set a PIN in Settings")
                 }
             }
             if (error.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                Text(error, color = Color(0xFFFF9C9C), fontSize = 12.sp)
+                Text(error, color = Color(0xFFD89A8A), fontSize = 12.sp)
             }
         }
     }

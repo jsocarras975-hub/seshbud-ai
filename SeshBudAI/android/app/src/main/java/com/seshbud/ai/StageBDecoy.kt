@@ -163,13 +163,13 @@ internal object DecoyStore {
 
 // Neutral notes palette: warm cream/amber on dark, deliberately not
 // the emerald SeshBud look. No blue/purple anywhere.
-private val DecoyBg = Color(0xFF171410)
-private val DecoyPanel = Color(0xFF241E16)
+private val DecoyBg = Color(0xFF1E241B)
+private val DecoyPanel = Color(0xFF1E241B)
 private val DecoyBorder = Color(0xFF4A3F2C)
-private val DecoyText = Color(0xFFF3EAD8)
+private val DecoyText = Color(0xFFF3EAD3)
 private val DecoyMuted = Color(0xFFB8A888)
-private val DecoyAccent = Color(0xFFFFC46B)
-private val DecoyDanger = Color(0xFFFF9C9C)
+private val DecoyAccent = Color(0xFFB08D3E)
+private val DecoyDanger = Color(0xFFD89A8A)
 
 /**
  * The decoy surface: a plain notes app. List / add / edit / delete,
@@ -454,7 +454,7 @@ internal fun StageBDecoySettingsSection(
             "Set your app-lock PIN above first — the decoy PIN is a " +
                 "second PIN for the same lock screen. Turn App lock " +
                 "on too, or neither PIN is ever asked for.",
-            color = Color(0xFFFFC46B), fontSize = (11f * scale).sp,
+            color = Color(0xFFB08D3E), fontSize = (11f * scale).sp,
             fontWeight = FontWeight.Bold)
     } else {
         Row(
@@ -496,12 +496,12 @@ internal fun StageBDecoySettingsSection(
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accent,
-                    contentColor = Color(0xFF07130B))
+                    contentColor = Color(0xFF141A15))
             ) { Text("Save decoy PIN") }
         }
         if (hasDecoyPin) {
             OutlinedButton(onClick = { confirmRemove = true }) {
-                Text("Remove decoy PIN", color = Color(0xFFFF9C9C))
+                Text("Remove decoy PIN", color = Color(0xFFD89A8A))
             }
         }
     }
@@ -525,7 +525,7 @@ internal fun StageBDecoySettingsSection(
                     confirmRemove = false
                     decoyStatus = "Decoy PIN removed. Notes kept " +
                         "on this device."
-                }) { Text("Remove", color = Color(0xFFFF9C9C)) }
+                }) { Text("Remove", color = Color(0xFFD89A8A)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRemove = false }) {

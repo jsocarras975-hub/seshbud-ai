@@ -281,7 +281,7 @@ const mapCure = (r: any) => ({
 
 // Single source of truth for the backend release; /health, /ready and /
 // all report it so the deployed version is never a stale literal.
-const VERSION = '3.0.1';
+const VERSION = '3.0.2';
 
 // Background work that must outlive the HTTP response (auto-memory
 // extraction after a streamed reply). The serverless handler drains
@@ -824,7 +824,7 @@ async function sendPasswordResetEmail(email: string, token: string): Promise<voi
       to: [email],
       subject: 'Reset your SeshBudAI password',
       text: `Someone asked to reset the password for this SeshBudAI account.\n\nOpen this link within 30 minutes to choose a new password:\n${link}\n\nIf that wasn't you, ignore this email — your password stays unchanged.`,
-      html: `<p>Someone asked to reset the password for this SeshBudAI account.</p><p><a href="${link}">Choose a new password</a> within 30 minutes.</p><p>If that wasn't you, ignore this email — your password stays unchanged.</p>`
+      html: `<div style="background:#141A15;color:#F3EAD3;font-family:system-ui,sans-serif;padding:24px"><p>Someone asked to reset the password for this SeshBudAI account.</p><p><a style="color:#C9A227" href="${link}">Choose a new password</a> within 30 minutes.</p><p>If that wasn't you, ignore this email — your password stays unchanged.</p></div>`
     })
   });
   if (!upstream.ok) {
@@ -980,7 +980,7 @@ async function sendVerificationEmail(email: string, token: string): Promise<void
       to: [email],
       subject: 'Verify your SeshBudAI email',
       text: `Confirm this email address for your SeshBudAI account.\n\nOpen this link within 24 hours to verify:\n${link}\n\nIf you didn't create a SeshBudAI account, ignore this email.`,
-      html: `<p>Confirm this email address for your SeshBudAI account.</p><p><a href="${link}">Verify your email</a> within 24 hours.</p><p>If you didn't create a SeshBudAI account, ignore this email.</p>`
+      html: `<div style="background:#141A15;color:#F3EAD3;font-family:system-ui,sans-serif;padding:24px"><p>Confirm this email address for your SeshBudAI account.</p><p><a style="color:#C9A227" href="${link}">Verify your email</a> within 24 hours.</p><p>If you didn't create a SeshBudAI account, ignore this email.</p></div>`
     })
   });
   if (!upstream.ok) {

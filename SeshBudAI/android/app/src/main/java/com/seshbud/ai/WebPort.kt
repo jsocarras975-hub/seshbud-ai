@@ -86,17 +86,19 @@ import org.json.JSONObject
 internal val WpNight: Color get() = ConceptBg
 internal val WpPanel: Color get() = GlassPanel
 internal val WpMuted: Color get() = ConceptMuted
-internal val WpGold = Color(0xFFF5C542)
-internal val WpRed = Color(0xFFFF9C9C)
+internal val WpGold = Color(0xFFC9A227)
+internal val WpRed = Color(0xFFD89A8A)
 
 /** Accent color per vibe hue (emerald/gold/amber/red family). */
 internal fun vibeColor(vibe: SeshBudLogic.Vibe): Color = when (vibe.name) {
-    "Chill" -> LeafGreen
-    "Creative" -> Color(0xFFFFC46B)
+    // 3.0.2: Chill accent is antique gold (matte emerald is too dim
+    // as small text on charcoal-green); emerald stays in artwork/panels.
+    "Chill" -> ConceptGold
+    "Creative" -> Color(0xFFB08D3E)
     "Munchies" -> PistilOrange
-    "Sleepy" -> Color(0xFFE8A33D)
-    "Social" -> Color(0xFFFF7A66)
-    else -> LeafGreen
+    "Sleepy" -> Color(0xFF8F6B2F)
+    "Social" -> Color(0xFFA85B3F)
+    else -> ConceptGold
 }
 
 internal typealias WpApi = suspend (String, JSONObject?, String?, String) -> JSONObject
@@ -386,7 +388,7 @@ internal fun TbreakCard(
                     } catch (e: Exception) { onStatus(e.message ?: "Couldn't start T-break") }
                     busy = false
                 }
-            }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+            }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                 Text("Start", maxLines = 1)
             }
             if (targetDays != null) {
@@ -662,7 +664,7 @@ internal fun StashScreen(
                         }
                         busy = false
                     }
-                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                     Text(if (editing != null) "Save changes" else "Add to stash")
                 }
                 if (editing != null) {
@@ -719,7 +721,7 @@ internal fun renderSeshCard(
         shader = android.graphics.RadialGradient(
             540f, 520f, 330f,
             intArrayOf(
-                android.graphics.Color.HSVToColor(242, floatArrayOf(vibe.hue.toFloat(), 0.90f, 0.90f)),
+                android.graphics.Color.HSVToColor(242, floatArrayOf(vibe.hue.toFloat(), 0.55f, 0.65f)),
                 android.graphics.Color.HSVToColor(204, floatArrayOf(42f, 0.85f, 0.70f)),
                 android.graphics.Color.HSVToColor(0, floatArrayOf(38f, 0.80f, 0.55f))),
             floatArrayOf(0f, 0.6f, 1f), android.graphics.Shader.TileMode.CLAMP)
@@ -728,11 +730,11 @@ internal fun renderSeshCard(
     val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = android.graphics.Paint.Align.CENTER
     }
-    textPaint.color = android.graphics.Color.rgb(245, 197, 66)
+    textPaint.color = android.graphics.Color.rgb(201, 162, 39)
     textPaint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
     textPaint.textSize = 92f
     cx.drawText("SeshBud", 540f, 210f, textPaint)
-    textPaint.color = android.graphics.Color.rgb(238, 245, 239)
+    textPaint.color = android.graphics.Color.rgb(243, 234, 211)
     textPaint.textSize = 44f
     cx.drawText("${vibe.emoji} ${vibe.name} vibe", 540f, 285f, textPaint)
     textPaint.textSize = 84f
@@ -743,7 +745,7 @@ internal fun renderSeshCard(
     cx.drawText(durationLabel, 540f, 1020f, textPaint)
     val dateLabel = SimpleDateFormat("EEEE, MMMM d", Locale.US).format(Date())
     cx.drawText(dateLabel, 540f, 1090f, textPaint)
-    textPaint.color = android.graphics.Color.rgb(245, 197, 66)
+    textPaint.color = android.graphics.Color.rgb(201, 162, 39)
     textPaint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
     textPaint.textSize = 38f
     cx.drawText("🌿 SeshBud AI", 540f, 1240f, textPaint)
@@ -782,9 +784,9 @@ internal fun renderSeshCardV2(
         paint.typeface = android.graphics.Typeface.DEFAULT
         paint.textSize = size; paint.color = color
     }
-    val gold = android.graphics.Color.rgb(245, 197, 66)
-    val cream = android.graphics.Color.rgb(238, 245, 239)
-    val mint = android.graphics.Color.rgb(124, 242, 154)
+    val gold = android.graphics.Color.rgb(201, 162, 39)
+    val cream = android.graphics.Color.rgb(243, 234, 211)
+    val mint = android.graphics.Color.rgb(27, 107, 74)
     when (kind) {
         "Receipt" -> {
             cx.drawColor(android.graphics.Color.rgb(244, 238, 222))
@@ -847,7 +849,7 @@ internal fun renderSeshCardV2(
             val centerX = 540f; val centerY = 650f; val radius = 330f
             val grid = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 style = android.graphics.Paint.Style.STROKE
-                color = android.graphics.Color.argb(110, 124, 242, 154)
+                color = android.graphics.Color.argb(110, 27, 107, 74)
                 strokeWidth = 3f
             }
             fun point(index: Int, scale: Float): Pair<Float, Float> {
@@ -878,7 +880,7 @@ internal fun renderSeshCardV2(
             shape.close()
             cx.drawPath(shape, android.graphics.Paint(
                 android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.argb(120, 245, 197, 66)
+                color = android.graphics.Color.argb(120, 201, 162, 39)
                 style = android.graphics.Paint.Style.FILL
             })
             cx.drawPath(shape, android.graphics.Paint(
@@ -898,18 +900,18 @@ internal fun renderSeshCardV2(
                 shader = android.graphics.LinearGradient(
                     0f, 0f, w.toFloat(), h.toFloat(),
                     intArrayOf(
-                        android.graphics.Color.rgb(7, 19, 11),
+                        android.graphics.Color.rgb(20, 26, 21),
                         android.graphics.Color.rgb(18, 32, 16)),
                     null, android.graphics.Shader.TileMode.CLAMP)
             }
             cx.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
             val glass = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = android.graphics.Color.argb(38, 220, 255, 230)
+                color = android.graphics.Color.argb(38, 243, 234, 211)
             }
             cx.drawRoundRect(110f, 250f, 970f, 1100f, 64f, 64f, glass)
             val rim = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 style = android.graphics.Paint.Style.STROKE
-                color = android.graphics.Color.argb(140, 124, 242, 154)
+                color = android.graphics.Color.argb(140, 27, 107, 74)
                 strokeWidth = 3f
             }
             cx.drawRoundRect(110f, 250f, 970f, 1100f, 64f, 64f, rim)
@@ -1406,7 +1408,7 @@ internal fun ToolkitScreen(
                                 edibleEndMs = System.currentTimeMillis() + mins * 60_000
                                 showEdibleNotification(context, mins.toInt())
                             }
-                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                             Text(if (edibleEndMs != null) "Cancel" else "Start wait")
                         }
                     }
@@ -1423,7 +1425,7 @@ internal fun ToolkitScreen(
                         color = ConceptText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Text("Cycles: $breathCycles", color = WpMuted, fontSize = 11.sp)
                     Button(onClick = { breathing = !breathing },
-                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                         Text(if (breathing) "Stop breathing" else "Start breathing")
                     }
                 }
@@ -1447,7 +1449,7 @@ internal fun ToolkitScreen(
                         windLeftMs = windMinutes * 60_000L
                         windEndMs = System.currentTimeMillis() + windMinutes * 60_000L
                         status = "Wind-down started 🌙"
-                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                         Text("Start wind-down")
                     }
                 }
@@ -1480,7 +1482,7 @@ internal fun ToolkitScreen(
                                         savePlaylist(v.name, url)
                                         status = "${v.name} playlist saved 🎧"
                                     }
-                                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B)),
+                                }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15)),
                                     contentPadding = PaddingValues(horizontal = 10.dp)) {
                                     Text("Save", fontSize = 12.sp)
                                 }
@@ -1528,7 +1530,7 @@ internal fun ToolkitScreen(
                             spinning = false
                             status = "Roulette says: ${pool[pickIndex]}. No arguments. 🍽️"
                         }
-                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                         Text(if (spinning) "Spinning…" else "Spin")
                     }
                     val pick = roulettePick
@@ -1566,7 +1568,7 @@ internal fun ToolkitScreen(
                         Button(enabled = favInput.isNotBlank(), onClick = {
                             saveFavorites(favorites + favInput.trim())
                             favInput = ""
-                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                             Text("Add")
                         }
                     }
@@ -1630,7 +1632,7 @@ internal fun ToolkitScreen(
                             }
                             cardBusy = false
                         }
-                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                         Text(if (cardBusy) "Making card…" else "Make my sesh card")
                     }
                     cardBitmap?.let { bitmap ->
@@ -1689,7 +1691,7 @@ internal fun ToolkitScreen(
                                 val strain = activeStrain.ifBlank { stashStrain }.ifBlank { "cosmic bud" }
                                 val day = SimpleDateFormat("EEEE", Locale.US).format(Date())
                                 val prompt = "Maximalist poster art: a cannabis bud mascot with gold headphones, " +
-                                    "${vibe.name.lowercase()} mood, inspired by $strain, neon green amber and gold, " +
+                                    "${vibe.name.lowercase()} mood, inspired by $strain, matte emerald and antique gold, " +
                                     "smoke swirls, $day energy, rich detail, no text"
                                 val result = api("/v1/images/generate", JSONObject().put("prompt", prompt), token, "POST")
                                 val bytes = Base64.decode(result.getString("imageBase64"), Base64.DEFAULT)
@@ -1704,7 +1706,7 @@ internal fun ToolkitScreen(
                             } catch (e: Exception) { status = e.message ?: "Art generation failed" }
                             artBusy = false
                         }
-                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                    }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                         Text(if (artBusy) "Painting… 🎨" else "✨ Make today's art")
                     }
                     artBitmap?.let { bitmap ->
@@ -1754,7 +1756,7 @@ internal fun ToolkitScreen(
                                     ") vs ${b.first} (${b.second}/5" +
                                     (if (b.third.isNotBlank()) ", effects: ${b.third}" else "") +
                                     "). For a ${vibe.name.lowercase()} vibe tonight, who wins and why? Keep it fun.")
-                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF07130B))) {
+                        }, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF141A15))) {
                             Text("Ask SeshBud for the verdict")
                         }
                     }
@@ -1997,7 +1999,7 @@ internal fun ToolkitScreen(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accent,
-                            contentColor = Color(0xFF07130B))
+                            contentColor = Color(0xFF141A15))
                     ) {
                         Text("Open full Toolkit", fontWeight = FontWeight.Bold)
                     }
@@ -2080,7 +2082,7 @@ internal fun ToolkitScreen(
                                     label = { Text(category ?: "All", fontSize = 12.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = accent,
-                                        selectedLabelColor = Color(0xFF07130B),
+                                        selectedLabelColor = Color(0xFF141A15),
                                         containerColor = GlassPanel,
                                         labelColor = ConceptText),
                                     border = FilterChipDefaults.filterChipBorder(

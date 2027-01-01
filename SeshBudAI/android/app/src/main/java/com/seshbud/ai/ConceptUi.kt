@@ -3,7 +3,9 @@ package com.seshbud.ai
 /**
  * Concept UI kit. Recreates Juan's SeshBud concept look natively:
  * drifting smoke, Bud orb artwork (1.9.0), glass panels, gradient logo,
- * sesh clock pill. Palette emerald/gold/amber only — no blue, no purple.
+ * sesh clock pill. Palette (3.0.2 brand): matte emerald #14532D-#1B6B4A, antique gold
+ * #C9A227/#B08D3E, cream #F3EAD3, charcoal-green #141A15-#1E241B.
+ * No blue, purple, cyan, or neon. Real-smoke/orb artwork identity kept.
  */
 
 import androidx.compose.animation.core.LinearEasing
@@ -73,8 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.sin
 
-// Cannabisy palette: deep forest, bud/leaf greens, amber haze, pistil
-// orange-gold. No blue anywhere. 1.9.0: the surface/text tokens below are
+// 3.0.2 brand palette: charcoal-green ground, matte emerald panels,
+// antique-gold accent text (readable on charcoal), cream text. 1.9.0: the surface/text tokens below are
 // backed by paletteState so Dark / OLED / Light / System actually apply
 // everywhere the tokens are read during composition, without threading a
 // palette parameter through every screen.
@@ -83,23 +85,23 @@ internal data class SeshPalette(
     val text: Color, val muted: Color, val leaf: Color,
     val sheet: Color, val isLight: Boolean,
     // 2.2.0 showcase themes: theme accent/secondary + Lounge serif.
-    val accent: Color = Color(0xFFD4FF3A),
-    val secondary: Color = Color(0xFFF5C542),
+    val accent: Color = Color(0xFFC9A227),
+    val secondary: Color = Color(0xFF1B6B4A),
     val serifDisplay: Boolean = false,
     val themeId: String = "midnight"
 )
 internal val DarkPalette = SeshPalette(
-    bg = Color(0xFF07130B), panel = Color(0x2416311E), border = Color(0x407FB069),
-    text = Color(0xFFF0F7E8), muted = Color(0xFFA8C3A0), leaf = Color(0xFF7CF29A),
-    sheet = Color(0xFF0A1F12), isLight = false)
+    bg = Color(0xFF141A15), panel = Color(0x241E241B), border = Color(0x40B08D3E),
+    text = Color(0xFFF3EAD3), muted = Color(0xFFC9C2A8), leaf = Color(0xFF1B6B4A),
+    sheet = Color(0xFF1E241B), isLight = false)
 internal val OledPalette = SeshPalette(
-    bg = Color(0xFF000000), panel = Color(0x1F10261A), border = Color(0x407FB069),
-    text = Color(0xFFF0F7E8), muted = Color(0xFFA8C3A0), leaf = Color(0xFF7CF29A),
+    bg = Color(0xFF000000), panel = Color(0x1F1E241B), border = Color(0x40B08D3E),
+    text = Color(0xFFF3EAD3), muted = Color(0xFFC9C2A8), leaf = Color(0xFF1B6B4A),
     sheet = Color(0xFF000000), isLight = false)
 internal val LightPalette = SeshPalette(
-    bg = Color(0xFFF2F7E9), panel = Color(0xB3FFFFFF), border = Color(0x592E9E57),
-    text = Color(0xFF14261A), muted = Color(0xFF4A6B52), leaf = Color(0xFF1E7A3C),
-    sheet = Color(0xFFF7FBF0), isLight = true)
+    bg = Color(0xFFF3EAD3), panel = Color(0xB3FFFFFF), border = Color(0x591B6B4A),
+    text = Color(0xFF1E241B), muted = Color(0xFF3E5244), leaf = Color(0xFF14532D),
+    sheet = Color(0xFFF3EAD3), isLight = true)
 // 2.2.0 showcase theme palettes (tokens in ShowcaseLogic, audited
 // purple/blue-free). Panel/border are translucent derivatives so the
 // real-smoke background still shows through frosted surfaces.
@@ -113,7 +115,7 @@ private fun showcasePalette(id: String): SeshPalette {
             else Color(t.bgElevated).copy(alpha = 0.72f),
         border = accent.copy(alpha = if (t.isLight) 0.45f else 0.38f),
         text = Color(t.text), muted = Color(t.textMuted),
-        leaf = if (t.isLight) Color(0xFF1E7A3C) else Color(0xFF7CF29A),
+        leaf = if (t.isLight) Color(0xFF14532D) else Color(0xFF1B6B4A),
         sheet = Color(t.bgElevated), isLight = t.isLight,
         accent = accent, secondary = secondary,
         serifDisplay = t.serifDisplay, themeId = t.id)
@@ -139,22 +141,23 @@ internal val GlassBorder: Color get() = paletteState.value.border
 internal val ConceptText: Color get() = paletteState.value.text
 internal val ConceptMuted: Color get() = paletteState.value.muted
 internal val SheetColor: Color get() = paletteState.value.sheet
-internal val ConceptGold = Color(0xFFF5C542)
+internal val ConceptGold = Color(0xFFC9A227)
 internal val LeafGreen: Color get() = paletteState.value.leaf
 /** Raw (dark-mode) leaf, for accent identity comparisons / fixed accents. */
-internal val LeafGreenRaw = Color(0xFF7CF29A)
-internal val BudGreen = Color(0xFF2E9E57)
-internal val DeepBud = Color(0xFF14532D)
-internal val PistilOrange = Color(0xFFFF9E4F)
-internal val AmberHaze = Color(0xFFFFC46B)
+internal val LeafGreenRaw = Color(0xFF1B6B4A)
+internal val BudGreen = Color(0xFF14532D)
+internal val DeepBud = Color(0xFF1E241B)
+internal val PistilOrange = Color(0xFFC9A227)
+internal val AmberHaze = Color(0xFFB08D3E)
 
 /** Secondary accent from the emerald/gold/amber/red family — no blue, no purple. */
 internal fun accentPartner(accent: Color): Color = when {
-    accent == LeafGreenRaw || accent == LeafGreen -> AmberHaze // chill leaf green -> amber haze
-    accent == Color(0xFFFFC46B) -> Color(0xFFFF7A66) // creative amber haze -> coral red
-    accent == PistilOrange -> ConceptGold // munchies pistil orange -> gold
-    accent == Color(0xFFE8A33D) -> LeafGreen // sleepy deep amber -> leaf
-    accent == Color(0xFFFF7A66) -> Color(0xFFFFC46B) // social coral red -> amber
+    // 3.0.2: gold accent pairs with matte emerald; emerald pairs with gold.
+    accent == ConceptGold -> LeafGreenRaw
+    accent == LeafGreenRaw || accent == LeafGreen -> ConceptGold
+    accent == Color(0xFFB08D3E) -> Color(0xFFA85B3F) // creative antique gold -> muted rust
+    accent == Color(0xFF8F6B2F) -> LeafGreen // sleepy deep antique -> emerald
+    accent == Color(0xFFA85B3F) -> Color(0xFFB08D3E) // social muted rust -> antique gold
     else -> AmberHaze
 }
 
@@ -259,10 +262,10 @@ half4 main(float2 fragCoord) {
     float alpha = clamp(d, 0.0, 1.0) * intensity;
     // Artwork match: amber haze + bud-green mist are always in the mix,
     // whatever the vibe accent is; the vibe tint rides on top.
-    float3 amberHaze = float3(1.0, 0.72, 0.38);
-    float3 darkBase = mix(float3(0.70, 0.95, 0.79), amberHaze, 0.22 + uv.x * 0.58);
+    float3 amberHaze = float3(0.79, 0.64, 0.15); // antique gold #C9A227
+    float3 darkBase = mix(float3(0.79, 0.76, 0.66), amberHaze, 0.22 + uv.x * 0.58); // cream-sage
     float3 darkSmoke = mix(darkBase, mix(tintA, tintB, uv.x), 0.38);
-    float3 lightBase = mix(float3(0.40, 0.60, 0.46), amberHaze * 0.72, uv.x * 0.45);
+    float3 lightBase = mix(float3(0.11, 0.42, 0.29), amberHaze * 0.72, uv.x * 0.45); // matte emerald
     float3 lightSmoke = mix(lightBase, mix(tintA, tintB, uv.x), 0.22);
     float3 col = mix(darkSmoke, lightSmoke, lightMode);
     // Lit-smoke look: near-white core where density is high, green/amber
@@ -625,7 +628,7 @@ private fun cannabisLeafPath(): Path {
 
 /**
  * The Bud orb (1.9.0): Juan's reference artwork — glossy green glass orb
- * face, beanie with neon "SeshBud AI", gold headphones, blunt + smoke.
+ * face, beanie with gold "SeshBud AI", gold headphones, blunt + smoke.
  * Hero sizes (>= 110dp, age gate / login / fresh chat) show the wide
  * orb_hero crop in a rounded-corner frame centered in the square box;
  * small sizes (compact chat header) show the tight orb_face crop in a
@@ -1061,7 +1064,7 @@ internal fun GradientLogo(accent: Color, fontSize: Int = 22) {
     val partner = accentPartner(accent)
     Text(
         buildAnnotatedString {
-            withStyle(SpanStyle(brush = Brush.horizontalGradient(listOf(LeafGreen, accent, partner)))) {
+            withStyle(SpanStyle(brush = Brush.horizontalGradient(listOf(ConceptText, accent, partner)))) {
                 append("SeshBud")
             }
             withStyle(SpanStyle(color = ConceptText)) { append(" AI") }

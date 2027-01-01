@@ -95,7 +95,7 @@ internal fun StageAPasskeysSessionsSection(
         onClick = onCreatePasskey, enabled = !busy,
         colors = ButtonDefaults.buttonColors(
             containerColor = accent,
-            contentColor = Color(0xFF07130B))
+            contentColor = Color(0xFF141A15))
     ) {
         Text(if (busy) "Working…" else "Create a passkey on this phone")
     }
@@ -139,7 +139,7 @@ internal fun StageAPasskeysSessionsSection(
                 enabled = !busy
             ) {
                 Text(
-                    "Remove", color = Color(0xFFFF9C9C),
+                    "Remove", color = Color(0xFFD89A8A),
                     fontSize = (11f * scale).sp)
             }
         }
@@ -180,7 +180,7 @@ internal fun StageAPasskeysSessionsSection(
                     enabled = !busy
                 ) {
                     Text(
-                        "Sign out", color = Color(0xFFFF9C9C),
+                        "Sign out", color = Color(0xFFD89A8A),
                         fontSize = (11f * scale).sp)
                 }
             }

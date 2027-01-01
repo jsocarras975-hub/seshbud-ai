@@ -61,7 +61,7 @@ private fun StageCPrimaryButton(
         onClick = onClick, enabled = enabled,
         modifier = modifier.heightIn(min = 52.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = accent, contentColor = Color(0xFF07130B))
+            containerColor = accent, contentColor = Color(0xFF141A15))
     ) { Text(text, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
 }
 
@@ -74,7 +74,7 @@ private fun StageCChip(
         label = { Text(label, fontSize = 12.sp) },
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = accent,
-            selectedLabelColor = Color(0xFF07130B),
+            selectedLabelColor = Color(0xFF141A15),
             containerColor = GlassPanel,
             labelColor = ConceptText),
         border = FilterChipDefaults.filterChipBorder(
